@@ -7,6 +7,7 @@ This directory contains the strategic, product, domain, architecture, delivery, 
 - [Strategic Vision](STRATEGIC_VISION.md) — positioning, opportunity, business model, strategic choices, and execution sequence.
 - [Functional Project Blueprint](PROJECT_BLUEPRINT.md) — actors, modules, workflows, rights, compensation, quality, distribution, MVP scope, and roadmap.
 - [Project Structure](PROJECT_STRUCTURE.md) — repository organization, module boundaries, code organization principles, and implementation order.
+- [Domain Functional Specification](02-domain/DOMAIN_SPECIFICATION.md) — actors, responsibilities, business processes, states, invariants, and MVP scope.
 
 ## Documentation domains
 
