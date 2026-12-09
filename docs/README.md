@@ -8,6 +8,7 @@ Ce répertoire rassemble la documentation stratégique, produit, métier, archit
 - [Blueprint fonctionnel](PROJECT_BLUEPRINT.md) — acteurs, modules, processus, droits, rémunération, qualité, distribution, périmètre MVP et feuille de route.
 - [Structure du projet](PROJECT_STRUCTURE.md) — organisation du dépôt, frontières des modules, principes d'organisation du code et ordre d'implémentation.
 - [Spécification fonctionnelle du domaine](02-domain/DOMAIN_SPECIFICATION.md) — acteurs, responsabilités, processus métier, états, règles d'intégrité et périmètre du MVP.
+- [Atlas des schémas métier](02-domain/DOMAIN_DIAGRAMS.md) — neuf diagrammes Mermaid colorés : vue d'ensemble, MCD, workflows, rémunération, datasets, droits, permissions et traçabilité.
 
 ## Domaines documentaires
 
