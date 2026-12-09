@@ -1,34 +1,34 @@
-# Security Policy
+# Politique de sécurité
 
-## Supported versions
+## Versions prises en charge
 
-ORQELYA is in an early documentation and design stage. No production release or supported software version has been announced yet.
+ORQELYA est encore en phase initiale de documentation et de conception. Aucune version logicielle de production ni aucune version officiellement prise en charge n'a été annoncée.
 
-When releases are published, supported versions and security-fix expectations will be listed here.
+Lorsque des versions seront publiées, les versions prises en charge et les modalités de correction des vulnérabilités seront précisées ici.
 
-## Reporting a vulnerability
+## Signaler une vulnérabilité
 
-Please do **not** report security vulnerabilities through public GitHub issues, discussions, or pull requests.
+**Ne signalez pas** les vulnérabilités de sécurité dans les issues, discussions ou pull requests publiques de GitHub.
 
-Use GitHub's **Private vulnerability reporting** feature on this repository, if it is enabled (repository **Security** tab → **Report a vulnerability**).
+Utilisez la fonctionnalité **Signalement privé des vulnérabilités** de GitHub sur ce dépôt, si elle est activée (onglet **Security** du dépôt → **Report a vulnerability**).
 
-If private vulnerability reporting is unavailable, contact the repository maintainer through the public GitHub profile: https://github.com/digitaleflex. Do not include exploit details or sensitive information in a public message.
+Si le signalement privé n'est pas disponible, contactez le mainteneur du dépôt via son profil GitHub public : https://github.com/FructueuxJefferson. N'incluez aucun détail d'exploitation ni information sensible dans un message public.
 
-## What to include
+## Informations à fournir
 
-Where possible, provide:
+Dans la mesure du possible, indiquez :
 
-- A clear description of the affected component and impact.
-- Steps to reproduce, proof-of-concept, or relevant logs.
-- The version, commit, or environment affected.
-- Any suggested mitigation.
+- Une description claire du composant concerné et de l'impact.
+- Les étapes de reproduction, une preuve de concept ou les journaux pertinents.
+- La version, le commit ou l'environnement concerné.
+- Toute mesure d'atténuation suggérée.
 
-Please avoid accessing, modifying, or deleting data that does not belong to you. Do not disrupt services or conduct testing against systems without explicit authorization.
+N'accédez pas à des données qui ne vous appartiennent pas, ne les modifiez pas et ne les supprimez pas. Ne perturbez aucun service et n'effectuez aucun test sur un système sans autorisation explicite.
 
-## Coordinated disclosure
+## Divulgation coordonnée
 
-Please allow maintainers reasonable time to investigate, prepare a fix, and coordinate disclosure before publishing technical details. We will acknowledge reports and provide updates as resources allow.
+Laissez aux mainteneurs un délai raisonnable pour examiner le problème, préparer un correctif et coordonner la divulgation avant de publier des détails techniques. Nous accuserons réception des signalements et fournirons des mises à jour selon nos ressources disponibles.
 
-## Scope
+## Périmètre
 
-Report vulnerabilities affecting ORQELYA code, dependencies, build and deployment configuration, or project-controlled infrastructure. Third-party services should be reported to their respective maintainers.
+Signalez les vulnérabilités affectant le code ORQELYA, ses dépendances, sa configuration de compilation et de déploiement ou les infrastructures contrôlées par le projet. Les services tiers doivent être signalés à leurs mainteneurs respectifs.
