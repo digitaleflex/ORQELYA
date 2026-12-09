@@ -12,6 +12,8 @@ ORQELYA organise des opérations de collecte et d'annotation de données, leur c
 
 Cette spécification décrit le produit attendu. Elle ne signifie pas que les fonctionnalités sont déjà développées.
 
+Les représentations visuelles sont regroupées dans l'[atlas des schémas métier](DOMAIN_DIAGRAMS.md), qui accompagne cette spécification.
+
 ## 2. Décisions métier de référence
 
 Les décisions suivantes sont retenues et doivent guider les futures conceptions :
@@ -68,6 +70,7 @@ Un workspace possède ses membres, ses campagnes et les datasets dont il est res
 Entités :
 - `Campaign`
 - `CampaignSponsor`
+- `Sponsor` : organisation ou personne morale qui finance ou commande une campagne.
 - `CampaignBudget`
 - `CampaignRule`
 - `CampaignTask`
@@ -126,6 +129,7 @@ Entités :
 - `Payable`
 - `LedgerEntry`
 - `PaymentBatch`
+- `PaymentBatchItem` : rattachement traçable d'une somme due à un lot de paiement.
 - `Payment`
 - `PaymentReconciliation`
 
@@ -138,7 +142,7 @@ Le système distingue :
 - le paiement effectivement exécuté ;
 - le rapprochement et les éventuels échecs.
 
-Un lot regroupe plusieurs sommes dues selon des critères opérationnels (période, campagne, méthode ou seuil). La création d'un lot ne signifie pas que les paiements sont exécutés. Les reprises doivent être idempotentes afin d'éviter les doubles paiements. Les ajustements sont enregistrés par écritures correctives, jamais par effacement de l'historique.
+Un lot regroupe plusieurs sommes dues selon des critères opérationnels (période, campagne, méthode ou seuil). Une entité de liaison PaymentBatchItem conserve l'affectation des sommes dues aux lots et l'historique des tentatives. La création d'un lot ne signifie pas que les paiements sont exécutés. Les reprises doivent être idempotentes afin d'éviter les doubles paiements. Les ajustements sont enregistrés par écritures correctives, jamais par effacement de l'historique.
 
 ### 4.6 Datasets et versions
 
@@ -146,6 +150,7 @@ Entités :
 - `Dataset`
 - `DatasetRecord`
 - `DatasetVersion`
+- `DatasetVersionRecord` : association qui fige les enregistrements présents dans une version donnée.
 - `DatasetSource`
 - `DatasetContribution`
 - `DatasetRelease`
@@ -157,7 +162,7 @@ Un dataset peut agréger des contributions issues de plusieurs campagnes. Une ca
 
 Chaque enregistrement conserve un lien vers sa contribution source et sa provenance. Avant intégration, le système vérifie que les droits et restrictions autorisent l'usage envisagé.
 
-Une version publiée est immuable. Toute modification de contenu produit une nouvelle version. Une publication référence précisément une version et ses conditions d'utilisation.
+Une version publiée est immuable. Toute modification de contenu produit une nouvelle version. Une association de versionnement conserve la sélection exacte des enregistrements inclus dans chaque version. Une publication référence précisément une version et ses conditions d'utilisation.
 
 ### 4.7 Distribution et droits d'accès
 
