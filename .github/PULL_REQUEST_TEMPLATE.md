@@ -1,38 +1,38 @@
-## Summary
+## Résumé
 
-<!-- What does this pull request change, and why? -->
+<!-- Que modifie cette pull request et pourquoi ? -->
 
-## Related issue
+## Issue associée
 
-<!-- Link the related issue, or write: Not applicable. -->
+<!-- Lien vers l'issue associée ou indiquez : Sans objet. -->
 
-## Type of change
+## Type de modification
 
-- [ ] Bug fix
-- [ ] New feature
+- [ ] Correction d'anomalie
+- [ ] Nouvelle fonctionnalité
 - [ ] Documentation
-- [ ] Refactoring
-- [ ] Security or privacy improvement
-- [ ] Breaking change
+- [ ] Refactorisation
+- [ ] Amélioration de la sécurité ou de la confidentialité
+- [ ] Changement incompatible
 
 ## Validation
 
-- [ ] I tested the change, or explained why testing is not applicable.
-- [ ] I updated relevant documentation.
-- [ ] I checked that no secrets, personal data, or unauthorized datasets are included.
-- [ ] I reviewed third-party dependencies and licenses where relevant.
-- [ ] I disclosed material AI assistance, if applicable.
+- [ ] J'ai testé la modification ou expliqué pourquoi les tests ne sont pas applicables.
+- [ ] J'ai mis à jour la documentation concernée.
+- [ ] J'ai vérifié qu'aucun secret, aucune donnée personnelle ni aucun jeu de données non autorisé n'est inclus.
+- [ ] J'ai vérifié les dépendances et licences tierces lorsque cela est pertinent.
+- [ ] J'ai signalé toute assistance substantielle de l'IA, le cas échéant.
 
-## Data, privacy, and security impact
+## Impact sur les données, la confidentialité et la sécurité
 
-<!-- Describe any impact, or write: None known. -->
+<!-- Décrivez tout impact ou indiquez : Aucun impact connu. -->
 
-## Screenshots or evidence
+## Captures d'écran ou éléments de preuve
 
-<!-- Add screenshots, logs, or examples where useful. -->
+<!-- Ajoutez des captures d'écran, journaux ou exemples si nécessaire. -->
 
-## Checklist
+## Liste de vérification
 
-- [ ] My changes follow the project's contribution guidelines.
-- [ ] I have read and followed the Code of Conduct.
-- [ ] I understand that my contribution is submitted under Apache-2.0.
+- [ ] Mes modifications respectent les règles de contribution du projet.
+- [ ] J'ai lu et respecté le code de conduite.
+- [ ] Je comprends que ma contribution est soumise à la licence Apache-2.0.
