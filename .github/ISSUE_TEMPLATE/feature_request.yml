@@ -1,32 +1,32 @@
-name: Feature request
-description: Suggest an improvement or new capability.
-title: "[Feature]: "
+name: Demande de fonctionnalité
+description: Proposer une amélioration ou une nouvelle capacité.
+title: "[Fonctionnalité] : "
 labels: ["enhancement"]
 body:
   - type: textarea
     id: problem
     attributes:
-      label: Problem or need
-      description: What problem should this proposal solve?
+      label: Problème ou besoin
+      description: Quel problème cette proposition doit-elle résoudre ?
     validations:
       required: true
   - type: textarea
     id: proposal
     attributes:
-      label: Proposed solution
-      description: Describe the behavior you would like.
+      label: Solution proposée
+      description: Décrivez le comportement ou le résultat souhaité.
     validations:
       required: true
   - type: textarea
     id: alternatives
     attributes:
-      label: Alternatives considered
+      label: Solutions alternatives envisagées
     validations:
       required: false
   - type: textarea
     id: impact
     attributes:
-      label: User, data, privacy, or security impact
-      description: Consider contributors, data subjects, customers, and maintainers.
+      label: Impact sur les utilisateurs, les données, la confidentialité ou la sécurité
+      description: Tenez compte des contributeurs, des personnes concernées par les données, des clients et des mainteneurs.
     validations:
       required: false
