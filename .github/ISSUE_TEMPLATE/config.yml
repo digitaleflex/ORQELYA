@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Security vulnerability
+  - name: Signaler une vulnérabilité de sécurité
     url: https://github.com/digitaleflex/ORQELYA/security
-    about: Do not report vulnerabilities publicly. Use private vulnerability reporting if enabled.
-  - name: Support and project guidance
-    url: https://github.com/digitaleflex/ORQELYA/blob/main/SUPPORT.md
-    about: Read the support guide before opening a question.
+    about: Ne signalez pas publiquement les vulnérabilités. Utilisez le signalement privé si celui-ci est activé.
+  - name: Assistance et informations sur le projet
+    url: https://github.com/digitaleflex/ORQELYA/blob/master/SUPPORT.md
+    about: Consultez le guide d'assistance avant d'ouvrir une question.
