@@ -1,47 +1,47 @@
-name: Bug report
-description: Report a reproducible problem in ORQELYA.
-title: "[Bug]: "
+name: Signaler une anomalie
+description: Signaler un problème reproductible dans ORQELYA.
+title: "[Anomalie] : "
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
-      value: "Please search existing issues first. Do not include passwords, tokens, personal data, private recordings, or confidential datasets."
+      value: "Veuillez d'abord rechercher dans les issues existantes. N'incluez aucun mot de passe, jeton, donnée personnelle, enregistrement privé ou jeu de données confidentiel."
   - type: textarea
     id: summary
     attributes:
-      label: What happened?
-      description: Describe the problem clearly.
-      placeholder: A concise description of the bug.
+      label: Que s'est-il passé ?
+      description: Décrivez clairement le problème.
+      placeholder: Description concise de l'anomalie.
     validations:
       required: true
   - type: textarea
     id: reproduce
     attributes:
-      label: Steps to reproduce
-      description: Provide the smallest reproducible sequence.
+      label: Étapes pour reproduire
+      description: Indiquez la séquence minimale permettant de reproduire le problème.
     validations:
       required: true
   - type: textarea
     id: expected
     attributes:
-      label: Expected behavior
+      label: Comportement attendu
     validations:
       required: true
   - type: textarea
     id: actual
     attributes:
-      label: Actual behavior
+      label: Comportement observé
     validations:
       required: true
   - type: input
     id: environment
     attributes:
-      label: Environment
-      description: Version, commit, OS, browser, or runtime where relevant.
+      label: Environnement
+      description: Version, commit, système, navigateur ou environnement d'exécution, si pertinent.
   - type: textarea
     id: evidence
     attributes:
-      label: Logs or screenshots
-      description: Remove secrets and personal information before sharing.
+      label: Journaux ou captures d'écran
+      description: Retirez les secrets et informations personnelles avant tout partage.
     validations:
       required: false
