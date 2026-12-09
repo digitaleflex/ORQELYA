@@ -70,6 +70,9 @@ See [GOVERNANCE.md](GOVERNANCE.md).
 
 ## Documentation
 
+- [Documentation index](docs/README.md)
+- [Project structure](docs/PROJECT_STRUCTURE.md)
+
 - [Strategic vision](docs/STRATEGIC_VISION.md)
 - [Functional project blueprint](docs/PROJECT_BLUEPRINT.md)
 - [Licensing policy](LICENSING.md)
