@@ -7,6 +7,7 @@ Ce répertoire rassemble la documentation stratégique, produit, métier, archit
 - [Vision stratégique](STRATEGIC_VISION.md) — positionnement, opportunité, modèle économique, choix stratégiques et séquence d'exécution.
 - [Blueprint fonctionnel](PROJECT_BLUEPRINT.md) — acteurs, modules, processus, droits, rémunération, qualité, distribution, périmètre MVP et feuille de route.
 - [Structure du projet](PROJECT_STRUCTURE.md) — organisation du dépôt, frontières des modules, principes d'organisation du code et ordre d'implémentation.
+- [Spécification fonctionnelle du domaine](02-domain/DOMAIN_SPECIFICATION.md) — acteurs, responsabilités, processus métier, états, règles d'intégrité et périmètre du MVP.
 
 ## Domaines documentaires
 
