@@ -1,7 +1,7 @@
-# Changelog
+# Journal des modifications
 
-All notable project changes will be documented in this file.
+Toutes les modifications importantes du projet seront consignées dans ce fichier.
 
-The project is in its initial documentation stage. No software release has been published yet.
+Le projet est actuellement dans sa phase initiale de documentation. Aucune version logicielle n'a encore été publiée.
 
-This changelog follows a simple Keep a Changelog-inspired structure. Entries should describe user-visible changes and link to relevant releases or pull requests where practical.
+Ce journal suit une structure simple inspirée de Keep a Changelog. Dans la mesure du possible, les entrées doivent décrire les changements visibles par les utilisateurs et renvoyer vers les publications ou pull requests correspondantes.
