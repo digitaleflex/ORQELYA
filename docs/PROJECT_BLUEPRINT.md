@@ -1,116 +1,116 @@
-# ORQELYA — Project Blueprint
+# ORQELYA — Plan directeur du projet
 
-**Status:** Initial concept and planning document  
-**Product maturity:** Pre-MVP  
-**Primary direction:** Data Operations platform with an open-core software strategy
+**État :** concept initial et document de planification  
+**Maturité du produit :** pré-MVP  
+**Orientation principale :** plateforme de Data Operations avec une stratégie logicielle Open Core
 
 ## 1. Vision
 
-Build infrastructure that turns responsibly sourced human contributions and raw data into documented, quality-controlled, reusable data assets for AI development.
+Construire une infrastructure qui transforme des contributions humaines et des données brutes collectées de manière responsable en ressources de données documentées, contrôlées en qualité et réutilisables pour le développement de l'intelligence artificielle.
 
-## 2. Problem
+## 2. Problématique
 
-AI teams often face difficulty obtaining representative, legally usable, well-documented datasets, especially for underrepresented languages and contexts. Data collection, annotation, quality assurance, provenance, and licensing are frequently fragmented.
+Les équipes d'IA rencontrent souvent des difficultés pour obtenir des jeux de données représentatifs, utilisables légalement et correctement documentés, en particulier pour les langues et contextes sous-représentés. La collecte, l'annotation, l'assurance qualité, la traçabilité et les licences sont fréquemment gérées dans des processus fragmentés.
 
-ORQELYA aims to make these workflows more structured and auditable.
+ORQELYA vise à structurer et rendre auditables ces processus.
 
-## 3. Initial market focus
+## 3. Marché initial visé
 
-- Initial operating market: Benin.
-- Expansion opportunity: Francophone West Africa, then broader African markets.
-- Potential customers: AI startups, research teams, universities, enterprises, public-interest institutions, and developers.
+- Marché opérationnel initial : Bénin.
+- Possibilités d'expansion : Afrique de l'Ouest francophone, puis marchés africains plus larges.
+- Clients potentiels : startups d'IA, équipes de recherche, universités, entreprises, institutions d'intérêt public et développeurs.
 
-These are target segments to validate, not confirmed customers.
+Il s'agit de segments à valider, et non de clients déjà confirmés.
 
-## 4. Product principles
+## 4. Principes du produit
 
-- Consent, lawful collection, provenance, and usage rights must be recorded.
-- Dataset quality must be measurable and reviewable.
-- Contributors must see task instructions, acceptance criteria, and compensation terms before accepting work.
-- Personal and sensitive data require appropriate safeguards.
-- Multi-tenant access, audit logs, and versioning should be designed into the platform.
-- Open formats and documented interfaces should be preferred.
+- Le consentement, la licéité de la collecte, la provenance et les droits d'utilisation doivent être enregistrés.
+- La qualité des jeux de données doit pouvoir être mesurée et vérifiée.
+- Avant d'accepter une tâche, les contributeurs doivent connaître les consignes, les critères d'acceptation et les conditions de rémunération.
+- Les données personnelles et sensibles nécessitent des mesures de protection adaptées.
+- Les accès multi-organisations, les journaux d'audit et le versionnement doivent être prévus dès la conception.
+- Les formats ouverts et les interfaces documentées doivent être privilégiés.
 
-## 5. Functional domains
+## 5. Domaines fonctionnels
 
-### 5.1 Organization and project management
+### 5.1 Gestion des organisations et des projets
 
-Organizations, members, roles, projects, campaigns, budgets, task instructions, and delivery milestones.
+Organisations, membres, rôles, projets, campagnes, budgets, consignes de tâches et jalons de livraison.
 
-### 5.2 Data collection
+### 5.2 Collecte de données
 
-Text, audio, image, video, and document collection with metadata such as language, locale, source, collection date, consent status, rights, and provenance. Offline-first collection may be evaluated for field operations.
+Collecte de textes, audios, images, vidéos et documents avec des métadonnées telles que la langue, la localité, la source, la date de collecte, le statut du consentement, les droits et la provenance. Un mode de collecte hors ligne pourra être évalué pour les opérations de terrain.
 
-### 5.3 Annotation studio
+### 5.3 Studio d'annotation
 
-Task-specific interfaces, configurable schemas, instructions, assignments, annotation history, and review workflows.
+Interfaces adaptées aux tâches, schémas configurables, consignes, affectations, historique des annotations et processus de revue.
 
-### 5.4 Quality assurance
+### 5.4 Assurance qualité
 
-Reference tasks, double annotation, reviewer workflows, arbitration, acceptance criteria, and quality metrics.
+Tâches de référence, double annotation, processus de vérification, arbitrage, critères d'acceptation et indicateurs de qualité.
 
-### 5.5 Dataset management and distribution
+### 5.5 Gestion et distribution des jeux de données
 
-Dataset documentation, versions, exports, access controls, license metadata, and controlled distribution. A public marketplace should only be introduced after rights and demand are validated.
+Documentation des jeux de données, versions, exports, contrôles d'accès, métadonnées de licence et distribution contrôlée. Une marketplace publique ne devra être introduite qu'après validation des droits et de la demande.
 
-### 5.6 AI workflows
+### 5.6 Processus d'intelligence artificielle
 
-Future capabilities may include preprocessing, evaluation, fine-tuning orchestration, model registries, and inference integrations. These are not part of the initial MVP commitment.
+Les capacités futures pourront inclure le prétraitement, l'évaluation, l'orchestration du fine-tuning, les registres de modèles et les intégrations d'inférence. Elles ne font pas partie de l'engagement initial du MVP.
 
-## 6. Business model hypotheses
+## 6. Hypothèses de modèle économique
 
-- Data Operations: paid collection, annotation, and quality-assurance projects.
-- Dataset licensing: access to datasets whose rights permit the proposed use.
-- AI infrastructure: later-stage preparation, evaluation, and model-related services.
+- **Data Operations :** projets payants de collecte, d'annotation et d'assurance qualité.
+- **Licences de jeux de données :** accès à des jeux de données dont les droits autorisent l'utilisation proposée.
+- **Infrastructure IA :** services ultérieurs de préparation, d'évaluation et de traitement liés aux modèles.
 
-Validate demand and secure a paying pilot before building expensive infrastructure or collecting large datasets speculatively.
+Valider la demande et obtenir un projet pilote payant avant de construire une infrastructure coûteuse ou de collecter de grands volumes de données sans débouché confirmé.
 
-## 7. MVP direction
+## 7. Orientation du MVP
 
-The first MVP should validate one narrow workflow end to end. A candidate is consent-based multilingual audio collection, transcription, review, metadata management, and export.
+Le premier MVP doit valider un processus ciblé de bout en bout. Un candidat possible est la collecte audio multilingue fondée sur le consentement, suivie de la transcription, de la vérification, de la gestion des métadonnées et de l'export.
 
-The MVP should prioritize project setup, collection, annotation, QA, traceability, and export. It should not begin with GPU infrastructure or a full marketplace.
+Le MVP doit privilégier la configuration des projets, la collecte, l'annotation, l'assurance qualité, la traçabilité et l'export. Il ne doit pas commencer par une infrastructure GPU ou une marketplace complète.
 
-## 8. Architecture direction
+## 8. Orientation architecturale
 
-The implementation architecture is not yet finalized. Candidate building blocks may include a TypeScript web application, a relational database, object storage, background jobs, and isolated Python workers for data processing.
+L'architecture d'implémentation n'est pas encore définitive. Les briques candidates peuvent inclure une application web TypeScript, une base de données relationnelle, du stockage objet, des tâches en arrière-plan et des processus Python isolés pour le traitement des données.
 
-Architecture decisions must be documented and justified before implementation. Avoid premature microservices.
+Les décisions d'architecture doivent être documentées et justifiées avant leur mise en œuvre. Éviter les microservices prématurés.
 
-## 9. Non-functional requirements
+## 9. Exigences non fonctionnelles
 
-- Security: authentication, authorization, tenant isolation, encryption, secrets management, and auditability.
-- Privacy: data minimization, purpose limitation, retention controls, and rights management.
-- Reliability: backups, observability, retry-safe background processing, and documented recovery procedures.
-- Quality: reproducible pipelines, validation, versioning, and provenance.
-- Accessibility: usable workflows for diverse contributors and devices.
-- Interoperability: documented APIs and standard export formats.
+- **Sécurité :** authentification, autorisation, isolation des organisations, chiffrement, gestion des secrets et auditabilité.
+- **Confidentialité :** minimisation des données, limitation des finalités, contrôle de la conservation et gestion des droits.
+- **Fiabilité :** sauvegardes, observabilité, traitement des tâches en arrière-plan résistant aux nouvelles tentatives et procédures de reprise documentées.
+- **Qualité :** pipelines reproductibles, validation, versionnement et provenance.
+- **Accessibilité :** processus utilisables par des contributeurs et sur des appareils variés.
+- **Interopérabilité :** API documentées et formats d'export standards.
 
-## 10. Risks to validate
+## 10. Risques à valider
 
-- Customer willingness to pay and repeat demand.
-- Legal basis, consent, intellectual property, and dataset licensing.
-- Annotation quality and contributor fraud.
-- Storage, bandwidth, and processing costs.
-- Contributor compensation and operational margins.
-- Local and cross-border privacy obligations.
+- Volonté des clients de payer et récurrence de la demande.
+- Base légale, consentement, propriété intellectuelle et licences des jeux de données.
+- Qualité de l'annotation et fraude des contributeurs.
+- Coûts de stockage, de bande passante et de traitement.
+- Rémunération des contributeurs et marges opérationnelles.
+- Obligations de confidentialité locales et transfrontalières.
 
-## 11. Success measures
+## 11. Indicateurs de réussite
 
-- Cost per accepted data unit.
-- Acceptance and rejection rates.
-- Annotation agreement and reviewer correction rates.
-- On-time project delivery.
-- Gross margin per project.
-- Customer retention and repeat purchases.
-- Contributor retention and payment timeliness.
-- Completeness of provenance and rights metadata.
+- Coût par unité de données acceptée.
+- Taux d'acceptation et de rejet.
+- Accord entre annotateurs et taux de correction par les vérificateurs.
+- Respect des délais de livraison des projets.
+- Marge brute par projet.
+- Fidélisation des clients et achats répétés.
+- Fidélisation des contributeurs et ponctualité des paiements.
+- Complétude des métadonnées de provenance et de droits.
 
-## 12. Immediate next steps
+## 12. Prochaines étapes immédiates
 
-1. Interview potential buyers and validate one concrete dataset need.
-2. Secure a pilot customer or research partner.
-3. Define the data specification, consent flow, quality criteria, and license for that pilot.
-4. Produce a technical architecture and threat model.
-5. Build only the workflow needed to deliver the pilot.
-6. Measure operational cost and quality before expanding scope.
+1. Interroger des acheteurs potentiels et valider un besoin concret en données.
+2. Obtenir un client pilote ou un partenaire de recherche.
+3. Définir la spécification des données, le processus de consentement, les critères de qualité et la licence du projet pilote.
+4. Produire une architecture technique et un modèle de menace.
+5. Construire uniquement le processus nécessaire à la livraison du projet pilote.
+6. Mesurer les coûts opérationnels et la qualité avant d'élargir le périmètre.
