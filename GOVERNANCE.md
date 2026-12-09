@@ -1,54 +1,43 @@
-# Project Governance
+# Gouvernance du projet
 
-## Project leadership
+## Direction du projet
 
-ORQELYA is led by the following project team:
+ORQELYA est porté par l'équipe suivante :
 
-| Person | Role | Responsibilities |
+| Personne | Fonction | Responsabilités |
 |---|---|---|
-| [@digitaleflex](https://github.com/digitaleflex) | Founder & Lead Maintainer | Product vision, repository ownership, strategic direction, releases, and final project decisions. |
-| [@FructueuxJefferson](https://github.com/FructueuxJefferson) | Project Lead & Maintainer | Project coordination, planning and follow-up, team coordination, delivery tracking, and technical/product coordination with the founder. |
+| [@FructueuxJefferson](https://github.com/FructueuxJefferson) | Fondateur et responsable principal de la maintenance | Vision du produit, orientation stratégique, administration du dépôt, publications et décisions finales concernant le projet. |
+| [@digitaleflex](https://github.com/digitaleflex) | Collaborateur et contributeur technique | Contribution à la conception technique, au développement, à la documentation et à l'amélioration de la plateforme en coordination avec le fondateur. |
 
-These roles describe the project's intended responsibilities. GitHub repository permissions are managed separately and must be granted through GitHub repository settings.
+Ces fonctions décrivent la répartition prévue des responsabilités. Les permissions d'accès au dépôt GitHub sont gérées séparément et doivent être attribuées dans les paramètres du dépôt.
 
-## Current governance model
+## Modèle actuel de gouvernance
 
-ORQELYA currently uses a founder-led, collaborative governance model. It is a lightweight starting model, not a claim that a formal steering committee or elected governance body exists.
+ORQELYA adopte actuellement un modèle collaboratif dirigé par son fondateur. Il s'agit d'un modèle de départ volontairement léger, et non de l'affirmation qu'un comité de pilotage ou un organe de gouvernance élu existe déjà.
 
-## Decision-making
+## Prise de décision
 
-- The Founder & Lead Maintainer owns the product vision, repository administration, licensing strategy, and final release authorization.
-- The Project Lead coordinates day-to-day execution, milestones, task follow-up, and collaboration.
-- Significant product, architecture, licensing, privacy, or security changes should be discussed in an issue or pull request before implementation.
-- Community feedback is welcome; merge and release permissions remain with people authorized in GitHub.
-- Decisions that materially affect contributors or users should be explained in the relevant issue, pull request, or release notes.
+- Le fondateur et responsable principal de la maintenance porte la vision du produit, la stratégie de licence, l'administration du dépôt et l'autorisation finale des publications.
+- Le collaborateur technique contribue à l'exécution, à la conception et à la qualité technique du projet en coordination avec le fondateur.
+- Les changements importants concernant le produit, l'architecture, les licences, la confidentialité ou la sécurité doivent être discutés dans une issue ou une pull request avant leur mise en œuvre.
+- Les retours de la communauté sont les bienvenus ; les droits de fusion et de publication restent réservés aux personnes autorisées sur GitHub.
+- Les décisions ayant un impact important sur les contributeurs ou les utilisateurs doivent être expliquées dans l'issue, la pull request ou les notes de version concernées.
 
-## Maintainer responsibilities
+## Responsabilités des mainteneurs
 
-Maintainers are expected to:
+Les mainteneurs doivent :
 
-- Apply the Code of Conduct consistently.
-- Review contributions fairly and explain important rejections.
-- Protect credentials, private reports, and sensitive project information.
-- Keep licensing and data-rights boundaries clear.
-- Document breaking changes and security-relevant decisions.
-- Avoid merging changes they cannot reasonably review.
+- Appliquer le code de conduite de manière cohérente.
+- Examiner les contributions équitablement et expliquer les refus importants.
+- Protéger les identifiants d'accès, les signalements privés et les informations sensibles du projet.
+- Maintenir des limites claires concernant les licences et les droits sur les données.
+- Documenter les changements incompatibles et les décisions importantes en matière de sécurité.
+- Éviter de fusionner des modifications qu'ils ne sont pas raisonnablement en mesure d'examiner.
 
-## Project Lead responsibilities
+## Devenir mainteneur
 
-The Project Lead is expected to:
+Un statut supplémentaire de mainteneur peut être accordé par la direction existante du projet en fonction de contributions régulières et de qualité, du discernement, de la fiabilité et de la volonté de respecter les politiques du projet.
 
-- Maintain the project plan, milestones, and delivery status.
-- Coordinate contributors and clarify task ownership.
-- Facilitate planning, reviews, and project communication.
-- Escalate product, security, legal, or delivery risks.
-- Keep project documentation and decisions up to date.
-- Ensure work follows the repository's contribution and community standards.
+## Évolution de la gouvernance
 
-## Becoming a maintainer
-
-Additional maintainer status is granted by existing project leadership based on sustained, high-quality contributions, sound judgment, reliability, and willingness to uphold project policies.
-
-## Changes to governance
-
-Governance changes should be proposed publicly and documented in a pull request. The project may adopt a broader maintainer or steering model as its contributor community grows.
+Les changements de gouvernance doivent être proposés publiquement et documentés dans une pull request. Le projet pourra adopter un modèle élargi de maintenance ou de pilotage à mesure que sa communauté de contributeurs grandira.
