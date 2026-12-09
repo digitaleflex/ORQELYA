@@ -2,70 +2,70 @@
 
 **Turning Contributions Into Intelligence.**
 
-ORQELYA is an emerging data and AI infrastructure project focused on making high-quality, traceable, and responsibly sourced datasets easier to collect, annotate, validate, manage, and use.
+ORQELYA est un projet émergent d'infrastructure de données et d'intelligence artificielle. Son objectif est de faciliter la collecte, l'annotation, la validation, la gestion et l'utilisation de jeux de données de qualité, traçables et issus de sources responsables.
 
-The project is being designed with an initial focus on African data ecosystems, including multilingual and multimodal data, while remaining open to contributors and users worldwide.
+Le projet se concentre initialement sur les écosystèmes de données africains, notamment les données multilingues et multimodales, tout en restant ouvert aux contributeurs et utilisateurs du monde entier.
 
-> **Project status:** Early-stage. This repository currently contains project documentation and governance materials. Product capabilities described here are goals, not claims of features already implemented.
+> **État du projet :** phase initiale. Ce dépôt contient actuellement de la documentation et des éléments de gouvernance. Les capacités décrites ici représentent des objectifs et non des fonctionnalités déjà implémentées.
 
-## What we are building
+## Ce que nous construisons
 
-ORQELYA aims to connect the full data-production lifecycle:
+ORQELYA vise à couvrir l'ensemble du cycle de production des données :
 
-- **Collect** — capture text, audio, images, video, and structured data with provenance and consent metadata.
-- **Annotate** — provide task-specific workflows for human annotation.
-- **Quality** — measure quality through review, reference datasets, arbitration, and traceability.
-- **Manage** — organize projects, contributors, datasets, versions, and access rights.
-- **Distribute** — prepare documented datasets for approved use through exports, APIs, or licensing.
-- **AI services** — support downstream dataset preparation, evaluation, and model-related workflows as the platform matures.
+- **Collecter** — recueillir du texte, de l'audio, des images, des vidéos et des données structurées, avec des métadonnées de provenance et de consentement.
+- **Annoter** — proposer des processus adaptés à l'annotation humaine.
+- **Contrôler la qualité** — mesurer la qualité à l'aide de vérifications, de jeux de référence, d'arbitrages et d'une traçabilité complète.
+- **Gérer** — organiser les projets, les contributeurs, les jeux de données, les versions et les droits d'accès.
+- **Distribuer** — préparer des jeux de données documentés pour des usages autorisés, au moyen d'exports, d'API ou de licences.
+- **Services IA** — accompagner, à mesure que la plateforme évolue, la préparation des données, l'évaluation et les processus liés aux modèles.
 
-## Product principles
+## Principes du produit
 
-1. **Data rights first:** collection and reuse must have a documented legal basis, appropriate consent where required, and clear usage permissions.
-2. **Quality is measurable:** accepted data must have documented criteria, review history, and traceable versions.
-3. **People are contributors, not raw resources:** task expectations, compensation terms, and acceptance criteria must be transparent.
-4. **Security by design:** access control, tenant isolation, auditability, and secure handling of sensitive data are core requirements.
-5. **Interoperability:** prefer documented formats and APIs over unnecessary lock-in.
-6. **Build in stages:** validate real customer demand before investing in expensive infrastructure or model hosting.
+1. **Priorité aux droits sur les données :** la collecte et la réutilisation doivent reposer sur une base légale documentée, un consentement approprié lorsque nécessaire et des autorisations d'utilisation claires.
+2. **Une qualité mesurable :** les données acceptées doivent répondre à des critères documentés et disposer d'un historique de revue et de versions traçables.
+3. **Les personnes sont des contributeurs, pas des ressources brutes :** les attentes, les conditions de rémunération et les critères d'acceptation des tâches doivent être transparents.
+4. **La sécurité dès la conception :** le contrôle des accès, l'isolation des organisations, l'auditabilité et le traitement sécurisé des données sensibles sont des exigences fondamentales.
+5. **L'interopérabilité :** privilégier les formats et API documentés plutôt qu'un enfermement technologique inutile.
+6. **Une construction progressive :** valider la demande réelle des clients avant d'investir dans des infrastructures coûteuses ou l'hébergement de modèles.
 
-## Open-core direction
+## Orientation Open Core
 
-ORQELYA follows an **open-core direction**:
+ORQELYA suit une stratégie **Open Core** :
 
-- The code published in this repository is licensed under **Apache License 2.0**.
-- Separate commercial services, hosted offerings, or future proprietary components may be developed and distributed under their own terms.
-- A component is not proprietary merely because it is described in this README; its source code and applicable license must be clearly identified when published.
-- Dataset rights, personal data, trademarks, logos, and hosted services are not automatically licensed by the repository's software license.
+- Le code publié dans ce dépôt est distribué sous la licence **Apache 2.0**.
+- Des services commerciaux distincts, des offres hébergées ou de futurs composants propriétaires pourront être développés et distribués selon leurs propres conditions.
+- Un composant n'est pas propriétaire simplement parce qu'il est décrit dans ce README : son code source et sa licence applicable devront être clairement identifiés lors de sa publication.
+- Les droits sur les jeux de données, les données personnelles, les marques, les logos et les services hébergés ne sont pas automatiquement couverts par la licence logicielle du dépôt.
 
-See [LICENSING.md](LICENSING.md) for the current licensing boundaries. Do not assume that a dataset is open or reusable because it is available through ORQELYA.
+Consultez [LICENSING.md](LICENSING.md) pour connaître les limites actuelles des licences. Ne supposez pas qu'un jeu de données est libre ou réutilisable simplement parce qu'il est accessible via ORQELYA.
 
-## Project team
+## Équipe du projet
 
-| Person | Role |
+| Personne | Fonction |
 |---|---|
-| [@digitaleflex](https://github.com/digitaleflex) | Founder & Lead Maintainer |
-| [@FructueuxJefferson](https://github.com/FructueuxJefferson) | Project Lead & Maintainer |
+| [@FructueuxJefferson](https://github.com/FructueuxJefferson) | Fondateur et responsable principal de la maintenance |
+| [@digitaleflex](https://github.com/digitaleflex) | Collaborateur et contributeur technique |
 
-See [GOVERNANCE.md](GOVERNANCE.md) for responsibilities and decision-making.
+Consultez [GOVERNANCE.md](GOVERNANCE.md) pour connaître les responsabilités et le processus de décision.
 
-## Repository documentation
+## Documentation du dépôt
 
-- [Project vision and scope](docs/PROJECT_BLUEPRINT.md)
-- [Licensing policy](LICENSING.md)
-- [Contributing guide](CONTRIBUTING.md)
-- [Code of conduct](CODE_OF_CONDUCT.md)
-- [Security policy](SECURITY.md)
-- [Support](SUPPORT.md)
-- [Governance](GOVERNANCE.md)
+- [Vision et périmètre du projet](docs/PROJECT_BLUEPRINT.md)
+- [Politique de licence](LICENSING.md)
+- [Guide de contribution](CONTRIBUTING.md)
+- [Code de conduite](CODE_OF_CONDUCT.md)
+- [Politique de sécurité](SECURITY.md)
+- [Assistance](SUPPORT.md)
+- [Gouvernance](GOVERNANCE.md)
 
-## Getting involved
+## Participer
 
-The project is at an early stage. Before submitting a substantial change, open an issue to discuss the proposal. Please read [CONTRIBUTING.md](CONTRIBUTING.md) and follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+Le projet est à un stade précoce. Avant de soumettre une modification importante, ouvrez une issue afin de discuter de la proposition. Veuillez lire le [guide de contribution](CONTRIBUTING.md) et respecter le [code de conduite](CODE_OF_CONDUCT.md).
 
-## Project status
+## État du projet
 
-No production deployment, stable API, or production-ready data marketplace is announced at this stage. Interfaces, architecture, and priorities may change as the project is validated.
+Aucun déploiement en production, aucune API stable ni aucune marketplace de données prête pour la production ne sont annoncés à ce stade. Les interfaces, l'architecture et les priorités pourront évoluer au fur et à mesure de la validation du projet.
 
-## License
+## Licence
 
-The software in this repository is distributed under the Apache License 2.0. See [LICENSE](LICENSE) and [LICENSING.md](LICENSING.md).
+Les logiciels de ce dépôt sont distribués sous la licence Apache 2.0. Consultez [LICENSE](LICENSE) et [LICENSING.md](LICENSING.md).
