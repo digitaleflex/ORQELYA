@@ -70,6 +70,9 @@ Consultez [GOVERNANCE.md](GOVERNANCE.md).
 
 ## Documentation
 
+- [Index de la documentation](docs/README.md)
+- [Structure du projet](docs/PROJECT_STRUCTURE.md)
+
 - [Vision stratégique](docs/STRATEGIC_VISION.md)
 - [Blueprint fonctionnel du projet](docs/PROJECT_BLUEPRINT.md)
 - [Politique de licence](LICENSING.md)
