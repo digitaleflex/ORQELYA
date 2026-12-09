@@ -1,22 +1,22 @@
-# Support
+# Assistance
 
-ORQELYA is an early-stage project. Support is currently provided on a best-effort basis by the maintainers.
+ORQELYA est un projet en phase initiale. L'assistance est actuellement assurée par les mainteneurs dans la limite de leurs disponibilités.
 
-## Where to ask
+## Où poser vos questions
 
-- **Bug reports:** use the Bug Report issue template.
-- **Feature ideas:** use the Feature Request issue template.
-- **Usage and project questions:** open a GitHub issue with the label `question`, if available.
-- **Contribution questions:** read [CONTRIBUTING.md](CONTRIBUTING.md) and open an issue when clarification is needed.
-- **Community concerns:** follow [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
-- **Security vulnerabilities:** follow [SECURITY.md](SECURITY.md); do not use public issues.
+- **Signalement d'anomalie :** utilisez le modèle d'issue « Bug report ».
+- **Idée de fonctionnalité :** utilisez le modèle d'issue « Feature request ».
+- **Questions sur l'utilisation ou le projet :** ouvrez une issue GitHub avec l'étiquette `question`, si elle est disponible.
+- **Questions sur les contributions :** lisez [CONTRIBUTING.md](CONTRIBUTING.md) et ouvrez une issue si une clarification est nécessaire.
+- **Préoccupation liée à la communauté :** suivez [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+- **Vulnérabilité de sécurité :** suivez [SECURITY.md](SECURITY.md) ; n'utilisez pas les issues publiques.
 
-Repository: https://github.com/digitaleflex/ORQELYA
+Dépôt : https://github.com/digitaleflex/ORQELYA
 
-## Response expectations
+## Délais de réponse
 
-There is currently no guaranteed response time or service-level agreement. Please provide enough context to reproduce or understand the issue, while removing secrets and personal data.
+Aucun délai de réponse ni accord de niveau de service n'est garanti pour le moment. Fournissez suffisamment de contexte pour reproduire ou comprendre le problème, après avoir retiré les secrets et les données personnelles.
 
-## Commercial enquiries
+## Demandes commerciales
 
-Commercial partnerships, dataset projects, and service enquiries should be directed to the maintainer through the public GitHub profile until official business contact channels are published.
+Les demandes de partenariat commercial, de projets de jeux de données et de prestations doivent être adressées au mainteneur via son profil GitHub public, en attendant la publication de canaux de contact professionnels officiels.
