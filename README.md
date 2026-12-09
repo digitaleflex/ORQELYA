@@ -39,6 +39,15 @@ ORQELYA follows an **open-core direction**:
 
 See [LICENSING.md](LICENSING.md) for the current licensing boundaries. Do not assume that a dataset is open or reusable because it is available through ORQELYA.
 
+## Project team
+
+| Person | Role |
+|---|---|
+| [@digitaleflex](https://github.com/digitaleflex) | Founder & Lead Maintainer |
+| [@FructueuxJefferson](https://github.com/FructueuxJefferson) | Project Lead & Maintainer |
+
+See [GOVERNANCE.md](GOVERNANCE.md) for responsibilities and decision-making.
+
 ## Repository documentation
 
 - [Project vision and scope](docs/PROJECT_BLUEPRINT.md)
@@ -56,10 +65,6 @@ The project is at an early stage. Before submitting a substantial change, open a
 ## Project status
 
 No production deployment, stable API, or production-ready data marketplace is announced at this stage. Interfaces, architecture, and priorities may change as the project is validated.
-
-## Maintainer
-
-Maintained by [@digitaleflex](https://github.com/digitaleflex).
 
 ## License
 
