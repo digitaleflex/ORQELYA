@@ -12,6 +12,8 @@ ORQELYA organizes data collection and annotation campaigns, quality control, com
 
 This is a specification of the intended product. It does not imply that these features have already been implemented.
 
+Visual representations are collected in the companion [Business and Domain Diagram Atlas](DOMAIN_DIAGRAMS.md).
+
 ## 2. Baseline business decisions
 
 The following decisions are authoritative inputs to future design:
@@ -68,6 +70,7 @@ A workspace manages its members, campaigns, and the datasets for which it is res
 Entities:
 - `Campaign`
 - `CampaignSponsor`
+- `Sponsor`: organization or legal person funding or commissioning a campaign.
 - `CampaignBudget`
 - `CampaignRule`
 - `CampaignTask`
@@ -126,6 +129,7 @@ Entities:
 - `Payable`
 - `LedgerEntry`
 - `PaymentBatch`
+- `PaymentBatchItem`: traceable association between a payable and a payment batch.
 - `Payment`
 - `PaymentReconciliation`
 
@@ -138,7 +142,7 @@ The system distinguishes:
 - payment actually executed;
 - reconciliation and failures.
 
-A batch groups eligible payables using operational criteria (period, campaign, method, or threshold). Creating a batch does not mean payments have been executed. Retries must be idempotent to prevent duplicate payments. Adjustments are recorded through corrective ledger entries, never by deleting history.
+A batch groups eligible payables using operational criteria (period, campaign, method, or threshold). A PaymentBatchItem association preserves payable-to-batch allocation and attempt history. Creating a batch does not mean payments have been executed. Retries must be idempotent to prevent duplicate payments. Adjustments are recorded through corrective ledger entries, never by deleting history.
 
 ### 4.6 Datasets and versions
 
@@ -146,6 +150,7 @@ Entities:
 - `Dataset`
 - `DatasetRecord`
 - `DatasetVersion`
+- `DatasetVersionRecord`: association freezing the records included in a given version.
 - `DatasetSource`
 - `DatasetContribution`
 - `DatasetRelease`
@@ -157,7 +162,7 @@ A dataset may aggregate contributions from multiple campaigns. A campaign may su
 
 Each record retains a link to its source contribution and provenance. Before inclusion, the system checks that rights and restrictions permit the intended use.
 
-A released version is immutable. Any content change creates a new version. A release references an exact version and its terms of use.
+A released version is immutable. Any content change creates a new version. A version-membership association preserves the exact record selection for each version. A release references an exact version and its terms of use.
 
 ### 4.7 Distribution and access rights
 
