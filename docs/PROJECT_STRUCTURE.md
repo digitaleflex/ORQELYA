@@ -1,47 +1,59 @@
-# ORQELYA — Project Structure and Repository Organization
+# ORQELYA — Project and Repository Structure
 
-**Status:** Proposed baseline, pending team approval  
-**Applies to:** `main` (English source) and `master` (French equivalent)
+**Status:** Proposed structure aligned with the platform vision and Data-first MVP  
+**Branches:** `main` (English) and `master` (French equivalent)
 
 ## 1. Purpose
 
-This document defines how ORQELYA's repository, product documentation, and future application code should be organized.
+ORQELYA has a long-term platform vision for several resource families. The first implementation cap is ORQELYA Data. The repository must support a focused Data MVP while keeping business boundaries clear enough to evolve later.
 
-The structure must reflect the product's business lifecycle:
+The repository is currently documentation-first. Do not create empty application scaffolding or claim that application modules already exist.
 
-**Campaign → Contribution → Review → Acceptance → Compensation → Dataset → Distribution**
+## 2. Current repository state
 
-The repository is currently documentation-first. Do not create empty application scaffolding or claim that application modules exist before implementation begins.
+The repository contains governance, contribution policies, GitHub templates, licensing, strategic documentation, functional specifications, and conceptual models proposed for review.
 
-## 2. Repository today
+It does not yet contain a production application, frontend, backend, physical database schema, or deployment stack. Current work is product and domain design.
 
-The current repository contains project governance, contribution policies, GitHub templates, licensing, and the strategic and functional documents. It does not yet contain a production application, frontend, backend, database schema, or deployment stack.
+## 3. Product architecture principle
 
-Therefore, the first reorganization is documentation and architecture alignment. Application directories should be introduced when the team starts the implementation milestone.
+Separate:
+1. **Collaboration capabilities:** identity, workspace permissions, contributions, revisions, review orchestration, validation evidence, audit, version/release concepts, and access control.
+2. **Specialized domains:** Data first; AI models, software assets, technical architectures, and research outputs only in later phases and after validation.
 
-## 3. Target repository structure
+This is a business-boundary principle, not an instruction to build a universal plug-in engine immediately.
 
-The following is the intended structure, not a claim about files already present:
+### MVP rule
+- Implement the Data workflow end to end.
+- Reuse only collaboration capabilities genuinely required by Data.
+- Keep Data-specific rules in Data modules.
+- Avoid premature generic entities, abstractions, and future modules.
+- Extract shared capabilities after a second real domain validates their reuse.
 
-```text
+## 4. Target repository structure
+
+This is a target organization, not a claim that all directories already exist.
+
+~~~text
 ORQELYA/
 ├── .github/
 │   ├── ISSUE_TEMPLATE/
 │   ├── workflows/                 # Add when CI is defined
 │   └── PULL_REQUEST_TEMPLATE.md
 ├── docs/
-│   ├── README.md                  # Documentation index
-│   ├── PROJECT_STRUCTURE.md       # This document
+│   ├── README.md
 │   ├── STRATEGIC_VISION.md
 │   ├── PROJECT_BLUEPRINT.md
+│   ├── PROJECT_STRUCTURE.md
+│   ├── RESOURCE_EXPANSION_ROADMAP.md
 │   ├── 00-strategy/
 │   ├── 01-product/
 │   ├── 02-domain/
 │   ├── 03-architecture/
 │   ├── 04-delivery/
 │   └── 05-operations/
-├── src/                           # Introduce at implementation start
-│   ├── app/                       # Routes, layouts, page composition
+├── src/                           # Introduce only at implementation start
+│   ├── app/
 │   ├── modules/
 │   │   ├── identity/
 │   │   ├── workspaces/
@@ -52,10 +64,9 @@ ORQELYA/
 │   │   ├── datasets/
 │   │   ├── distribution/
 │   │   └── audit/
-│   ├── components/                # Shared UI components
-│   ├── lib/                       # Shared technical utilities
+│   ├── components/
+│   ├── lib/
 │   └── config/
-├── prisma/                        # Only if Prisma is selected
 ├── tests/
 │   ├── unit/
 │   ├── integration/
@@ -64,135 +75,93 @@ ORQELYA/
 ├── .env.example
 ├── .gitignore
 ├── package.json
-├── README.md
-└── LICENSE
-```
+└── README.md
+~~~
 
-Do not create a separate microservice for each module. The modules above are business boundaries inside one deployable application.
+Future verticals — AI models, software assets, technical architectures, and research outputs — are intentionally not scaffolded. Add them only after discovery and a dedicated pilot are approved.
 
-## 4. Business module responsibilities
+## 5. MVP module responsibilities
 
-| Module | Owns | Must not own |
+| Module | Responsibility | Must not own |
 |---|---|---|
-| identity | Authentication identity and account lifecycle | Campaign-specific permissions |
-| workspaces | Organizations, memberships, workspace roles | Dataset content |
-| campaigns | Campaign brief, budget, rules, tasks, eligibility | Review decisions |
-| contributions | Submission, files references, revisions, provenance | Acceptance decision |
-| review | Review assignments, checks, decisions, appeals | Payment execution |
-| compensation | Payable ledger, payment status, reconciliation | Dataset ownership |
-| datasets | Dataset registry, records, versions, lineage, rights metadata | Customer billing |
-| distribution | Private delivery, licensed access, open release gates | Rights creation |
-| audit | Append-only records of sensitive actions | Business decisions themselves |
+| identity | Account identity and authentication lifecycle | Workspace-specific business permissions |
+| workspaces | Organizations, memberships, workspace roles | Dataset content or review decisions |
+| campaigns | Data campaign brief, budget, rules, tasks, eligibility | Final review decisions |
+| contributions | Data submissions, items, assets, revisions, source references | Final acceptance decisions |
+| review | Automated checks, assignments, human decisions, appeals | Payment execution |
+| compensation | Payables, batches, attempts, settlements, reconciliations | Dataset rights or content |
+| datasets | Registry, records, versions, provenance, rights metadata | Sponsor billing |
+| distribution | Private delivery, licensed access, release checks, exports | Creation of rights that do not exist |
+| audit | Sensitive-action history and security events | Business decisions themselves |
 
-A module may call another module through an explicit service or application interface. Avoid circular dependencies and direct access to another module's internal tables or implementation.
+Modules communicate through explicit interfaces. Avoid circular dependencies and direct access to another module's internal tables.
 
-## 5. Core domain boundaries
+## 6. Future vertical boundaries
 
-### Campaign
-The campaign is the operational and financial container. It defines the scope, source of funding, rates, acceptance rules, intended use, rights conditions, and distribution target.
+| Future domain | Specialist responsibilities | Entry condition |
+|---|---|---|
+| AI models | Artifact registry, model metadata, benchmarks, evaluation, releases | Funded or committed model-evaluation pilot |
+| Software assets | Source references, build/tests, dependencies, security, licenses, releases | Real library/package contribution use case |
+| Technical architectures | Design proposals, threat/cost/reliability review, decision records | Specialist reviewers and concrete problem |
+| Research outputs | Manuscript revisions, editorial screening, peer review, ethics, corrections | Academic partner and credible review process |
 
-### Contribution
-A contribution is an immutable submission proposal with one or more revisions. A new revision must not silently overwrite a previously accepted contribution.
+Do not create empty directories for these domains. Define boundaries from real workflows.
 
-### Review
-A review is a recorded decision made against a specific contribution revision and a published rubric. Possible outcomes include accepted, rejected, changes requested, or escalated.
+## 7. Boundary and abstraction rules
 
-### Compensation
-A payable amount is created only when the contribution is accepted under the campaign's published terms. Payment status and payment execution are separate from the acceptance decision.
+- Keep campaigns and tasks Data-specific unless another domain demonstrates the same concept.
+- A Data contribution is not automatically equivalent to a software pull request or a scientific manuscript submission.
+- Reuse revisions, reviewers, decisions, and releases only where their semantics are genuinely equivalent.
+- Keep validation profiles and acceptance criteria specialized by resource family.
+- Do not assume every resource needs campaigns, compensation, dataset provenance, or open-data licensing.
+- Do not introduce a universal `Resource` aggregate or plug-in runtime solely to anticipate future products.
+- Revisit abstractions after a second real vertical is validated.
 
-### Dataset
-A dataset is a governed collection of accepted records. Every release must preserve version, provenance, quality, and rights metadata.
+## 8. Data and file storage principles
 
-### Distribution
-Distribution is an authorization decision for a specific dataset version and recipient. A dataset is not public merely because it exists in the registry.
+- Store large binary assets outside the relational database; retain references and metadata.
+- Record checksums and immutable source identifiers where appropriate.
+- Preserve provenance at DatasetRecord level, linked to the exact source revision and item/asset.
+- Keep contributor identity separate from data-subject identity.
+- Record rights and restrictions at source/record level and evaluate them when composing versions and releases.
+- Treat released dataset versions as immutable snapshots with reproducible manifests.
+- Keep personal and sensitive data out of ordinary logs.
 
-## 6. Application code organization
+## 9. Documentation organization
 
-When implementation begins, keep route files thin. Routes should compose screens and delegate business behavior to modules.
+- `STRATEGIC_VISION.md`: platform direction, product principles, and the Data-first cap.
+- `PROJECT_BLUEPRINT.md`: actors, shared collaboration capabilities, Data MVP, and future verticals.
+- `RESOURCE_EXPANSION_ROADMAP.md`: phases, decision gates, success criteria, and conditions for adding a vertical.
+- `02-domain/`: detailed business specifications, lifecycles, and conceptual models.
+- `03-architecture/`: architecture views, security/privacy, and ADRs.
+- `04-delivery/`: MVP backlog, milestones, release criteria, and delivery tracking.
+- `05-operations/`: campaign playbooks, review procedures, incidents, and support.
 
-Each module should contain only the folders it actually needs. A practical initial pattern is:
+Keep one canonical source for each decision and link to it rather than duplicating requirements.
 
-```text
-src/modules/contributions/
-├── components/
-├── actions/
-├── schemas/
-├── services/
-├── repositories/
-└── types/
-```
+## 10. Architecture decisions before scaffolding
 
-Do not create empty folders in every module by convention. Add a folder when there is code to put there. Keep shared UI in `src/components`; keep domain-specific UI inside its module.
+Each decision must be recorded in an ADR with context, options, decision, consequences, and owner.
 
-The UI must not directly implement payment eligibility, acceptance rules, rights checks, or dataset publication rules. Those belong in server-side application/domain logic and must be tested independently.
+At minimum: application framework/runtime, database/ORM, authentication and contextual authorization, object storage and secure file access, background jobs/media processing, payment execution/reconciliation, deployment/secrets/backups/observability/recovery, and security/privacy/retention/data-subject request handling.
 
-## 7. Data and file storage principles
-
-- Use a relational model for organizations, campaigns, submissions, reviews, ledger entries, datasets, and releases.
-- Store large binary assets in object storage; store references, checksums, metadata, and access policies in the database.
-- Preserve immutable identifiers and revision history for submissions and dataset releases.
-- Keep payment ledger entries auditable; corrections should be represented by compensating entries, not silent edits.
-- Separate personal/consent records from broadly accessible dataset metadata.
-- Never treat a file URL as authorization. Access must be checked server-side.
-
-The database engine, ORM, object-storage provider, and queue technology remain architecture decisions to be recorded in ADRs before implementation.
-
-## 8. Documentation organization
-
-The two existing documents remain the current canonical references until their content is deliberately split:
-
-- `docs/STRATEGIC_VISION.md`
-- `docs/PROJECT_BLUEPRINT.md`
-
-Future detailed documents should be added by subject:
-
-- `00-strategy/`: positioning, market assumptions, business model.
-- `01-product/`: personas, user journeys, functional requirements.
-- `02-domain/`: contribution lifecycle, acceptance rules, compensation, rights and dataset governance.
-- `03-architecture/`: architecture overview, data model, security/privacy, architecture decision records.
-- `04-delivery/`: MVP scope, milestones, backlog and release criteria.
-- `05-operations/`: campaign operating procedures, review playbooks, incident and support procedures.
-
-Avoid duplicating the same requirements across several documents. Keep one canonical source and link to it from the index.
-
-## 9. Branch and language convention
-
-- `main`: English canonical documentation and development branch.
-- `master`: French equivalent, kept aligned with `main`.
-- A functional or architectural decision must be reflected in both language versions.
-- Do not develop two different product implementations on the two branches.
-- Preserve the official Apache 2.0 license text in English.
-
-## 10. Architecture decisions that must be made before scaffolding
-
-Record each decision in an Architecture Decision Record (ADR), including context, options, decision, consequences, and date.
-
-At minimum, decide:
-1. Application framework and runtime.
-2. Database and ORM.
-3. Authentication and authorization model.
-4. Object storage and file access strategy.
-5. Background jobs and asynchronous processing.
-6. Payment provider and reconciliation process.
-7. Deployment, secrets, backups, and observability.
-
-Do not select infrastructure because it is fashionable. Choose it against the pilot's constraints, operating budget, team skills, and security requirements.
+Choose technologies against the approved pilot's constraints, team skills, budget, and security needs. Do not choose a stack merely to anticipate future verticals.
 
 ## 11. Implementation order
 
-1. Confirm product scope and business rules.
-2. Define roles, workspace boundaries, and permissions.
-3. Model campaigns, contributions, revisions, reviews, and acceptance.
-4. Model the compensation ledger and payment lifecycle.
-5. Model datasets, versions, rights metadata, and release gates.
-6. Approve architecture decisions.
-7. Scaffold the application and CI.
-8. Implement one end-to-end pilot workflow.
+1. Confirm the first product cap and pilot brief with the Lead Maintainer.
+2. Resolve blocking Data-domain rules and the conceptual data model.
+3. Define workspace, campaign, contribution, review, rights, payable, and dataset boundaries.
+4. Approve technical ADRs.
+5. Scaffold one deployable application and its CI.
+6. Implement one end-to-end Data pilot workflow.
+7. Measure quality, cost, user experience, and repeatability.
+8. Consider a second vertical only after the Data gate is passed.
 
-## 12. Definition of done for repository reorganization
+## 12. Completion criteria
 
-- Documentation index exists and links to canonical documents.
-- Repository structure and module ownership are documented.
-- English and French branches express the same decisions.
-- No empty or speculative application scaffolding is introduced.
-- No feature is described as implemented unless it exists and has been verified.
+- Strategic vision, blueprint, and roadmap express the same Data-first strategy.
+- English and French documentation are equivalent.
+- MVP boundaries are explicit.
+- Future resource families are described as extensions.
+- No empty application modules or unapproved technology choices are introduced.
