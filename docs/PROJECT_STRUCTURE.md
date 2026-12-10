@@ -1,39 +1,52 @@
-# ORQELYA — Structure du projet et organisation du dépôt
+# ORQELYA — Structure du projet et du dépôt
 
-**État :** base proposée, en attente de validation par l'équipe  
-**Branches concernées :** `main` (source anglaise) et `master` (équivalent français)
+**État :** structure proposée, alignée sur la vision de plateforme et le MVP Data-first  
+**Branches :** \`main\` (anglais) et \`master\` (français)
 
 ## 1. Objectif
 
-Ce document définit l'organisation du dépôt ORQELYA, de sa documentation et du futur code applicatif.
+ORQELYA porte une vision de plateforme à long terme couvrant plusieurs familles de ressources. La première implémentation concerne ORQELYA Data. La structure du dépôt doit soutenir un MVP Data ciblé tout en gardant des frontières métier assez claires pour évoluer ensuite.
 
-La structure doit refléter le cycle métier du produit :
-
-**Campagne → Contribution → Vérification → Acceptation → Rémunération → Dataset → Distribution**
-
-Le dépôt est actuellement centré sur la documentation. Il ne faut pas créer artificiellement des dossiers applicatifs vides ni prétendre que des modules existent avant leur implémentation.
+Le dépôt est actuellement centré sur la documentation. Ne créez pas de scaffolding applicatif vide et ne prétendez pas que des modules applicatifs existent déjà.
 
 ## 2. État actuel du dépôt
 
-Le dépôt contient les documents de gouvernance, les politiques de contribution, les modèles GitHub, les informations de licence ainsi que les documents stratégiques et fonctionnels. Il ne contient pas encore d'application de production, de frontend, de backend, de schéma de base de données ou de stack de déploiement.
+Le dépôt contient la gouvernance, les politiques de contribution, les modèles GitHub, la licence, la documentation stratégique, les spécifications fonctionnelles et les modèles conceptuels proposés à la revue.
 
-La première réorganisation porte donc sur la documentation et l'alignement architectural. Les dossiers applicatifs seront introduits au début du chantier de développement.
+Il ne contient pas encore d'application de production, de frontend, de backend, de schéma physique de base de données ou de stack de déploiement. Le travail actuel porte sur la conception produit et métier.
 
-## 3. Structure cible du dépôt
+## 3. Principe d'architecture produit
 
-La structure suivante représente la cible souhaitée, et non une affirmation selon laquelle tous ces fichiers existent déjà :
+Séparer deux préoccupations :
 
-```text
+1. **Capacités collaboratives :** identité, permissions des workspaces, contributions, révisions, orchestration des revues, preuves de validation, audit, version/publication et contrôle d'accès.
+2. **Domaines spécialisés :** Data en premier ; modèles IA, actifs logiciels, architectures techniques et productions scientifiques uniquement dans des phases ultérieures et après validation.
+
+Cette séparation est un principe de frontières métier, pas une instruction de construire immédiatement un moteur universel de plugins.
+
+### Règle du MVP
+- Implémenter le workflow Data de bout en bout.
+- Réutiliser uniquement les capacités collaboratives dont Data a réellement besoin.
+- Conserver les règles spécifiques aux données dans les modules Data.
+- Éviter les entités génériques, abstractions et modules futurs prématurés.
+- Extraire des capacités communes après validation de leur réutilisation par un deuxième domaine réel.
+
+## 4. Structure cible du dépôt
+
+Cette organisation est une cible, pas une affirmation que tous les dossiers existent déjà.
+
+~~~text
 ORQELYA/
 ├── .github/
 │   ├── ISSUE_TEMPLATE/
 │   ├── workflows/                 # À ajouter lorsque la CI sera définie
 │   └── PULL_REQUEST_TEMPLATE.md
 ├── docs/
-│   ├── README.md                  # Index documentaire
-│   ├── PROJECT_STRUCTURE.md       # Ce document
+│   ├── README.md
 │   ├── STRATEGIC_VISION.md
 │   ├── PROJECT_BLUEPRINT.md
+│   ├── PROJECT_STRUCTURE.md
+│   ├── RESOURCE_EXPANSION_ROADMAP.md
 │   ├── 00-strategy/
 │   ├── 01-product/
 │   ├── 02-domain/
@@ -41,7 +54,7 @@ ORQELYA/
 │   ├── 04-delivery/
 │   └── 05-operations/
 ├── src/                           # À introduire au démarrage du développement
-│   ├── app/                       # Routes, layouts et composition des pages
+│   ├── app/
 │   ├── modules/
 │   │   ├── identity/
 │   │   ├── workspaces/
@@ -52,10 +65,9 @@ ORQELYA/
 │   │   ├── datasets/
 │   │   ├── distribution/
 │   │   └── audit/
-│   ├── components/                # Composants UI partagés
-│   ├── lib/                       # Utilitaires techniques partagés
+│   ├── components/
+│   ├── lib/
 │   └── config/
-├── prisma/                        # Uniquement si Prisma est retenu
 ├── tests/
 │   ├── unit/
 │   ├── integration/
@@ -64,135 +76,101 @@ ORQELYA/
 ├── .env.example
 ├── .gitignore
 ├── package.json
-├── README.md
-└── LICENSE
-```
+└── README.md
+~~~
 
-Ne créez pas un microservice distinct pour chaque module. Les modules ci-dessus représentent des frontières métier au sein d'une seule application déployable.
+Les futures verticales — modèles IA, actifs logiciels, architectures techniques et productions scientifiques — ne sont volontairement pas initialisées. Elles seront ajoutées uniquement après approbation d'une phase de découverte et d'un pilote dédié.
 
-## 4. Responsabilités des modules métier
+## 5. Responsabilités des modules du MVP
 
-| Module | Responsabilité | Ne doit pas gérer |
+| Module | Responsabilité | Ne doit pas posséder |
 |---|---|---|
-| identity | Identité d'authentification et cycle de vie du compte | Permissions propres aux campagnes |
-| workspaces | Organisations, adhésions et rôles des espaces | Contenu des datasets |
-| campaigns | Cahier des charges, budget, règles, tâches et éligibilité | Décisions de revue |
-| contributions | Soumissions, références de fichiers, révisions et provenance | Décision d'acceptation |
-| review | Affectation des revues, contrôles, décisions et recours | Exécution des paiements |
-| compensation | Registre des sommes dues, statuts et rapprochement | Propriété des datasets |
-| datasets | Registre, enregistrements, versions, filiation et métadonnées de droits | Facturation client |
-| distribution | Livraison privée, accès sous licence et publication ouverte | Création des droits |
-| audit | Historique non silencieusement modifiable des actions sensibles | Décisions métier elles-mêmes |
+| identity | Identité des comptes et cycle d'authentification | Permissions métier propres à un workspace |
+| workspaces | Organisations, memberships et rôles des workspaces | Contenu des datasets ou décisions de revue |
+| campaigns | Brief, budget, règles, tâches et éligibilité des campagnes Data | Décisions finales de revue |
+| contributions | Soumissions Data, éléments, assets, révisions et références sources | Décisions finales d'acceptation |
+| review | Contrôles automatiques, affectations, décisions humaines et recours | Exécution des paiements |
+| compensation | Sommes dues, lots, tentatives, règlements et rapprochements | Droits ou contenu des datasets |
+| datasets | Registre, enregistrements, versions, provenance et métadonnées de droits | Facturation des commanditaires |
+| distribution | Livraison privée, accès sous licence, contrôles de publication et exports | Création de droits inexistants |
+| audit | Historique des actions sensibles et événements de sécurité | Décisions métier elles-mêmes |
 
-Un module peut appeler un autre module à travers un service ou une interface applicative explicite. Éviter les dépendances circulaires et l'accès direct aux tables internes ou à l'implémentation d'un autre module.
+Un module appelle un autre par une interface explicite. Éviter les dépendances circulaires et l'accès direct aux tables internes d'un autre module.
 
-## 5. Frontières métier fondamentales
+## 6. Frontières des futures verticales
 
-### Campaign
-La campagne est le conteneur opérationnel et financier. Elle définit le périmètre, la source de financement, les tarifs, les règles d'acceptation, l'usage prévu, les conditions de droits et la cible de distribution.
+| Domaine futur | Responsabilités spécialisées probables | Condition d'entrée |
+|---|---|---|
+| Modèles IA | Registre d'artefacts, métadonnées modèle, benchmarks, évaluation et publication | Pilote d'évaluation de modèles financé ou engagé |
+| Actifs logiciels | Références sources, build/tests, dépendances, sécurité, licences et releases | Cas réel de contribution à une bibliothèque/package |
+| Architectures techniques | Propositions de conception, revue menaces/coûts/fiabilité et décisions | Groupe de reviewers spécialistes et problème concret |
+| Productions scientifiques | Révisions de manuscrits, contrôle éditorial, peer review, éthique et corrections | Partenaire académique et processus crédible |
 
-### Contribution
-Une contribution est une soumission identifiable et historisée, comportant une ou plusieurs révisions. Une nouvelle révision ne doit jamais écraser silencieusement une contribution déjà acceptée.
+Ne créez pas de dossiers vides pour ces domaines. Leurs frontières doivent être définies à partir de workflows réels.
 
-### Review
-Une revue est une décision enregistrée sur une révision précise d'une contribution, selon une grille publiée. Les résultats possibles incluent l'acceptation, le rejet, la demande de correction ou l'escalade.
+## 7. Règles de frontières et d'abstraction
 
-### Compensation
-Un montant payable est créé uniquement lorsque la contribution est acceptée conformément aux conditions publiées de la campagne. Le statut de paiement et son exécution sont distincts de la décision d'acceptation.
+- Conserver les campagnes et tâches spécifiques à Data tant qu'un autre domaine ne démontre pas le même concept.
+- Une contribution Data n'est pas automatiquement équivalente à une Pull Request logicielle ou à une soumission de manuscrit.
+- Réutiliser les notions de révision, reviewer, décision et release uniquement lorsque leur sémantique est réellement équivalente.
+- Garder les profils de validation et critères d'acceptation spécifiques à chaque famille.
+- Ne pas supposer que toutes les ressources nécessitent campagnes, rémunération, provenance de dataset ou licence open data.
+- Ne pas introduire un agrégat générique \`Resource\` ou un runtime de plugins uniquement pour anticiper tous les produits futurs.
+- Réexaminer l'abstraction après validation d'une deuxième verticale réelle.
 
-### Dataset
-Un dataset est un ensemble gouverné d'enregistrements acceptés. Chaque publication doit préserver la version, la provenance, la qualité et les métadonnées de droits.
+## 8. Principes de données et stockage
 
-### Distribution
-La distribution est une décision d'autorisation concernant une version précise d'un dataset et un destinataire. Un dataset n'est pas public simplement parce qu'il existe dans le registre.
+- Stocker les gros fichiers binaires hors de la base relationnelle ; conserver références et métadonnées.
+- Enregistrer des empreintes et identifiants sources immuables lorsque pertinent.
+- Conserver la provenance au niveau du DatasetRecord, liée à la révision et à l'élément/asset source exacts.
+- Séparer l'identité du contributeur de celle de la personne concernée par la donnée.
+- Enregistrer droits et restrictions au niveau source/enregistrement et les évaluer lors de la composition des versions et publications.
+- Traiter les versions publiées comme des snapshots immuables avec manifestes reproductibles.
+- Éviter les données personnelles et sensibles dans les logs ordinaires.
 
-## 6. Organisation du code applicatif
+## 9. Organisation documentaire
 
-Au démarrage du développement, les fichiers de routes doivent rester légers. Ils composent les écrans et délèguent les traitements métier aux modules.
+- \`STRATEGIC_VISION.md\` : vision de plateforme, principes produit et premier cap Data.
+- \`PROJECT_BLUEPRINT.md\` : acteurs, capacités collaboratives communes, MVP Data et futures verticales.
+- \`RESOURCE_EXPANSION_ROADMAP.md\` : phases, jalons, critères de réussite et conditions d'ajout d'une verticale.
+- \`02-domain/\` : spécifications métier, cycles de vie et modèles conceptuels.
+- \`03-architecture/\` : vues d'architecture, sécurité/confidentialité et ADR.
+- \`04-delivery/\` : backlog MVP, jalons, critères de publication et suivi.
+- \`05-operations/\` : guides de campagne, procédures de revue, incidents et support.
 
-Chaque module ne doit contenir que les dossiers réellement nécessaires. Un modèle de départ pratique :
+Conserver une seule source canonique par décision et créer des liens plutôt que dupliquer les exigences.
 
-```text
-src/modules/contributions/
-├── components/
-├── actions/
-├── schemas/
-├── services/
-├── repositories/
-└── types/
-```
+## 10. Décisions architecturales à prendre avant le scaffolding
 
-Ne créez pas systématiquement des dossiers vides dans chaque module. Ajoutez un dossier lorsqu'il contient du code. Les composants UI partagés vont dans `src/components` ; les composants propres à un domaine restent dans son module.
+Chaque décision doit être enregistrée dans un ADR avec contexte, options, décision, conséquences et responsable.
 
-L'interface ne doit pas implémenter directement les règles d'éligibilité au paiement, d'acceptation, de droits ou de publication des datasets. Ces règles appartiennent à la logique métier côté serveur et doivent être testées indépendamment.
-
-## 7. Principes relatifs aux données et aux fichiers
-
-- Utiliser un modèle relationnel pour les organisations, campagnes, soumissions, revues, écritures de registre, datasets et publications.
-- Stocker les fichiers binaires volumineux dans un stockage objet ; conserver en base les références, sommes de contrôle, métadonnées et politiques d'accès.
-- Préserver des identifiants immuables et l'historique des révisions des soumissions et publications de datasets.
-- Garder un registre de paiement auditable ; les corrections doivent être représentées par des écritures compensatoires, et non par des modifications silencieuses.
-- Séparer les dossiers personnels et de consentement des métadonnées de dataset accessibles plus largement.
-- Ne jamais considérer une URL de fichier comme une autorisation d'accès. Le contrôle doit être effectué côté serveur.
-
-Le moteur de base de données, l'ORM, le fournisseur de stockage objet et la technologie de file de tâches restent des décisions d'architecture à consigner dans des ADR avant l'implémentation.
-
-## 8. Organisation documentaire
-
-Les deux documents existants restent les références canoniques actuelles tant que leur contenu n'est pas volontairement réparti :
-
-- `docs/STRATEGIC_VISION.md`
-- `docs/PROJECT_BLUEPRINT.md`
-
-Les futurs documents détaillés seront classés par sujet :
-
-- `00-strategy/` : positionnement, hypothèses de marché et modèle économique.
-- `01-product/` : profils utilisateurs, parcours et exigences fonctionnelles.
-- `02-domain/` : cycle de contribution, règles d'acceptation, rémunération, droits et gouvernance des datasets.
-- `03-architecture/` : architecture générale, modèle de données, sécurité/confidentialité et décisions d'architecture.
-- `04-delivery/` : périmètre MVP, jalons, backlog et critères de livraison.
-- `05-operations/` : procédures de campagne, guides de revue, gestion des incidents et support.
-
-Éviter de dupliquer les mêmes exigences dans plusieurs documents. Chaque sujet doit avoir une source canonique vers laquelle les autres documents renvoient.
-
-## 9. Convention des branches et des langues
-
-- `main` : documentation anglaise de référence et branche de développement.
-- `master` : équivalent français, maintenu en cohérence avec `main`.
-- Toute décision fonctionnelle ou architecturale doit être reflétée dans les deux versions.
-- Ne pas développer deux implémentations différentes du produit sur les deux branches.
-- Conserver le texte officiel de la licence Apache 2.0 en anglais.
-
-## 10. Décisions d'architecture à prendre avant le scaffolding
-
-Chaque décision doit être enregistrée dans un Architecture Decision Record (ADR) avec son contexte, les options, la décision, ses conséquences et sa date.
-
-Décisions minimales :
+Au minimum :
 1. Framework applicatif et runtime.
 2. Base de données et ORM.
-3. Modèle d'authentification et d'autorisation.
-4. Stockage objet et stratégie d'accès aux fichiers.
-5. Tâches en arrière-plan et traitement asynchrone.
-6. Prestataire de paiement et processus de rapprochement.
-7. Déploiement, secrets, sauvegardes et observabilité.
+3. Authentification et autorisation contextualisée.
+4. Stockage objet et accès sécurisé aux fichiers.
+5. Tâches de fond et traitement multimédia.
+6. Exécution des paiements et rapprochement.
+7. Déploiement, secrets, sauvegardes, observabilité et reprise.
+8. Sécurité, confidentialité, conservation et demandes des personnes concernées.
 
-Ne choisissez pas une infrastructure parce qu'elle est à la mode. Évaluez-la selon les contraintes du pilote, le budget d'exploitation, les compétences de l'équipe et les exigences de sécurité.
+Choisir selon les contraintes du pilote approuvé, les compétences de l'équipe, le budget et les besoins de sécurité. Ne pas choisir une stack uniquement pour anticiper les futures verticales.
 
 ## 11. Ordre d'implémentation
 
-1. Confirmer le périmètre produit et les règles métier.
-2. Définir les rôles, les frontières des espaces de travail et les permissions.
-3. Modéliser les campagnes, contributions, révisions, revues et acceptations.
-4. Modéliser le registre de rémunération et le cycle de paiement.
-5. Modéliser les datasets, versions, métadonnées de droits et contrôles de publication.
-6. Valider les décisions d'architecture.
-7. Initialiser l'application et l'intégration continue.
-8. Implémenter un seul parcours pilote de bout en bout.
+1. Confirmer le premier cap produit et le brief pilote avec le Lead Maintainer.
+2. Résoudre les règles Data bloquantes et le modèle conceptuel.
+3. Définir les frontières workspace, campagne, contribution, revue, droits, payable et dataset.
+4. Approuver les ADR techniques.
+5. Initialiser une seule application déployable et sa CI.
+6. Implémenter un workflow pilote Data de bout en bout.
+7. Mesurer qualité, coûts, expérience utilisateur et répétabilité.
+8. Envisager une deuxième verticale uniquement après franchissement du jalon Data.
 
-## 12. Critères de validation de la réorganisation
+## 12. Critères de fin
 
-- Un index documentaire existe et référence les documents canoniques.
-- La structure du dépôt et les responsabilités des modules sont documentées.
-- Les branches anglaise et française expriment les mêmes décisions.
-- Aucun scaffolding applicatif vide ou spéculatif n'est ajouté.
-- Aucune fonctionnalité n'est présentée comme implémentée sans exister et avoir été vérifiée.
+- Vision stratégique, blueprint et feuille de route expriment la même stratégie Data-first.
+- Les documents anglais et français sont équivalents.
+- Les limites du MVP sont explicites.
+- Les futures familles de ressources sont décrites comme extensions.
+- Aucun module applicatif vide ni choix technologique non approuvé n'est introduit.
