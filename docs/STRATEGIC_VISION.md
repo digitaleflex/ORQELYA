@@ -1,134 +1,152 @@
-# ORQELYA — Strategic Vision
+# ORQELYA — Strategic and Platform Vision
 
 **Tagline:** Turning Contributions Into Intelligence.  
-**Status:** Strategic direction — pre-MVP
+**Status:** Strategic proposal — pre-MVP  
+**First product cap:** ORQELYA Data  
+**Governance:** The Founder & Lead Maintainer approves the canonical product scope.
 
 ## 1. Executive summary
 
-ORQELYA is a collaborative data-production infrastructure designed to turn distributed human contributions into reliable, documented, quality-controlled datasets.
+ORQELYA is a collaborative platform for proposing, improving, reviewing, versioning, and distributing trusted digital and scientific resources.
 
-It connects organizations that need data, contributors who produce or enrich it, and reviewers who validate it. Its core workflow borrows from pull requests in software development: each contribution is submitted as a proposed change, checked, reviewed, accepted or rejected, and recorded in the dataset's history.
+Its central mechanism is inspired by pull requests: a person or organization proposes a resource or a change; the proposal is versioned, checked, reviewed by qualified people, accepted or rejected, and preserved in an auditable history.
 
-ORQELYA is not intended to be just another dataset hosting site or a Kaggle clone. Its primary value is the operational layer that makes data production measurable, traceable, governable, and economically sustainable.
+The long-term platform may support datasets, pretrained AI models and adaptations, software libraries and frameworks, technical architectures, and scientific publications. These families share collaboration principles, but require different validation evidence, reviewer expertise, rights checks, and release policies.
 
-## 2. The opportunity
+**The first product cap is ORQELYA Data.** The MVP must prove the complete data-production and dataset-governance lifecycle. The broader platform vision guides boundaries and extensibility; it does not expand the first MVP to every resource family.
 
-High-quality datasets are expensive to produce. Collection, annotation, review, consent management, provenance, and delivery are often split across disconnected tools and manual processes.
+## 2. Opportunity
 
-The gap is particularly important for African languages, local knowledge, and underrepresented environments. ORQELYA's initial opportunity is to organize these production workflows and make them accessible to research teams, universities, companies, AI startups, and public-interest organizations.
+Trusted digital and scientific resources require coordinated production, review, versioning, governance, and distribution. These activities are often split across disconnected tools and manual processes.
 
-Initial geography: Benin. Expansion hypothesis: Francophone West Africa, then wider African markets.
+The initial opportunity is to organize reliable data production for African languages, local contexts, and underrepresented environments, starting in Benin and serving research teams, universities, companies, AI startups, and public-interest organizations.
+
+Other resource families may be supported later, but only after a concrete user need and a specialist validation process are identified.
 
 ## 3. Strategic positioning
 
-**ORQELYA is a managed contribution-to-dataset platform.**
+**ORQELYA is a contribution-to-resource platform built around a trusted review and release lifecycle.**
 
-Its differentiation rests on five capabilities:
-1. Campaigns that turn a data need into a funded, executable brief.
-2. A contribution workflow with revision history inspired by pull requests.
-3. Human and automated quality controls before integration.
-4. Compensation tied to accepted contributions.
-5. Dataset governance, versioning, rights metadata, and controlled distribution.
+Potentially shared collaboration capabilities:
+1. Identity, organizations, workspaces, roles, and permissions.
+2. Contributions, proposed changes, and immutable revisions.
+3. Review assignments, comments, decisions, and appeals.
+4. Validation runs, evidence, and versioned rules.
+5. Versioning, release history, and audit.
+6. Rights, access grants, and controlled distribution.
 
-The defensible asset is not merely the software. It is the combination of operational know-how, contributor networks, quality processes, trusted rights management, and datasets that ORQELYA is legally entitled to manage.
+Shared capabilities do not imply one universal acceptance rubric. Each resource family retains its own domain model, evidence, and specialized validation.
 
-## 4. Three sources of datasets
+## 4. Resource families and product sequence
 
-### A. Commissioned production
-A customer funds a campaign against a specification. ORQELYA organizes collection or annotation, review, and delivery. The customer receives the usage rights set out in the contract; funding does not automatically confer ownership.
+| Resource family | Specialized validation | Product status |
+|---|---|---|
+| Datasets and data collections | Provenance, schema, quality, consent/legal basis, usage rights | **First MVP: ORQELYA Data** |
+| Pretrained AI models and adaptations | Model metadata, reproducible benchmarks, safety and license checks | Later extension |
+| Libraries, packages, and frameworks | Build, tests, dependencies, security, compatibility, licenses | Later extension |
+| Technical architectures | Design review, threat analysis, cost, reliability, scenario evidence | Later extension |
+| Scientific publications | Editorial checks, methodology, citations, peer review, ethics | Later extension |
 
-### B. ORQELYA-led strategic campaigns
-ORQELYA identifies a data gap, defines a campaign, and seeks grants, sponsors, or research partners. Example: a consent-based Mina–French speech and transcription corpus.
+The other verticals are not MVP delivery commitments. Each requires separate discovery, specialist reviewers, and explicit approval.
 
-### C. Community and Open Data initiatives
-Contributors collaborate on datasets intended for public access. Open publication is conditional on rights clearance, consent, privacy safeguards, third-party permissions, and funding terms.
+## 5. Business model
 
-## 5. Economic model
+Prioritize:
+- **Managed Data Operations:** campaign design, collection, annotation, review, quality assurance, and delivery.
+- **Commissioned production:** grants, institutional partnerships, and funded data initiatives.
+- **Dataset licensing:** only where the applicable rights permit the proposed license.
+- **Later platform services:** APIs, managed pipelines, resource catalogs, and specialist validation after demand is demonstrated.
 
-- **Data Operations revenue:** campaign design, collection, annotation, quality assurance, and delivery.
-- **Dataset licensing:** paid access to datasets for which ORQELYA has sufficient rights.
-- **Sponsored initiatives:** grants, institutional partnerships, and philanthropic funding for strategic datasets.
-- **Later-stage platform services:** APIs, managed pipelines, evaluation, and AI data services.
+Do not build a public marketplace or collect large datasets speculatively before identifying a credible customer, sponsor, or funding source.
 
-The first commercial proof should come from a paid or fully funded pilot. Do not build a marketplace or collect large datasets speculatively before validating a buyer, sponsor, or credible public-interest funding source.
-
-## 6. Core policy choices
+## 6. Rights and compensation principles
 
 ### Contributor compensation
-Default model: payment per accepted contribution. Campaign terms must disclose the unit of work, rate, acceptance criteria, review timeline, correction rules, and dispute process before work starts. Acceptance must be based on clear, task-specific criteria rather than opaque scoring.
+Terms must be disclosed before work begins: paid unit, rate, acceptance criteria, review timeline, correction rules, and dispute process. An amount due is distinct from a payment actually executed.
 
 ### Dataset rights
-Strategic default: ORQELYA holds transferable rights it can lawfully acquire in datasets produced through the platform. This requires clear agreements with contributors and sources. Hosting data does not itself create ownership. Personal-data rights, third-party intellectual property, source restrictions, and statutory rights remain applicable.
+ORQELYA holds only rights that are legally transferable or granted by contract or license. Hosting data does not itself create ownership. Personal-data rights, data-subject rights, third-party intellectual property, and source restrictions remain applicable.
 
-### Customer rights
-A sponsor receives the usage rights expressly granted in the campaign agreement. These may be internal, research, commercial, non-exclusive, or exclusive. Exclusivity must be explicit, priced, and compatible with participant and third-party rights.
+### Sponsor rights
+A sponsor receives only the usage rights explicitly granted in the applicable agreements. Funding a campaign does not automatically transfer ownership of the data.
 
 ### Distribution
-Target model: mixed distribution across private datasets, licensed datasets, and Open Data. Every dataset version must have an explicit classification and pass a rights/privacy release review before publication.
+The target model is mixed: private, licensed, and open datasets. Each version must have an explicit classification and pass rights and privacy checks before release.
 
-## 7. Operating model
+## 7. Operating model by resource family
 
-The campaign is the central commercial and operational unit. Each campaign should define:
-- Need, purpose, and intended downstream use.
-- Data specification, volume, modalities, languages, and source.
-- Funding, budget, unit compensation, and operational cost ceiling.
-- Contributor eligibility, instructions, and consent requirements.
-- Acceptance criteria, reviewer process, arbitration, and payment trigger.
-- Ownership/rights chain and customer usage license.
-- Distribution classification, retention, and delivery method.
+For ORQELYA Data, a campaign is the operational and commercial unit. It defines purpose, data specification, tasks, volume, source, budget, compensation terms, quality rubric, review process, rights chain, retention, and delivery conditions.
 
-A campaign should not launch until these elements are sufficiently defined.
+Future resource families may use other operating units: a model adaptation and benchmark suite, a software repository change and release, or a manuscript revision and peer-review process. The Data campaign model must not be imposed on every resource.
 
-## 8. Initial product scope
+## 8. First product scope: ORQELYA Data
 
-The first product milestone should support one complete operational loop:
+The first milestone must support this lifecycle:
 
-Campaign setup → contributor onboarding → task execution → submission → automated checks → human review → acceptance/rejection → payable record → dataset version → controlled delivery.
+**Campaign → Task → Contribution and items → Automated checks → Human review → Decision → Payable when applicable → Dataset record → Dataset version → Controlled release.**
 
-This is the minimum loop that proves the platform's central promise. Public marketplace features, GPU infrastructure, model training, complex reputation systems, and microservices are not required to prove it.
+The MVP includes workspaces and permissions, Data campaigns, contribution revisions, automated and human review, record-level provenance and rights, payables and payment batches, multi-campaign dataset composition, immutable versions, and controlled exports.
 
-## 9. Initial use-case hypothesis
+It excludes AI model registries, hosted training, GPU infrastructure, software package registries, Git hosting, architecture review, scientific peer review, a public marketplace, and a universal plugin engine.
 
-A multilingual audio dataset is a strong candidate because it tests collection, consent, transcription, annotation, review, compensation, versioning, and distribution in one project.
+## 9. Pilot hypothesis
 
-A possible pilot is a Mina–French speech corpus. It is only a hypothesis until a buyer or funder, language scope, participant recruitment plan, legal basis, consent flow, quality rubric, and unit economics are validated.
+A multilingual audio dataset with governed collection and transcription is a candidate because it tests collection, transcription, quality review, provenance, rights, compensation, versioning, and delivery.
 
-Medical or other sensitive datasets should not be used as an early shortcut. They bring significantly higher legal, ethical, privacy, and security requirements.
+This is not a confirmed launch commitment. The exact dataset, languages, buyer or funder, recruitment, legal basis, collection protocol, quality rubric, target volume, and economics must be validated before development or large-scale collection.
+
+Sensitive data must not be used as an early shortcut; it requires additional legal, ethical, privacy, and security safeguards.
 
 ## 10. Strategic risks
 
-- No validated buyer or sponsor.
-- Dataset rights cannot be acquired or documented.
-- Contributor fraud, low quality, or collusion.
-- Compensation cost exceeds campaign revenue.
+- No validated buyer, sponsor, or pilot partner.
+- Data rights or legal basis cannot be documented.
+- Contributor fraud, low quality, or reviewer collusion.
+- Compensation and review costs exceed campaign economics.
 - Sensitive data is collected or disclosed improperly.
-- Open publication conflicts with sponsor terms or participant consent.
-- Marketplace scope delays the operational product.
+- One validation process is imposed on different resource families.
+- Expanding into models, software, architecture, and research simultaneously delays the first product.
+- Premature abstractions increase complexity before a second domain is validated.
 
-The response is disciplined pilot selection, explicit rights gates, transparent campaign rules, quality controls, financial reconciliation, and staged delivery.
+The response is a funded and bounded pilot, explicit rights gates, published task rules, independent review, payment reconciliation, and one vertical at a time.
 
-## 11. Strategic success measures
+## 11. Success measures
 
-- A paid or funded pilot delivered successfully.
-- Cost per accepted contribution and per accepted data unit.
-- Acceptance rate, reviewer agreement, and rework rate.
-- Time from submission to decision and payment.
-- Campaign gross margin.
-- Repeat customer or sponsor engagement.
-- Contributor retention and payment timeliness.
-- Completeness of provenance and rights records.
-- Datasets released only after rights and privacy review.
+### Data-first cap
+- A real pilot delivered to an identified customer, sponsor, or partner.
+- Complete contribution-to-dataset lifecycle demonstrated.
+- Provenance and rights completeness for released records.
+- Acceptance rate, review turnaround, disagreement, and rework measured.
+- Cost per accepted unit and campaign economics understood.
+- Payables reconciled without duplicate settlement.
+- Dataset usability and renewal intent confirmed by the partner.
 
-## 12. Strategic sequence
+### Readiness for expansion
+- Data workflow is repeatable across multiple campaigns.
+- Shared collaboration needs are observed in real workflows.
+- A second resource family has a named user, sponsor, and bounded use case.
+- Specialist validation and rights requirements are understood.
+- A dedicated discovery and pilot phase is approved by the Lead Maintainer.
 
-1. Validate one buyer problem and secure a pilot.
-2. Define the campaign specification, rights chain, consent, quality rubric, and compensation terms.
-3. Build the operational MVP around the contribution-review-acceptance loop.
-4. Deliver and measure the pilot.
-5. Improve repeatability and margins.
-6. Expand into licensed datasets, sponsored initiatives, and open-data catalogues.
-7. Add advanced AI services only when demand and economics justify them.
+## 12. Governance and decision authority
 
-## 13. Strategic rule
+The repository identifies:
+- **Fructueux (@FructueuxJefferson): Founder & Lead Maintainer.**
+- **Eurin HASH (@digitaleflex): Collaborator & Technical Contributor.**
 
-**Build the trusted production and validation workflow first. Build the marketplace and advanced AI infrastructure only after the production workflow has proven demand, quality, rights compliance, and positive unit economics.**
+The Lead Maintainer approves the canonical product baseline, strategic scope, and merges. Collaborators may analyze, propose changes, and contribute through issues and pull requests. A branch or PR proposal does not become canonical until accepted through repository governance.
+
+## 13. Strategic sequence
+
+1. Confirm the platform framing and Data-first cap through project governance.
+2. Validate a bounded Data pilot, its buyer/funder, rights, quality, and economics.
+3. Stabilize the Data domain model and build the operational MVP.
+4. Deliver, measure, and improve the first pilot.
+5. Prove repeatability across additional Data campaigns and modalities.
+6. Select the next resource family based on evidence; do not launch all extensions together.
+7. Add other specialist domains with their own validation and release policies.
+8. Build a broader catalog, APIs, and marketplace capabilities only when usage and demand justify them.
+
+## 14. Strategic rule
+
+**Start with data. Prove the trusted contribution-to-resource lifecycle. Expand only when a real second use case shows which capabilities should be shared and which must remain specialized.**
