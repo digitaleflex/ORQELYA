@@ -1,134 +1,159 @@
-# ORQELYA — Vision stratégique
+# ORQELYA — Vision stratégique et vision de plateforme
 
 **Signature :** Turning Contributions Into Intelligence.  
-**État :** orientation stratégique — pré-MVP
+**État :** proposition stratégique — pré-MVP  
+**Premier cap produit :** ORQELYA Data  
+**Gouvernance :** validation du périmètre canonique par le Founder & Lead Maintainer
 
 ## 1. Synthèse exécutive
 
-ORQELYA est une infrastructure collaborative de production de données conçue pour transformer des contributions humaines distribuées en jeux de données fiables, documentés et contrôlés en qualité.
+ORQELYA est une plateforme collaborative destinée à proposer, améliorer, examiner, versionner et distribuer des ressources numériques et scientifiques de confiance.
 
-Elle connecte les organisations qui ont besoin de données, les contributeurs qui les produisent ou les enrichissent et les vérificateurs qui les valident. Son processus central s'inspire des Pull Requests du développement logiciel : chaque contribution est soumise comme une modification proposée, contrôlée, examinée, acceptée ou rejetée, puis inscrite dans l'historique du dataset.
+Son mécanisme central s'inspire des Pull Requests : une personne ou une organisation propose une ressource ou une modification ; la proposition est versionnée, contrôlée, examinée par des personnes qualifiées, acceptée ou rejetée, puis conservée dans un historique auditable.
 
-ORQELYA ne veut pas être un simple site d'hébergement de datasets ni une copie de Kaggle. Sa valeur principale réside dans la couche opérationnelle qui rend la production des données mesurable, traçable, gouvernable et économiquement viable.
+À long terme, ORQELYA pourra prendre en charge plusieurs familles de ressources :
+- datasets et collections de données ;
+- modèles d'IA pré-entraînés et leurs adaptations ;
+- bibliothèques, packages et frameworks logiciels ;
+- architectures techniques et conceptions d'ingénierie ;
+- articles scientifiques et productions de recherche.
+
+Ces familles partagent des principes de collaboration, mais pas les mêmes règles de validation. Un dataset exige une provenance et une vérification des droits ; un modèle exige une évaluation reproductible ; un logiciel nécessite des tests de build, de sécurité et de compatibilité ; un article scientifique nécessite une revue spécialisée.
+
+**Le premier cap produit est ORQELYA Data.** Le MVP doit démontrer le cycle complet de production et de gouvernance des datasets. La vision de plateforme guide les frontières et l'évolutivité ; elle ne doit pas élargir le premier MVP à toutes les familles de ressources.
 
 ## 2. Opportunité
 
-Les jeux de données de qualité coûtent cher à produire. La collecte, l'annotation, la revue, la gestion du consentement, la provenance et la livraison sont souvent réparties entre des outils déconnectés et des processus manuels.
+Les ressources numériques et scientifiques fiables demandent une coordination entre production, revue, versionnement, gouvernance et distribution. Ces activités sont souvent réparties entre des outils déconnectés et des processus manuels.
 
-Cette difficulté est particulièrement importante pour les langues africaines, les savoirs locaux et les contextes sous-représentés. L'opportunité initiale d'ORQELYA consiste à organiser ces processus pour les équipes de recherche, universités, entreprises, startups d'IA et organisations d'intérêt public.
+L'opportunité initiale consiste à organiser une production de données fiable pour les langues africaines, les contextes locaux et les environnements sous-représentés, avec un démarrage au Bénin et des utilisateurs potentiels parmi les équipes de recherche, universités, entreprises, startups d'IA et organisations d'intérêt public.
 
-Zone initiale : Bénin. Hypothèse d'expansion : Afrique de l'Ouest francophone, puis marchés africains plus larges.
+À plus long terme, les capacités collaboratives et de gouvernance pourront être réutilisées pour d'autres familles de ressources, mais seulement lorsqu'un besoin utilisateur concret et un processus de validation spécialisé auront été identifiés.
 
 ## 3. Positionnement stratégique
 
-**ORQELYA est une plateforme de transformation des contributions en datasets gouvernés.**
+**ORQELYA est une plateforme de transformation des contributions en ressources gouvernées, fondée sur un cycle de revue et de publication fiable.**
 
-Sa différenciation repose sur cinq capacités :
-1. Des campagnes qui transforment un besoin en données en cahier des charges financé et exécutable.
-2. Un processus de contribution avec historique des révisions inspiré des Pull Requests.
-3. Des contrôles qualité humains et automatiques avant intégration.
-4. Une rémunération liée aux contributions acceptées.
-5. La gouvernance, le versionnement, les métadonnées de droits et la distribution contrôlée des datasets.
+Les capacités collaboratives communes pourront inclure :
+1. Identité, organisations, workspaces, rôles et permissions.
+2. Contributions, propositions de modification et révisions immuables.
+3. Affectations de revue, commentaires, décisions et recours.
+4. Exécutions de validation, preuves et règles versionnées.
+5. Versionnement, historique des publications et audit.
+6. Droits, autorisations d'accès et distribution contrôlée.
 
-L'actif défendable n'est pas uniquement le logiciel. Il réside dans l'association du savoir-faire opérationnel, du réseau de contributeurs, des processus qualité, d'une gestion fiable des droits et des datasets qu'ORQELYA est légalement autorisé à gérer.
+Ces capacités partagées n'impliquent pas une grille d'acceptation universelle. Chaque famille de ressources conserve son modèle métier, ses preuves et ses validations spécialisées.
 
-## 4. Trois sources de production des datasets
+## 4. Familles de ressources et séquence produit
 
-### A. Production commanditée
-Un client finance une campagne selon une spécification. ORQELYA organise la collecte ou l'annotation, la vérification et la livraison. Le client reçoit les droits d'utilisation prévus au contrat ; le financement ne lui confère pas automatiquement la propriété.
+| Famille | Validation spécialisée | État produit |
+|---|---|---|
+| Datasets et collections de données | Provenance, schéma, qualité, consentement/base juridique, droits d'usage | **Premier MVP : ORQELYA Data** |
+| Modèles d'IA pré-entraînés et adaptations | Métadonnées modèle, benchmarks reproductibles, sécurité et licences | Extension ultérieure |
+| Bibliothèques, packages et frameworks | Build, tests, dépendances, sécurité, compatibilité et licences | Extension ultérieure |
+| Architectures techniques | Revue de conception, menaces, coûts, fiabilité et preuves par scénarios | Extension ultérieure |
+| Publications scientifiques | Contrôle éditorial, méthodologie, citations, peer review et éthique | Extension ultérieure |
 
-### B. Campagnes stratégiques initiées par ORQELYA
-ORQELYA identifie un manque en données, définit une campagne et recherche des subventions, sponsors ou partenaires de recherche. Exemple : un corpus vocal Mina–Français collecté avec consentement.
-
-### C. Initiatives communautaires et Open Data
-Les contributeurs collaborent à des datasets destinés à un accès public. La publication ouverte dépend de la clarification des droits, du consentement, des protections de confidentialité, des autorisations de tiers et des conditions de financement.
+Les autres verticales ne sont pas des engagements de livraison du MVP. Chacune nécessitera une phase de découverte, une expertise de revue et une décision d'approbation distinctes.
 
 ## 5. Modèle économique
 
-- **Revenus Data Operations :** conception de campagnes, collecte, annotation, assurance qualité et livraison.
-- **Licences de datasets :** accès payant aux datasets pour lesquels ORQELYA dispose de droits suffisants.
-- **Initiatives sponsorisées :** subventions, partenariats institutionnels et financements philanthropiques pour les datasets stratégiques.
-- **Services de plateforme ultérieurs :** API, pipelines managés, évaluation et services de données pour l'IA.
+Le premier modèle économique doit prioriser :
+- **Data Operations gérées :** conception des campagnes, collecte, annotation, revue, assurance qualité et livraison.
+- **Production commanditée :** subventions, partenariats institutionnels et initiatives financées de production de données.
+- **Licences de datasets :** uniquement pour les datasets et enregistrements dont les droits autorisent la licence envisagée.
+- **Services de plateforme ultérieurs :** API, pipelines gérés, catalogues de ressources et validations spécialisées, après validation de la demande.
 
-La première preuve commerciale doit provenir d'un projet pilote payant ou entièrement financé. Ne pas construire une marketplace ni collecter de grands volumes de données sans avoir validé un acheteur, un sponsor ou une source crédible de financement d'intérêt public.
+Ne pas construire une marketplace publique ni collecter de grands volumes de données de façon spéculative avant d'avoir identifié un client, un commanditaire ou un financement crédible.
 
-## 6. Choix structurants
+## 6. Principes de droits et de rémunération
 
 ### Rémunération des contributeurs
-Modèle par défaut : paiement par contribution acceptée. Les conditions de chaque campagne doivent préciser l'unité de travail, le tarif, les critères d'acceptation, le délai de revue, les règles de correction et la procédure de contestation avant le début des tâches. L'acceptation doit reposer sur des critères clairs et propres à la tâche, et non sur un score opaque.
+Les conditions applicables sont définies avant le début du travail : unité rémunérée, tarif, critères d'acceptation, délais de revue, règles de correction et procédure de contestation. Une somme due est distincte du paiement effectivement exécuté.
 
 ### Droits sur les datasets
-Orientation stratégique par défaut : ORQELYA détient les droits cessibles qu'elle peut légalement acquérir sur les datasets produits via la plateforme. Cela exige des accords clairs avec les contributeurs et les sources. Héberger des données ne crée pas, à lui seul, un droit de propriété. Les droits relatifs aux données personnelles, la propriété intellectuelle de tiers, les restrictions des sources et les droits légaux des personnes restent applicables.
+ORQELYA ne détient que les droits légalement cessibles ou accordés par contrat ou licence. L'hébergement d'une donnée ne crée pas en soi un droit de propriété. Les données personnelles, droits des personnes concernées, droits de tiers et restrictions de sources restent applicables.
 
 ### Droits des commanditaires
-Un sponsor reçoit les droits d'utilisation expressément accordés dans le contrat de campagne. Il peut s'agir de droits internes, de recherche, commerciaux, non exclusifs ou exclusifs. Toute exclusivité doit être explicite, tarifée et compatible avec les droits des participants et des tiers.
+Le commanditaire reçoit uniquement les droits d'utilisation explicitement accordés dans les accords applicables. Le financement d'une campagne ne transfère pas automatiquement la propriété des données.
 
 ### Distribution
-Modèle cible : distribution mixte entre datasets privés, datasets sous licence et Open Data. Chaque version de dataset doit avoir une classification explicite et passer une revue des droits et de la confidentialité avant publication.
+Le modèle cible est mixte : datasets privés, sous licence et open data. Chaque version doit avoir une classification et passer les contrôles de droits et de confidentialité avant sa publication.
 
-## 7. Modèle opérationnel
+## 7. Modèle opérationnel par famille de ressources
 
-La campagne est l'unité commerciale et opérationnelle centrale. Chaque campagne doit définir :
-- Le besoin, la finalité et l'usage ultérieur prévu.
-- La spécification des données, le volume, les modalités, les langues et les sources.
-- Le financement, le budget, la rémunération unitaire et le plafond de coûts opérationnels.
-- L'éligibilité des contributeurs, les consignes et les exigences de consentement.
-- Les critères d'acceptation, le processus de revue, l'arbitrage et le déclencheur de paiement.
-- La chaîne des droits et la licence d'utilisation accordée au client.
-- La classification de distribution, la conservation et le mode de livraison.
+Pour ORQELYA Data, la campagne est l'unité opérationnelle et commerciale. Elle définit la finalité, la spécification des données, les tâches, le volume, la source, le budget, les conditions de rémunération, la grille qualité, le processus de revue, la chaîne des droits, la conservation et les conditions de livraison.
 
-Une campagne ne doit pas être lancée tant que ces éléments ne sont pas suffisamment définis.
+Les futures familles pourront utiliser d'autres unités opérationnelles : adaptation d'un modèle et benchmark, modification d'un dépôt logiciel et release, ou révision d'un manuscrit et peer review. Le modèle de campagne Data ne doit pas être imposé à toutes les ressources.
 
-## 8. Périmètre initial du produit
+## 8. Premier périmètre produit : ORQELYA Data
 
-Le premier jalon produit doit prendre en charge une boucle opérationnelle complète :
+Le premier jalon doit prendre en charge le cycle complet :
 
-Configuration de campagne → inscription des contributeurs → exécution des tâches → soumission → contrôles automatiques → revue humaine → acceptation/rejet → enregistrement payable → version du dataset → livraison contrôlée.
+**Campagne → Tâche → Contribution et éléments → Contrôles automatiques → Revue humaine → Décision → Somme due si applicable → Enregistrement du dataset → Version du dataset → Publication contrôlée.**
 
-Cette boucle minimale prouve la promesse centrale de la plateforme. La marketplace publique, l'infrastructure GPU, l'entraînement de modèles, les systèmes complexes de réputation et les microservices ne sont pas nécessaires pour la démontrer.
+Le MVP inclut les workspaces et permissions, les campagnes Data, les révisions, la revue automatique et humaine, la provenance et les droits au niveau de l'enregistrement, le registre des sommes dues et les lots de paiement, la composition multi-campagnes, les versions immuables et les exports contrôlés.
 
-## 9. Hypothèse de cas d'usage initial
+Il exclut les registres de modèles IA, l'entraînement hébergé, l'infrastructure GPU, les registres de packages logiciels, l'hébergement Git, la revue d'architectures, la revue scientifique, une marketplace publique et un moteur universel de plugins.
 
-Un dataset audio multilingue est un candidat pertinent, car il permet de tester dans un même projet la collecte, le consentement, la transcription, l'annotation, la revue, la rémunération, le versionnement et la distribution.
+## 9. Hypothèse de pilote
 
-Un corpus vocal Mina–Français est une possibilité. Cela reste une hypothèse tant que l'acheteur ou le financeur, le périmètre linguistique, le recrutement des participants, la base légale, le consentement, la grille qualité et l'économie unitaire ne sont pas validés.
+Un dataset vocal multilingue avec collecte et transcription encadrées est un candidat pertinent, car il permet d'éprouver collecte, transcription, revue qualité, provenance, droits, rémunération, versionnement et livraison.
 
-Les datasets médicaux ou autres données sensibles ne devraient pas servir de raccourci initial. Ils entraînent des exigences juridiques, éthiques, de confidentialité et de sécurité nettement plus élevées.
+Ce n'est pas un engagement de lancement confirmé. Le dataset exact, les langues, le client ou financeur, le recrutement, la base juridique, le protocole de collecte, la grille qualité, le volume cible et l'économie doivent être validés avant le développement ou une collecte à grande échelle.
+
+Les données sensibles ne doivent pas servir de raccourci initial : elles exigent des garanties juridiques, éthiques, de confidentialité et de sécurité supplémentaires.
 
 ## 10. Risques stratégiques
 
-- Absence d'acheteur ou de sponsor validé.
-- Impossibilité d'acquérir ou de documenter les droits sur les datasets.
-- Fraude, mauvaise qualité ou collusion entre contributeurs.
-- Coût des rémunérations supérieur aux revenus de campagne.
+- Absence de client, commanditaire ou partenaire pilote validé.
+- Impossibilité de documenter les droits ou la base juridique des données.
+- Fraude de contributeurs, faible qualité ou collusion entre reviewers.
+- Coûts de rémunération et de revue supérieurs à l'économie de la campagne.
 - Collecte ou divulgation inappropriée de données sensibles.
-- Publication ouverte contraire aux conditions du sponsor ou au consentement des participants.
-- Périmètre marketplace qui retarde le produit opérationnel.
+- Imposition d'un seul processus de validation à des familles de ressources différentes.
+- Extension simultanée aux modèles, logiciels, architectures et publications qui retarde le premier produit.
+- Abstractions prématurées avant validation d'un deuxième domaine.
 
-La réponse repose sur une sélection disciplinée du pilote, des contrôles explicites sur les droits, des règles transparentes, des mécanismes qualité, un rapprochement financier et une livraison progressive.
+La réponse consiste à choisir un pilote financé et limité, imposer des contrôles explicites de droits, publier les règles des tâches, maintenir une revue indépendante, rapprocher les paiements et avancer une verticale à la fois.
 
-## 11. Indicateurs de réussite stratégique
+## 11. Indicateurs de réussite
 
-- Livraison réussie d'un projet pilote payé ou financé.
-- Coût par contribution acceptée et par unité de données acceptée.
-- Taux d'acceptation, accord entre vérificateurs et taux de reprise.
-- Délai entre soumission, décision et paiement.
-- Marge brute par campagne.
-- Réengagement des clients ou sponsors.
-- Fidélisation des contributeurs et ponctualité des paiements.
-- Complétude des informations de provenance et de droits.
-- Publications réalisées uniquement après revue des droits et de la confidentialité.
+### Réussite du premier cap Data
+- Un pilote réel livré à un client, commanditaire ou partenaire identifié.
+- Cycle complet contribution-dataset démontré.
+- Provenance et droits complets pour les enregistrements publiés.
+- Taux d'acceptation, délais de revue, désaccords et corrections mesurés.
+- Coût par unité acceptée et économie de campagne connus.
+- Sommes dues rapprochées sans double règlement.
+- Exploitabilité du dataset et intention de renouvellement confirmées par le partenaire.
 
-## 12. Séquence stratégique
+### Préparation à l'expansion
+- Workflow Data répétable sur plusieurs campagnes.
+- Besoins collaboratifs communs observés dans des parcours réels.
+- Deuxième famille de ressources avec utilisateur, commanditaire et cas d'usage délimité.
+- Exigences de validation spécialisée et de droits comprises.
+- Phase de découverte et de pilote dédiée approuvée par le Lead Maintainer.
 
-1. Valider le problème d'un acheteur et obtenir un projet pilote.
-2. Définir la spécification de campagne, la chaîne des droits, le consentement, la grille qualité et les conditions de rémunération.
-3. Construire le MVP opérationnel autour de la boucle contribution-revue-acceptation.
-4. Livrer et mesurer le pilote.
-5. Améliorer la répétabilité et les marges.
-6. Étendre vers les datasets sous licence, les initiatives sponsorisées et les catalogues Open Data.
-7. Ajouter des services avancés d'IA uniquement lorsque la demande et l'économie le justifient.
+## 12. Gouvernance et autorité de décision
 
-## 13. Règle stratégique
+Le dépôt identifie :
+- **Fructueux (@FructueuxJefferson) : Founder & Lead Maintainer.**
+- **Eurin HASH (@digitaleflex) : Collaborator & Technical Contributor.**
 
-**Construire d'abord un processus fiable de production et de validation. Construire la marketplace et l'infrastructure IA avancée uniquement lorsque le processus de production a démontré une demande réelle, une qualité mesurable, le respect des droits et une économie unitaire viable.**
+Le Lead Maintainer valide le socle produit canonique, le périmètre stratégique et les fusions. Les collaborateurs peuvent analyser, proposer des changements et contribuer via issues et Pull Requests. Une proposition dans une branche ou une PR ne devient pas une décision canonique avant acceptation selon la gouvernance du dépôt.
+
+## 13. Séquence stratégique
+
+1. Confirmer le cadrage de plateforme et le premier cap Data selon la gouvernance du projet.
+2. Valider un pilote Data délimité, son client/financeur, ses droits, sa qualité et son économie.
+3. Stabiliser le modèle de domaine Data et construire le MVP opérationnel.
+4. Livrer, mesurer et améliorer le premier pilote.
+5. Prouver la répétabilité sur d'autres campagnes et modalités Data.
+6. Choisir la prochaine famille de ressources sur la base de preuves ; ne pas lancer toutes les extensions ensemble.
+7. Ajouter progressivement d'autres domaines avec leurs propres validations et politiques de publication.
+8. Construire un catalogue élargi, des API et des capacités de marketplace uniquement lorsque l'usage et la demande le justifient.
+
+## 14. Règle stratégique
+
+**Commencer par les données. Prouver le cycle de contribution vers une ressource de confiance. N'élargir la plateforme que lorsqu'un deuxième cas d'usage réel démontre quelles capacités doivent être partagées et lesquelles doivent rester spécialisées.**
