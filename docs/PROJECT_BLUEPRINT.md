@@ -1,289 +1,241 @@
-# ORQELYA — Blueprint fonctionnel du projet
+# ORQELYA — Blueprint fonctionnel du produit
 
-**État :** socle stratégique et fonctionnel — pré-MVP  
-**Orientation produit :** production collaborative de données et Data Operations  
-**Marché initial :** Bénin, avec une perspective d'expansion en Afrique de l'Ouest francophone
+**État :** proposition de socle produit — pré-MVP  
+**Orientation :** plateforme collaborative de ressources numériques et scientifiques de confiance  
+**Premier cap :** ORQELYA Data
 
-## 1. Vision stratégique
+## 1. Structure produit : socle commun et verticales spécialisées
 
-ORQELYA est conçu comme une infrastructure collaborative de production, de validation, de gouvernance et de distribution de jeux de données. La plateforme connecte trois catégories d'acteurs :
+ORQELYA porte une ambition de plateforme, mais son premier produit reste centré sur les données.
 
-- **Les commanditaires et clients** définissent les besoins en données et financent les campagnes.
-- **Les contributeurs** collectent, transcrivent, annotent, corrigent ou enrichissent les données.
-- **Les vérificateurs et opérateurs ORQELYA** contrôlent les soumissions, appliquent les critères de qualité et gèrent les publications des datasets.
+### 1.1 Capacités collaboratives communes
+- Identité, organisations, workspaces, memberships, rôles et permissions.
+- Soumissions, propositions de modification et révisions immuables.
+- Affectations de revue, commentaires, décisions et recours.
+- Exécutions de validation, preuves et règles versionnées.
+- Versionnement, historique des publications et audit.
+- Droits, autorisations d'accès et distribution contrôlée.
 
-Le produit transpose aux datasets un processus inspiré des Pull Requests : les contributions sont soumises comme des changements proposés, vérifiées selon des critères explicites, acceptées ou rejetées, puis inscrites dans un historique traçable.
+Le premier MVP n'implémente que le sous-ensemble nécessaire au workflow Data. Il ne doit pas chercher à livrer un moteur universel.
 
-Le résultat attendu n'est pas un simple dépôt de fichiers, mais un système gouverné de production de ressources de données fiables.
+### 1.2 Domaines spécialisés
 
-## 2. Problématique et opportunité
+| Domaine | Ressources | Validation spécialisée | Ordre |
+|---|---|---|---|
+| Data Operations | Texte, audio, image, vidéo, datasets structurés | Campagnes, annotation, provenance, droits, revue qualité, rémunération, releases | **MVP 1** |
+| Modèles IA | Modèles pré-entraînés et adaptés | Métadonnées modèle, benchmarks reproductibles, sécurité et licences | Ultérieur |
+| Actifs logiciels | Bibliothèques, packages, frameworks | Build, tests, dépendances, sécurité, compatibilité et licences | Ultérieur |
+| Architectures techniques | Conceptions de systèmes et propositions d'ingénierie | Revue de conception, menaces, coûts et fiabilité | Ultérieur |
+| Productions scientifiques | Articles et artefacts de recherche | Contrôle éditorial, méthodologie, citations, peer review et éthique | Ultérieur |
 
-Les organisations qui développent des systèmes d'IA manquent souvent de jeux de données représentatifs, documentés et légalement exploitables. Le problème est particulièrement visible pour les langues africaines, les contextes locaux et les données multimodales.
+Un mécanisme commun de proposition et de revue n'implique pas des critères d'acceptation ou qualifications de reviewers identiques pour tous les types de ressources.
 
-Les processus actuels peuvent être dispersés entre tableurs, messageries, espaces de stockage, outils d'annotation et fichiers manuels de paiement. ORQELYA vise à réunir ces opérations dans un processus auditable.
+## 2. Acteurs du produit
 
-## 3. Acteurs et rôles
+### 2.1 Administrateur de plateforme
+Gère la configuration globale, les contrôles de sécurité et les opérations privilégiées.
 
-### 3.1 Commanditaire / Client
-- Définit l'objectif, le périmètre, la population ou la source visée, le format, le volume, le délai et l'usage prévu.
-- Finance la campagne ou fournit un financement convenu.
-- Examine les jalons convenus et reçoit les droits d'utilisation prévus au contrat.
-- Ne devient pas automatiquement propriétaire du dataset du seul fait de son financement.
+### 2.2 Workspace Owner
+Gère les membres, les rôles du workspace et les ressources dont le workspace est responsable.
 
-### 3.2 Contributeur
-- Candidate à des tâches éligibles ou reçoit une affectation.
-- Accepte les consignes, les conditions de rémunération, les exigences de consentement et l'accord de contribution.
-- Soumet des données originales ou des annotations et répond aux demandes de correction.
-- Consulte le statut de ses soumissions, les motifs de revue, les contributions acceptées et son historique de paiement.
+### 2.3 Commanditaire / Client
+Exprime un besoin, finance une campagne et reçoit uniquement les droits d'utilisation explicitement accordés par l'accord applicable.
 
-### 3.3 Vérificateur / Contrôleur qualité
-- Examine les soumissions selon les critères propres à la campagne.
-- Accepte, rejette ou demande des modifications en indiquant un motif.
-- Transmet les cas incertains à l'arbitrage.
-- Ne doit pas valider sa propre contribution lorsque la séparation des tâches est requise.
+### 2.4 Gestionnaire de campagne
+Configure une campagne Data, ses tâches, budgets, contributeurs, critères d'acceptation et opérations.
 
-### 3.4 Gestionnaire de campagne / Opérateur ORQELYA
-- Configure les campagnes, budgets, règles des tâches, vérificateurs, accès et livraisons.
-- Suit la qualité, les signaux de fraude, les coûts et l'avancement.
-- Maintient la documentation des datasets et les métadonnées de droits.
+### 2.5 Contributeur
+Soumet des données originales, annotations, corrections ou enregistrements enrichis. Il peut être différent de la personne concernée par les données.
 
-### 3.5 Utilisateur du dataset
-- Accède au dataset par le canal et sous la licence autorisés.
-- Respecte les restrictions d'utilisation et les obligations d'attribution applicables.
+### 2.6 Reviewer
+Examine les résultats automatiques et les preuves, puis prend la décision finale lorsqu'il y est habilité. Un reviewer ne peut pas approuver sa propre contribution.
 
-## 4. Types de campagnes
+### 2.7 Dataset Manager
+Administre les métadonnées, versions et publications du dataset au nom du workspace responsable.
 
-1. **Campagnes commanditées :** un client finance une collecte ou une annotation selon un cahier des charges défini.
-2. **Campagnes initiées par ORQELYA :** ORQELYA identifie un manque stratégique en données et recherche des subventions, sponsors ou partenaires de recherche.
-3. **Campagnes communautaires / Open Data :** une communauté contribue à une ressource partagée destinée à un accès ouvert lorsque les droits et les conditions de financement le permettent.
+### 2.8 Consommateur / Destinataire
+Accède à un dataset publié selon sa licence, sa finalité et les restrictions associées.
 
-Chaque campagne doit identifier son origine, sa source de financement, son opérateur, sa finalité, ses destinataires prévus et sa classe de distribution.
+## 3. Premier domaine : ORQELYA Data
 
-## 5. Périmètre fonctionnel
+### 3.1 Gestion des campagnes
+- Création par ORQELYA ou un commanditaire externe autorisé.
+- Workspace responsable obligatoire pour chaque campagne.
+- Séparation des rôles d'initiateur, créateur, commanditaire, gestionnaire et reviewer.
+- Brief : objectif, modalité, langues, zone cible, volume, échéance, usage prévu et destinataire.
+- Tâches avec consignes, unités de travail, critères d'éligibilité et affectation des reviewers.
+- Budget, conditions de rémunération, critères d'acceptation et délais de revue.
+- Exigences de droits, base juridique, consentement, conservation et distribution.
+- États : brouillon, configurée, ouverte, suspendue, terminée, annulée et archivée.
 
-### 5.1 Identity & Workspace
-- Comptes utilisateurs et authentification.
-- Organisations et espaces de travail.
-- Rôles et permissions définis par organisation et par campagne.
-- Invitations, statut des membres et événements d'audit.
-- Séparation des permissions entre commanditaire, contributeur, vérificateur et opérateur.
+### 3.2 Contribution et proposition de modification
+Le workflow Data s'inspire des Pull Requests sans exiger une véritable Pull Request Git.
 
-### 5.2 Campaign Management
-- Création, examen, publication, suspension et clôture des campagnes.
-- Cahier des charges : objectif, spécification des données, modalité, langues, zone géographique, volume, délais et usages prévus.
-- Budget, tarifs unitaires, source de financement et plafonds de dépenses.
-- Éligibilité des contributeurs, attribution des tâches et désignation des vérificateurs.
-- Critères d'acceptation publiés, règles de correction, conditions de rémunération et procédure de contestation.
-- Paramètres de confidentialité, consentement, droits et distribution propres à la campagne.
+- Une contribution est une enveloppe de soumission et peut contenir plusieurs éléments individuellement traçables.
+- Chaque élément est relié à la tâche qu'il doit satisfaire.
+- Les révisions de la soumission et de ses éléments sont immuables.
+- Les références de fichiers, empreintes, métadonnées, provenance, auteur, dates et versions de règles sont conservées.
+- Les décisions de revue référencent la révision exacte examinée.
+- Une acceptation partielle est possible lorsqu'une soumission contient plusieurs éléments.
+- Un fichier n'est pas automatiquement équivalent à une unité de travail ou à une somme due.
 
-### 5.3 Contribution Engine — différenciateur central
-- Soumission d'un nouvel élément de données ou d'une modification proposée à un élément existant.
-- Dépôt de fichiers ou soumission via formulaire structuré selon le type de tâche.
-- Capture des métadonnées : contributeur, horodatage, source, langue, localisation à un niveau de précision approprié, référence de preuve de consentement, provenance et campagne.
-- Identifiant immuable de soumission et historique des révisions.
-- Cycle de statuts : Brouillon → Soumis → Contrôles automatiques → En revue → Accepté / Rejeté / Modifications demandées → Nouvelle soumission.
-- Commentaires des vérificateurs, motifs de décision et historique des recours ou contestations.
-- Détection des doublons et contrôles d'intégrité.
-- Intégration au dataset uniquement après acceptation.
-- Journal d'audit exportable reliant chaque enregistrement du dataset à sa contribution et à sa décision de revue.
+### 3.3 Collecte et annotation
+- Workflows configurables pour texte, audio, images, vidéo et données structurées.
+- Instructions, exemples, métadonnées obligatoires et règles d'acceptation propres à la campagne.
+- Types de tâches : collecte, transcription, classification, segmentation, étiquetage et correction.
+- Assets binaires stockés hors de la base relationnelle ; métadonnées et références conservées dans l'application.
+- Parcours contributeur adaptés au mobile.
+- Collecte hors ligne uniquement si le pilote retenu la nécessite.
 
-Une contribution ne doit jamais écraser silencieusement un enregistrement accepté. Une correction doit créer une nouvelle révision ou un nouvel enregistrement qui remplace le précédent, afin de préserver l'historique des décisions.
+### 3.4 Revue et qualité
+- Contrôles automatiques : format, taille, durée, résolution, schéma, champs obligatoires, corruption et candidats doublons.
+- Revue humaine selon des grilles propres aux campagnes.
+- Habilitation et affectation des reviewers, commentaires et décisions motivées.
+- Décisions : accepter, rejeter ou demander une correction.
+- Échantillonnage, double revue, calibration et arbitrage facultatifs selon la catégorie.
+- Contrôle des conflits d'intérêts.
+- Règles de validation versionnées et résultats conservés.
 
-### 5.4 Collection & Annotation Studio
-- Interfaces configurables pour les tâches textuelles, audio, image, vidéo et données structurées.
-- Consignes, exemples, règles de validation et métadonnées obligatoires.
-- Types de tâches : transcription, classification, étiquetage, segmentation et autres annotations.
-- Sauvegarde automatique et reprise des tâches longues.
-- Processus mobile-first ; la collecte hors ligne pourra être évaluée pour les campagnes de terrain.
-- Capture du consentement et information des participants lorsque nécessaire.
+Les contrôles automatiques fournissent des preuves ; un reviewer humain habilité prend la décision finale.
 
-### 5.5 Review & Quality
-- Contrôles automatiques : type et taille de fichier, durée, schéma, champs obligatoires, corruption et candidats doublons.
-- Revue humaine à l'aide de grilles propres à chaque campagne.
-- Échantillonnage, double annotation, tâches de référence et calibration des vérificateurs.
-- Scores qualité et mesure des désaccords lorsque cela est pertinent.
-- Escalade et arbitrage des cas contestés ou ambigus.
-- Suivi de la charge et des performances des vérificateurs.
-- Historique des décisions et codes de motifs.
+### 3.5 Droits, consentement et provenance
+- Séparer le contributeur de la personne concernée par les données.
+- Enregistrer la provenance au niveau nécessaire pour relier chaque enregistrement à sa contribution, révision, élément et ressource source.
+- Conserver les preuves de consentement lorsque le consentement constitue la base juridique applicable.
+- Représenter les autres bases juridiques et licences sources pertinentes.
+- Attacher droits et restrictions aux sources et enregistrements ; évaluer les restrictions lors de la composition des versions et publications.
+- Bloquer l'intégration ou la distribution lorsque les droits sont absents, incompatibles, expirés ou insuffisants.
+- Définir les procédures de correction, retrait, conservation et takedown.
 
-Les scores qualité doivent aider à examiner et diagnostiquer les données ; ils ne doivent pas devenir un mécanisme opaque ou arbitraire permettant de retenir une rémunération déjà acquise. Les règles de campagne doivent expliquer comment la qualité intervient dans l'acceptation.
+Un workspace administre un dataset, mais n'acquiert pas automatiquement la propriété de toutes les données qu'il contient. Le financement d'une campagne ne transfère pas automatiquement les droits au commanditaire.
 
-### 5.6 Compensation Engine
-- Unité de rémunération par défaut : **une contribution acceptée**.
-- Publication des tarifs et critères d'acceptation avant le début des tâches.
-- Enregistrement du montant dû, de la devise, du statut, des ajustements et de la référence de paiement.
-- Statuts possibles : En attente de revue, Acceptée / Payable, Paiement en cours, Payée, Contestée et Annulée avec motif.
-- Traitement des paiements idempotent et rapprochement financier.
-- Historique consultable par le contributeur et relevé téléchargeable.
-- Contrôles anti-fraude, prévention des doubles paiements et gestion des contestations.
+### 3.6 Rémunération et lots de paiement
+- Une somme due est créée uniquement pour un travail accepté et éligible selon les règles publiées de la campagne.
+- Elle conserve montant, devise, base de calcul, bénéficiaire et version du barème.
+- Les sommes dues éligibles sont regroupées en lots.
+- Les éléments de lot, tentatives de paiement, confirmations de règlement et rapprochements sont distincts.
+- Les nouvelles tentatives doivent être idempotentes pour éviter les doubles règlements.
+- L'exécution peut être manuelle ou assistée par un prestataire au départ ; les intégrations automatisées nécessitent une décision séparée.
 
-Le paiement est déclenché par l'acceptation selon les règles de la campagne. ORQELYA ne doit pas promettre un paiement instantané sans fournisseur de paiement et processus de règlement capables de le garantir. Les obligations fiscales, de vérification d'identité et celles des prestataires de paiement doivent être évaluées dans chaque pays d'activité.
+### 3.7 Registre et versionnement des datasets
+- Métadonnées : titre, finalité, modalité, langues, schéma, couverture, limites, rapport qualité et workspace responsable.
+- Un dataset peut agréger des enregistrements éligibles de plusieurs campagnes ; une campagne peut alimenter plusieurs datasets.
+- Chaque enregistrement conserve sa provenance vers la révision et l'élément/asset source exacts.
+- Les droits et restrictions sont vérifiés avant intégration.
+- Une version fige l'ensemble exact des enregistrements et ses métadonnées de construction.
+- Les versions publiées sont immuables et accompagnées de notes de version.
 
-### 5.7 Dataset Registry & Versioning
-- Fiche du dataset : titre, description, finalité, modalité, langues, schéma, taille, couverture, limites et rapport qualité.
-- Versionnement et notes de publication.
-- Traçabilité de chaque enregistrement jusqu'à sa contribution et sa revue.
-- Métadonnées de provenance, consentement, droits, conservation et licence.
-- Statut du dataset : privé, sous licence, restreint ou ouvert.
-- Processus de suppression, correction, retrait et demande de retrait lorsque la loi ou le contrat l'exige.
-- Exports reproductibles et sommes de contrôle d'intégrité.
+### 3.8 Distribution et accès
+- Livraison privée aux destinataires autorisés.
+- Accès sous licence avec conditions, finalités, durée et restrictions explicites.
+- Publication ouverte uniquement après vérification des droits, de la confidentialité et du financement.
+- Exports associés à une version, autorisations d'accès, révocation et audit de livraison.
+- API et catalogue élargi réservés aux phases ultérieures.
 
-### 5.8 Distribution Engine
-- Livraison privée aux clients autorisés.
-- Accès sous licence avec conditions explicites, finalités autorisées, durée et restrictions.
-- Publication ouverte uniquement après vérification des droits, de la confidentialité, du consentement et du financement.
-- Packages téléchargeables et API documentées dans les phases ultérieures.
-- Journaux d'accès, limites de débit, révocation et verrouillage sur une version précise.
-
-La cible est une distribution mixte : les datasets privés, sous licence et ouverts peuvent coexister. Chaque dataset et chaque version doivent avoir une classification de distribution explicite.
-
-### 5.9 Administration & Audit
-- Administration des utilisateurs, organisations, campagnes et permissions.
+### 3.9 Administration et audit
+- Administration des utilisateurs, workspaces, campagnes, reviewers et permissions.
 - Modération et signalement des abus.
-- Journal d'audit des actions sensibles et des accès aux données.
-- Rapports au niveau des campagnes et de la plateforme.
-- Tableaux de bord opérationnels : livraison, qualité, coûts et paiements des contributeurs.
+- Journal d'audit des actions sensibles et accès aux données.
+- Reporting des campagnes, de la qualité, des coûts et des paiements.
 
-## 6. Politique de droits, propriété et licences
+## 4. Modèle collaboratif commun : partagé ou spécifique
 
-### 6.1 Modèle de propriété par défaut
-L'orientation stratégique est qu'ORQELYA détienne les droits cessibles qu'elle peut légalement acquérir sur les datasets produits via la plateforme. Il s'agit d'un objectif contractuel, et non d'une conséquence juridique automatique de l'hébergement ou du traitement des données.
+| Capacité | Concept commun | Implémentation spécifique Data |
+|---|---|---|
+| Contribution | Soumission, proposition de modification, révisions, historique | Éléments de contribution, assets, liens vers les tâches |
+| Revue | Affectation, reviewer, commentaires, décision, recours | Grille qualité Data, double annotation, calibration |
+| Validation | Exécution, résultat, preuve, version de règle | Contrôles de fichiers, schéma, doublons, métadonnées |
+| Versionnement | Version approuvée immuable et historique | Snapshots d'enregistrements, manifestes, documentation |
+| Gouvernance | Acteur, permission, droits et audit | Consentement, personne concernée, provenance, conservation |
+| Rémunération | Capacité optionnelle | Sommes dues et lots pour les campagnes Data éligibles |
 
-Avant le démarrage d'une campagne, ORQELYA doit établir une chaîne de droits documentée couvrant :
-- Les droits sur les sources et contenus de tiers.
-- Les accords de contribution et la cession ou licence des droits sur les travaux apportés, lorsque cela est légalement possible.
-- Le consentement des participants et les autorisations nécessaires lorsque des données personnelles, voix, images ou informations identifiantes sont concernées.
-- Le contrat du commanditaire et les droits d'utilisation qui lui sont accordés.
-- Les exigences applicables en matière de confidentialité, recherche, réglementation sectorielle et transferts transfrontaliers.
+Ne construisons pas l'abstraction générique au-delà des besoins du MVP Data. Lorsqu'un deuxième domaine sera choisi, comparons son workflow réel à celui de Data et extrayons uniquement les capacités communes démontrées.
 
-Les droits légaux des personnes concernées par les données personnelles ne sont pas la propriété d'ORQELYA et ne peuvent être écartés par un accord de contribution ou une clause de propriété du dataset.
+## 5. Domaines futurs — hors MVP 1
 
-### 6.2 Droits du commanditaire
-Le client qui finance une campagne reçoit les droits expressément prévus dans le contrat de campagne. Le contrat doit préciser si le client obtient des droits d'utilisation internes, de recherche, commerciaux, non exclusifs ou exclusifs, ainsi que la durée, le territoire, la sous-licence, l'attribution, la redistribution et la confidentialité.
+### ORQELYA AI
+Registre de modèles, model cards, profils d'évaluation, benchmarks reproductibles, preuves d'évaluation et contrôle des licences/sécurité. Une release de modèle nécessite des benchmarks propres à ce type de ressource.
 
-Le financement seul n'implique pas un transfert de propriété. Toute exclusivité doit être explicitement tarifée et convenue, sans conflit avec les droits des participants, les droits de tiers ou des engagements antérieurs.
+### ORQELYA Software
+Propositions de bibliothèques, packages et frameworks ; intégration avec des dépôts sources existants ; build, tests, dépendances, sécurité, compatibilité, licences, revue humaine et releases. Cela n'implique pas de construire un hébergement Git.
 
-### 6.3 Conditions applicables aux contributeurs
-Avant de commencer une tâche, chaque contributeur doit être informé :
-- De la finalité de la campagne et des usages prévus.
-- Des données qu'il lui est demandé de collecter ou de créer.
-- Des critères d'acceptation et du processus de revue.
-- Du tarif et du déclencheur de paiement.
-- Des droits accordés ou cédés et des éventuelles règles d'attribution.
-- Des règles de confidentialité, de consentement et des collectes interdites.
-- Du processus de correction, de rejet et de contestation.
+### ORQELYA Architecture
+Propositions d'architecture, contraintes, hypothèses, revue de sécurité, fiabilité, scalabilité, coûts et validation par scénarios.
 
-### 6.4 Éligibilité à l'Open Data
-Un dataset ne peut être publié en Open Data qu'après une revue documentée confirmant que :
-- ORQELYA dispose de droits suffisants pour le publier et le licencier.
-- Le consentement et les conditions de collecte autorisent la publication publique et les réutilisations envisagées.
-- Les données personnelles et sensibles ont été traitées légalement et, si nécessaire, anonymisées ou exclues.
-- Les contenus de tiers et les droits sur les bases de données ont été clarifiés.
-- Les conditions de financement du commanditaire n'interdisent pas la publication ouverte.
-- Une licence de dataset adaptée et les obligations d'attribution sont enregistrées.
+### ORQELYA Research
+Soumission et révision de manuscrits, contrôle éditorial, peer review spécialisé, méthodologie, citations, éthique, intégrité scientifique et historique de correction.
 
-Si ces conditions ne sont pas réunies, le dataset doit rester privé ou être distribué sous des conditions plus restrictives.
+Ces domaines nécessitent une découverte, une gouvernance spécialisée et une approbation séparées. Ils ne constituent pas des engagements fonctionnels du MVP.
 
-## 7. Modèle économique
+## 6. MVP 1 : périmètre et exclusions
 
-- **Services Data Operations :** configuration des campagnes, collecte, annotation, vérification et livraison.
-- **Licences de datasets :** accès sous licence aux datasets pour lesquels ORQELYA détient les droits nécessaires.
-- **Initiatives sponsorisées et financées par subventions :** production de datasets stratégiques avec des partenaires institutionnels ou philanthropiques.
-- **Services ultérieurs :** API, pipelines de données managés, évaluation et services liés à l'IA.
+### Le MVP doit démontrer
+1. ORQELYA ou un commanditaire autorisé peut initier une campagne Data avec un workspace responsable.
+2. La campagne définit tâches, unités de travail, budget, règles et conditions de droits.
+3. Un contributeur soumet des éléments et révisions traçables.
+4. Les contrôles automatiques conservent leurs résultats.
+5. Un reviewer habilité prend une décision motivée sur la révision exacte.
+6. Le travail accepté et éligible génère une seule somme due.
+7. Les sommes dues sont regroupées et rapprochées sans double règlement.
+8. Plusieurs campagnes alimentent un dataset gouverné.
+9. Chaque enregistrement est traçable jusqu'à ses sources et restrictions.
+10. Une version fige un ensemble reproductible d'enregistrements et peut être publiée de manière contrôlée.
 
-La viabilité commerciale doit être mesurée par campagne : revenus ou financement client, rémunération des contributeurs, coût des vérificateurs, opérations, stockage, frais de paiement et marge brute.
-
-## 8. Périmètre et exclusions du MVP
-
-### Le MVP doit démontrer que
-1. Un opérateur peut créer une campagne avec une spécification et un budget clairs.
-2. Un contributeur peut comprendre les règles et soumettre une contribution.
-3. Le système peut enregistrer la provenance et les métadonnées de consentement nécessaires.
-4. Un vérificateur peut accepter, rejeter ou demander une correction en indiquant un motif.
-5. Seules les contributions acceptées deviennent payables selon les règles de la campagne.
-6. Les contributions acceptées peuvent être assemblées en un dataset versionné.
-7. Un opérateur peut livrer le dataset par un canal contrôlé avec des droits documentés.
-
-### Explicitement hors périmètre du premier MVP
-- Marketplace publique de datasets avec paiement en libre-service.
-- Plateforme généraliste d'entraînement de modèles.
-- Orchestration GPU et inférence hébergée.
-- Microservices et architecture distribuée multi-région.
-- Enchères complexes, jetons ou économie spéculative de réputation des contributeurs.
-- Approbation juridique automatisée ou garantie d'anonymisation automatique.
+### Hors périmètre explicite
+- Registre de modèles IA, entraînement, inférence hébergée et orchestration GPU.
+- Registre de packages logiciels ou hébergement Git.
+- Produit de revue d'architectures techniques.
+- Produit de publication et de peer review scientifique.
+- Marketplace publique et paiement en libre-service.
+- Moteur universel de plugins.
+- Microservices et infrastructure distribuée multi-région.
+- Approbation juridique automatisée ou garantie d'anonymisation.
 
 ### Projet pilote candidat
-Une campagne de collecte audio multilingue fondée sur le consentement, suivie de transcription. Valider l'acheteur, la paire de langues, le recrutement des participants, le processus de consentement, le volume cible, la grille de revue, l'économie unitaire et la licence prévue avant le développement ou toute collecte à grande échelle.
+Un dataset vocal multilingue avec collecte et transcription encadrées est un candidat, car il permet de tester collecte, revue qualité, provenance, droits, rémunération, versionnement et livraison. Le dataset exact, les langues, le client/financeur, le protocole, la base juridique, le volume, le budget et l'économie restent à valider.
 
-## 9. Exigences non fonctionnelles
-- **Sécurité :** authentification, autorisation au moindre privilège, isolation des organisations, chiffrement, gestion des secrets et journaux d'audit.
-- **Confidentialité :** limitation des finalités, minimisation des données, durées de conservation, restriction des accès et processus de suppression/retrait.
-- **Fiabilité :** sauvegardes, supervision, tâches résistantes aux nouvelles tentatives, contrôles d'intégrité et procédures de reprise.
-- **Qualité :** validation reproductible, grilles documentées, versionnement et provenance.
-- **Accessibilité :** utilisabilité sur connexions à faible débit et appareils mobiles courants.
-- **Interopérabilité :** API documentées et formats d'export standards.
-- **Intégrité financière :** registre de paiement immuable, rapprochement et prévention des doubles paiements.
+## 7. Exigences non fonctionnelles
 
-## 10. Indicateurs de réussite
-- Coût par contribution acceptée et par unité de données acceptée.
-- Taux d'acceptation, de rejet et de correction des soumissions.
-- Accord entre vérificateurs et taux d'arbitrage.
-- Délai entre soumission, décision et paiement.
-- Livraison des campagnes dans les délais.
-- Marge brute par campagne.
-- Taux de réachat des clients.
-- Fidélisation des contributeurs et ponctualité des paiements.
-- Pourcentage d'enregistrements disposant de métadonnées complètes de provenance et de droits.
-- Nombre de publications ayant passé la revue des droits et de la confidentialité.
+- Sécurité : autorisations côté serveur, isolation des workspaces, moindre privilège et accès sécurisé aux fichiers.
+- Confidentialité : minimisation des données, conservation maîtrisée, preuves de base juridique, retrait et demandes de droits.
+- Intégrité : révisions et publications immuables, opérations financières idempotentes, empreintes et manifestes reproductibles.
+- Fiabilité : traitement asynchrone des fichiers, reprises sûres et workflows observables.
+- Interopérabilité : exports documentés et métadonnées stables.
+- Auditabilité : acteur, action, ressource, date, décision et références de preuve.
+- Ergonomie : parcours contributeur mobile-first et interfaces de revue claires.
 
-## 11. Risques principaux et contrôles
+## 8. Orientation architecturale
 
-| Risque | Contrôle requis |
-|---|---|
-| Soumissions de mauvaise qualité ou fabriquées | Tâches de référence, détection des doublons, échantillonnage et journal d'audit |
-| Optimisation abusive du volume | Paiement du travail accepté uniquement ; unité et critères clairement définis |
-| Propriété incertaine | Chaîne de droits et accords signés avec contributeurs et commanditaires |
-| Publication publique non autorisée | Liste de contrôle et validation avant publication du dataset |
-| Exposition de données sensibles | Minimisation, accès restreint, revue de sécurité et autorisations juridiques/éthiques requises |
-| Campagnes non rentables | Plafonds budgétaires, suivi des coûts et économie unitaire pilote |
-| Litiges ou fraude de paiement | Règles transparentes, registre immuable, rapprochement et recours |
+Commencer par un monolithe modulaire. Implémenter la verticale Data de bout en bout et conserver ses règles de campagnes, collecte, rémunération, datasets et droits dans les modules spécialisés.
 
-## 12. Orientation architecturale
+Réutiliser les concepts d'identité, permissions workspace, historique, revue, versionnement, audit et accès uniquement lorsque leur sémantique est réellement commune. Ne pas construire de moteur universel de ressources ni de modules futurs avant validation d'un deuxième domaine.
 
-L'architecture n'est pas encore finalisée. Commencer par un monolithe modulaire et des frontières de domaines claires. Une base relationnelle, un stockage objet, des tâches en arrière-plan et une application web sont des briques probables. Éviter les microservices, l'infrastructure GPU et la complexité d'une marketplace avant qu'un projet pilote ne démontre leur nécessité.
+## 9. Feuille de route
 
-## 13. Feuille de route d'exécution
+Les phases détaillées et jalons de décision sont décrits dans [RESOURCE_EXPANSION_ROADMAP.md](RESOURCE_EXPANSION_ROADMAP.md).
 
-### Phase 0 — Validation et gouvernance
-- Interroger des acheteurs potentiels et partenaires de recherche.
-- Sélectionner un dataset pilote limité.
-- Définir les droits, le consentement, les conditions des contributeurs, la grille qualité, les tarifs et la licence de distribution.
-- Valider le budget de campagne et l'économie unitaire.
+- Phase 0 — Alignement et validation du pilote.
+- Phase 1 — MVP ORQELYA Data.
+- Phase 1.5 — Consolidation opérationnelle et répétabilité.
+- Phase 2 — Découverte et pilote d'une seule verticale supplémentaire.
+- Phase 3 — Autres domaines spécialisés.
+- Phase 4 — Écosystème, catalogue, API et marketplace lorsque cela est justifié.
 
-### Phase 1 — MVP opérationnel
-- Identité et espaces de travail.
-- Création de campagnes et consignes de tâches.
-- Soumission des contributions et historique des révisions.
-- Revue, acceptation et rejet.
-- Registre de rémunération des contributions acceptées.
-- Versionnement du dataset et export contrôlé.
+## 10. Gouvernance
 
-### Phase 2 — Répétabilité
-- Modèles de campagnes et modalités supplémentaires.
-- Calibration des vérificateurs et indicateurs qualité avancés.
-- Portail client et rapports.
-- Processus d'accès aux datasets sous licence.
+Le dépôt identifie Fructueux (@FructueuxJefferson) comme Founder & Lead Maintainer et Eurin HASH (@digitaleflex) comme Collaborator & Technical Contributor.
 
-### Phase 3 — Extension de l'écosystème
-- Catalogue de datasets ouverts et campagnes communautaires.
-- API et intégrations.
-- Langues et modalités supplémentaires.
-- Services avancés de données pour l'IA lorsque la demande est validée.
+Le Lead Maintainer valide le périmètre produit canonique et les fusions. Les propositions stratégiques et architecturales passent par revue avant de devenir des références officielles.
 
-## 14. Décisions opérationnelles restant à prendre
-- Premier client payant ou partenaire financier.
-- Première spécification de dataset et modalité.
-- Modèle contractuel de contribution et modèle de licence client par campagne.
-- Exigences de confidentialité et d'examen éthique applicables dans la juridiction pilote.
-- Prestataire de paiement et processus opérationnel de règlement.
-- Architecture exacte du MVP et backlog.
+## 11. Décisions ouvertes avant le développement
+
+- Premier client, commanditaire ou partenaire financier.
+- Dataset pilote exact, modalité, langues, volume et usage prévu.
+- Unité de contribution, validation, intégration au dataset et rémunération.
+- Base juridique, consentement et documentation des droits du pilote.
+- Affectation des reviewers, conflits d'intérêts, recours et grille qualité.
+- Processus d'exécution et fréquence des lots de paiement.
+- Politique de conservation, retrait, correction et takedown.
+- Framework, base de données, ORM, stockage, tâches de fond, déploiement et contrôles de sécurité approuvés.
+
+Ne pas générer le schéma physique ni le scaffolding applicatif avant validation des décisions métier bloquantes et des ADR.
