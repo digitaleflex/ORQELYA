@@ -1,6 +1,6 @@
-// Pages du responsable : vue d'ensemble, campagnes, sommes dues, équipe.
+// Pages du responsable : vue d'ensemble, campagnes, sommes dues, équipe, historique.
 import * as M from './domaine.js';
-import { $, affiche, alerte, attente, avatar, barre, bouton, carte, champ, couleurDe, dire, essayer, fcfa, fon, h, icone, jour, joursDepuis, legende, memoire, montrerErreur, motif, nombre, pastille, pluriel, tableau } from './dom.js';
+import { $, affiche, alerte, attente, avatar, barre, bouton, carte, champ, couleurDe, dire, essayer, fcfa, fon, h, icone, jour, joursDepuis, legende, memoire, montrerErreur, motif, nombre, pastille, pluriel, Quand, tableau } from './dom.js';
 
 const nouvelle = () => bouton('Nouvelle campagne', { href: '#campagnes/nouvelle', genre: 'encre', i: 'plus', id: 'ouvrir' });
 const tete = (titre, ...actions) => h('div', { className: 'tete' }, h('h1', {}, titre), h('div', { className: 'rang' }, actions));
@@ -138,6 +138,7 @@ async function exporter(b, c, elements, donnees, api) {
   b.disabled = true;
   try {
     const fichiers = await M.preparerExport({ campagne: c, elements, accords: donnees.accords, versions: donnees.versions || [] }, api.lireAudio, new Date().toISOString());
+    await api.signalerExport(c.id); // le serveur garde la trace de chaque export
     const slug = c.titre.normalize('NFD').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase().slice(0, 40);
     const lien = h('a', { href: URL.createObjectURL(new Blob([M.creerZip(fichiers)], { type: 'application/zip' })), download: `orqelya-${slug || 'export'}.zip` });
     lien.click();
@@ -290,6 +291,24 @@ export function sommes({ donnees }) {
       : h('p', { className: 'doux' }, 'Les sommes dues apparaîtront ici dès la première voix acceptée.'))];
 }
 
+// ---------- Historique ----------
+export function historique({ donnees }) {
+  const evenements = donnees.audit || [];
+  return [tete('Historique'),
+    evenements.length
+      ? carte(`${pluriel(evenements.length, 'action')} enregistrée${evenements.length > 1 ? 's' : ''}`,
+        h('p', { className: 'doux' }, 'Invitations, comptes, accords, campagnes, décisions et exports.'),
+        h('ul', { className: 'lignes', id: 'historiqueActions' }, evenements.map((a) => {
+          const detail = M.resumeAudit(a);
+          return h('li', {},
+            h('span', { className: 'txt' },
+              h('b', {}, M.libelleActionAudit(a.action)),
+              detail && h('small', {}, detail),
+              h('small', {}, `${a.acteurNom || 'Système'} · ${Quand(a.le)} · ${a.resultat === 'refus' ? 'Refusé' : 'Succès'}`)));
+        })))
+      : carte('Aucune action enregistrée', h('p', { className: 'doux' }, 'Les actions sensibles apparaîtront ici dès qu\'elles auront lieu.'))];
+}
+
 // ---------- Équipe ----------
 const ROLES = { reviewer: 'Reviewer', contributeur: 'Contributeur', responsable: 'Responsable' };
 const PLACES = 100; // un lien de contributeur se partage dans un groupe
@@ -304,9 +323,15 @@ export function quitterEquipe() { secret = null; gere = null; confirme = false; 
 export function equipe({ donnees, moi, api, actualiser }) {
   const { membres, invitations } = donnees;
   const agir = (action) => (ev) => essayer(async () => { const b = ev.currentTarget; b.disabled = true; try { await action(); } finally { b.disabled = false; } });
-  const actions = (m) => h('div', { className: 'rang actions' }, m.role !== 'responsable' && bouton('Nouveau mot de passe', {
-    genre: 'texte', clic: agir(async () => { secret = { titre: `Nouveau mot de passe de ${m.nom}, affiché une seule fois`, texte: await api.nouveauMotDePasse(m.id) }; gere = null; actualiser(); scrollTo(0, 0); }),
-  }), bouton(confirme ? 'Confirmer la désactivation' : 'Désactiver', { genre: 'texte danger', id: `desactiver-${m.id}`, clic: agir(async () => { if (!confirme) { confirme = true; actualiser(); return; } confirme = false; gere = null; await api.desactiver(m.id); dire(`Le compte de ${m.nom} est désactivé.`); actualiser(); }) }));
+  const actions = (m) => {
+    const choixRole = h('select', { id: `role-membre-${m.id}`, 'aria-label': `Nouveau rôle de ${m.nom}` },
+      Object.entries(ROLES).filter(([k]) => k !== m.role).map(([k, nom]) => h('option', { value: k }, nom)));
+    return h('div', { className: 'rang actions' }, m.role !== 'responsable' && bouton('Nouveau mot de passe', {
+      genre: 'texte', clic: agir(async () => { secret = { titre: `Nouveau mot de passe de ${m.nom}, affiché une seule fois`, texte: await api.nouveauMotDePasse(m.id) }; gere = null; actualiser(); scrollTo(0, 0); }),
+    }), choixRole, bouton('Changer le rôle', {
+      genre: 'texte', id: `changer-role-${m.id}`, clic: agir(async () => { await api.changerRole(m.id, choixRole.value); dire(`Le rôle de ${m.nom} est maintenant ${ROLES[choixRole.value].toLowerCase()}.`); actualiser(); }),
+    }), bouton(confirme ? 'Confirmer la désactivation' : 'Désactiver', { genre: 'texte danger', id: `desactiver-${m.id}`, clic: agir(async () => { if (!confirme) { confirme = true; actualiser(); return; } confirme = false; gere = null; await api.desactiver(m.id); dire(`Le compte de ${m.nom} est désactivé.`); actualiser(); }) }));
+  };
   return [h('h1', {}, 'Équipe'),
     donnees.conserverVoix && !donnees.copieDeSecours && h('p', { className: 'avis' }, icone('alerte'), h('span', {}, 'Les voix n\'ont pas de copie de secours hors du serveur. Réglez-la avant une vraie collecte.')),
     h('section', { className: 'inviter f-hibiscus' }, h('div', {}, h('h2', {}, 'Inviter quelqu\'un'), h('fieldset', {}, h('legend', {}, 'Rôle'), Object.entries(ROLES).map(([k, nom]) => h('label', {}, h('input', { type: 'radio', name: 'role', id: `role-${k}`, value: k, checked: k === role, onchange: () => { role = k; secret = null; actualiser(); } }), nom))),

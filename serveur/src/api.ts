@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import limiter from '@fastify/rate-limit';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
+import { tracer } from './audit.ts';
 import { transaction, type Base, type Client } from './base.ts';
 import { changerMotDePasse, creerInvitation, MOT_DE_PASSE_MIN, trouverMembre, type Comptes, type Membre, type Role } from './comptes.ts';
 import type { Config } from './config.ts';
@@ -144,6 +145,8 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
       await ecrire(async (c) => {
         await c.query('update auth_user set name = $2, email = $3, "updatedAt" = now() where id = $1', [moi.id, nom, courriel]);
         await c.query('update membres set nom = $2 where id = $1', [moi.id, nom]);
+        await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'compte.modifie', ressource: `membre:${moi.id}`,
+          details: { courrielModifie: courriel !== compte.email } });
       });
     } catch (e: any) {
       if (e.code === '23505') throw new Refus(400, 'Cette adresse e-mail a déjà un compte.');
@@ -154,13 +157,14 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
   app.post<{ Body: { actuel: string; nouveau: string } }>('/api/moi/mot-de-passe', {
     ...essais, schema: { body: corps({ actuel: texte(128), nouveau: texte(128) }) },
   }, async (req, rep) => {
-    await exiger(req);
+    const moi = await exiger(req);
     const { actuel, nouveau } = req.body;
     if (nouveau.length < MOT_DE_PASSE_MIN) throw new Refus(400, `Le mot de passe doit contenir au moins ${MOT_DE_PASSE_MIN} caractères.`);
     try {
       const { headers } = await comptes.api.changePassword({
         body: { currentPassword: actuel, newPassword: nouveau, revokeOtherSessions: true }, headers: entetes(req), returnHeaders: true,
       });
+      await ecrire((c) => tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'compte.mot_de_passe', ressource: `membre:${moi.id}` }));
       poserCookies(rep, headers);
       return { ok: true };
     } catch (e: any) {
@@ -224,6 +228,9 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
         if (!rows[0]) throw new Refus(404, PERIMEE); // la dernière place vient d'être prise
         await c.query('insert into membres (id, nom) values ($1, $2)', [id, nom]);
         await c.query('insert into appartenances (membre_id, espace_id, role) values ($1, $2, $3)', [id, rows[0].espace_id, rows[0].role]);
+        await tracer(c, { espaceId: rows[0].espace_id, acteurId: id, action: 'compte.inscription', ressource: `membre:${id}`,
+          details: { role: rows[0].role, parInvitation: Boolean(code) } });
+        if (code) await tracer(c, { espaceId: rows[0].espace_id, acteurId: id, action: 'invitation.utilisee', ressource: 'invitation', details: { role: rows[0].role } });
       });
     } catch (e) {
       await base.query('delete from auth_user where id = $1', [id]);
@@ -239,22 +246,56 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
     const moi = await exiger(req, 'responsable');
     const { role, places } = req.body;
     if (role !== 'contributeur' && places !== 1) throw new Refus(400, 'Une invitation de responsable ou de reviewer ne sert qu\'une fois.');
-    const code = await ecrire((c) => creerInvitation(c, { espaceId: moi.espaceId, role, places, auteur: moi.id }));
+    const code = await ecrire(async (c) => {
+      const code = await creerInvitation(c, { espaceId: moi.espaceId, role, places, auteur: moi.id });
+      await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'invitation.creee', ressource: 'invitation', details: { role, places } });
+      return code; // le code n'est jamais écrit dans la trace
+    });
     return rep.code(201).send({ code });
   });
   app.delete<{ Params: { code: string } }>('/api/invitations/:code', async (req) => {
     const moi = await exiger(req, 'responsable');
-    await ecrire((c) => c.query('update invitations set expire_le = now() where code = $1 and espace_id = $2', [req.params.code, moi.espaceId]));
+    await ecrire(async (c) => {
+      const { rows: [inv] } = await c.query('update invitations set expire_le = now() where code = $1 and espace_id = $2 returning role',
+        [req.params.code, moi.espaceId]);
+      if (inv) await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'invitation.annulee', ressource: 'invitation', details: { role: inv.role } });
+    });
     return { ok: true };
   });
   app.delete<{ Params: { id: string } }>('/api/membres/:id', async (req) => {
     const moi = await exiger(req, 'responsable');
     if (req.params.id === moi.id) throw new Refus(400, 'Vous ne pouvez pas désactiver votre propre compte.');
     await ecrire(async (c) => {
-      const { rowCount } = await c.query(`update membres set desactive_le = now() where id = $1 and desactive_le is null
-        and exists (select 1 from appartenances where membre_id = $1 and espace_id = $2)`, [req.params.id, moi.espaceId]);
-      if (!rowCount) throw new Refus(404, 'Ce compte n\'existe pas ou n\'est plus actif.');
+      const { rows: [m] } = await c.query(`select m.nom, a.role from membres m join appartenances a on a.membre_id = m.id
+        where m.id = $1 and a.espace_id = $2 and m.desactive_le is null for update of m`, [req.params.id, moi.espaceId]);
+      if (!m) throw new Refus(404, 'Ce compte n\'existe pas ou n\'est plus actif.');
+      await c.query('update membres set desactive_le = now() where id = $1', [req.params.id]);
       await c.query('delete from auth_session where "userId" = $1', [req.params.id]);
+      await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'membre.desactive', ressource: `membre:${req.params.id}`,
+        details: { nom: m.nom, role: m.role } });
+    });
+    return { ok: true };
+  });
+
+  // Changer le rôle d'un membre est une action sensible : elle est réservée au responsable et tracée.
+  app.patch<{ Params: { id: string }; Body: { role: Role } }>('/api/membres/:id/role', {
+    schema: { body: corps({ role: { enum: ['responsable', 'reviewer', 'contributeur'] } }) },
+  }, async (req) => {
+    const moi = await exiger(req, 'responsable');
+    if (req.params.id === moi.id) throw new Refus(400, 'Vous ne pouvez pas changer votre propre rôle.');
+    await ecrire(async (c) => {
+      const { rows: [m] } = await c.query(`select m.id, m.nom, a.role from membres m join appartenances a on a.membre_id = m.id
+        where m.id = $1 and a.espace_id = $2 and m.desactive_le is null for update of m, a`, [req.params.id, moi.espaceId]);
+      if (!m) throw new Refus(404, 'Ce compte n\'existe pas ou n\'est plus actif.');
+      if (m.role === req.body.role) return;
+      if (m.role === 'reviewer') {
+        const { rowCount } = await c.query(`select 1 from affectations_reviewers a join campagnes c on c.id = a.campagne_id
+          where a.reviewer_id = $1 and c.espace_id = $2 and a.etat in ('assigned', 'in_progress') limit 1`, [m.id, moi.espaceId]);
+        if (rowCount) throw new Refus(409, 'Ce reviewer a des voix en attente. Il doit d\'abord les terminer ou se récuser.');
+      }
+      await c.query('update appartenances set role = $3 where membre_id = $1 and espace_id = $2', [m.id, moi.espaceId, req.body.role]);
+      await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'membre.role_modifie', ressource: `membre:${m.id}`,
+        details: { nom: m.nom, de: m.role, vers: req.body.role } });
     });
     return { ok: true };
   });
@@ -262,11 +303,17 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
   // Sans envoi de courriel, un responsable donne lui-même un nouveau mot de passe. Il n'est affiché qu'une fois.
   app.post<{ Params: { id: string } }>('/api/membres/:id/mot-de-passe', async (req) => {
     const moi = await exiger(req, 'responsable');
-    const { rows: [m] } = await base.query(`select m.id, a.role from membres m join appartenances a on a.membre_id = m.id
-      where m.id = $1 and a.espace_id = $2 and m.desactive_le is null`, [req.params.id, moi.espaceId]);
-    if (!m) throw new Refus(404, 'Ce compte n\'existe pas ou n\'est plus actif.');
-    if (m.role === 'responsable') throw new Refus(403, 'Le mot de passe d\'un responsable ne se change pas ici.');
-    return { motDePasse: await changerMotDePasse(base, comptes, m.id) };
+    const motDePasse = await ecrire(async (c) => {
+      const { rows: [m] } = await c.query(`select m.id, m.nom, a.role from membres m join appartenances a on a.membre_id = m.id
+        where m.id = $1 and a.espace_id = $2 and m.desactive_le is null for update of m`, [req.params.id, moi.espaceId]);
+      if (!m) throw new Refus(404, 'Ce compte n\'existe pas ou n\'est plus actif.');
+      if (m.role === 'responsable') throw new Refus(403, 'Le mot de passe d\'un responsable ne se change pas ici.');
+      const motDePasse = await changerMotDePasse(c, comptes, m.id);
+      await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'membre.mot_de_passe_reinitialise', ressource: `membre:${m.id}`,
+        details: { nom: m.nom, role: m.role } });
+      return motDePasse; // jamais écrit dans la trace
+    });
+    return { motDePasse };
   });
 
   // ---------- Lecture ----------
@@ -276,7 +323,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
     if (req.query.depuis === revision) return rep.code(204).send();
     const chef = moi.role === 'responsable';
     const reviewer = moi.role === 'reviewer';
-    const [campagnes, etatsCampagnes, accords, elements, contributions, revisions, versions, membres, invitations, affectations, etatsAffectations] = await Promise.all([
+    const [campagnes, etatsCampagnes, accords, elements, contributions, revisions, versions, membres, invitations, affectations, etatsAffectations, audit] = await Promise.all([
       // Un brouillon ou une campagne seulement configurée reste invisible aux autres rôles.
       // Le contenu affiché est celui de la version des règles applicable maintenant.
       // Un reviewer ne voit que les campagnes où il a une affectation active.
@@ -381,6 +428,9 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
           left join membres am on am.id = h.auteur_id
         where c.espace_id = $1 and ($2 or a.reviewer_id = $3)
         order by h.id`, [moi.espaceId, chef, moi.id]) : null,
+      chef ? base.query(`select a.id, a.acteur_id as "acteurId", m.nom as "acteurNom", a.action, a.ressource, a.resultat, a.details, a.le
+        from audit a left join membres m on m.id = a.acteur_id
+        where a.espace_id = $1 order by a.id desc limit 200`, [moi.espaceId]) : null,
     ]);
     const historique = new Map<string, any[]>();
     for (const { campagneId, ...evenement } of etatsCampagnes.rows) {
@@ -416,7 +466,8 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
     });
     return { revision, copieDeSecours: Boolean(copies), conserverVoix: config.conserverVoix, campagnes: campagnesAvecHistorique, accords: accords.rows,
       contributions: avecEtat, elements: elements.rows, revisions: revisions.rows, versions: versionsAvecStatut,
-      affectations: affectationsAvecHistorique, membres: membres?.rows ?? [], invitations: invitations?.rows ?? [] };
+      affectations: affectationsAvecHistorique, membres: membres?.rows ?? [], invitations: invitations?.rows ?? [],
+      ...(chef && { audit: audit?.rows ?? [] }) }; // l'historique n'est envoyé qu'au responsable
   });
 
   // ---------- Campagnes et accords ----------
@@ -434,6 +485,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
           taches, accord_texte, auteur_id, motif, date_effet, statut)
         values ($1, 1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'Version initiale', now(), 'draft')`,
       [c.id, c.titre, req.body.description.trim(), c.langue, c.prix, c.devise, c.textesRelus, JSON.stringify(c.taches), c.accordTexte, moi.id]);
+      await tracer(t, { espaceId: moi.espaceId, acteurId: moi.id, action: 'campagne.creee', ressource: `campagne:${c.id}`, details: { campagne: c.titre } });
     });
     return rep.code(201).send({ id: c.id });
   });
@@ -454,6 +506,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
           textes_relus = $7, taches = $8, accord_texte = $9, date_effet = now()
         where campagne_id = $1 and numero = 1 and statut = 'draft'`,
       [req.params.id, c.titre, req.body.description.trim(), c.langue, c.prix, c.devise, c.textesRelus, JSON.stringify(c.taches), c.accordTexte]);
+      await tracer(t, { espaceId: moi.espaceId, acteurId: moi.id, action: 'campagne.modifiee', ressource: `campagne:${req.params.id}`, details: { campagne: c.titre } });
     });
     return { ok: true };
   });
@@ -463,7 +516,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
   }, async (req) => {
     const moi = await exiger(req, 'responsable');
     await ecrire(async (t) => {
-      const { rows: [camp] } = await t.query('select etat from campagnes where id = $1 and espace_id = $2 for update', [req.params.id, moi.espaceId]);
+      const { rows: [camp] } = await t.query('select etat, titre from campagnes where id = $1 and espace_id = $2 for update', [req.params.id, moi.espaceId]);
       if (!camp) throw new Refus(404, 'Cette campagne n\'existe pas.');
       const vers = M.verifierTransitionCampagne(camp.etat, req.body.etat);
       await t.query('update campagnes set etat = $2 where id = $1 and espace_id = $3', [req.params.id, vers, moi.espaceId]);
@@ -472,6 +525,8 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
         await t.query(`update campagne_versions set statut = 'active', date_effet = now()
           where campagne_id = $1 and numero = 1 and statut = 'draft'`, [req.params.id]);
       }
+      await tracer(t, { espaceId: moi.espaceId, acteurId: moi.id, action: 'campagne.etat', ressource: `campagne:${req.params.id}`,
+        details: { campagne: camp.titre, de: camp.etat, vers } });
     });
     return { ok: true, etat: req.body.etat };
   });
@@ -490,7 +545,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
     const c = M.creerCampagne({ ...req.body, accordTexte: M.verifierTexteAccord(req.body.accordTexte) }, { id: req.params.id, maintenant: new Date().toISOString() });
     const id = randomUUID();
     await ecrire(async (t) => {
-      const { rows: [camp] } = await t.query('select etat from campagnes where id = $1 and espace_id = $2 for update', [req.params.id, moi.espaceId]);
+      const { rows: [camp] } = await t.query('select etat, titre from campagnes where id = $1 and espace_id = $2 for update', [req.params.id, moi.espaceId]);
       if (!camp) throw new Refus(404, 'Cette campagne n\'existe pas.');
       if (!['open', 'paused'].includes(camp.etat)) throw new Refus(409, 'Une nouvelle version s\'ajoute à une campagne ouverte ou en pause.');
       const { rows: [{ numero }] } = await t.query('select coalesce(max(numero), 0) + 1 as numero from campagne_versions where campagne_id = $1', [req.params.id]);
@@ -499,6 +554,8 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'pending_approval')`,
       [id, req.params.id, numero, c.titre, req.body.description.trim(), c.langue, c.prix, c.devise, c.textesRelus,
         JSON.stringify(c.taches), c.accordTexte, moi.id, motif, dateEffet]);
+      await tracer(t, { espaceId: moi.espaceId, acteurId: moi.id, action: 'version.proposee', ressource: `campagne:${req.params.id}`,
+        details: { campagne: camp.titre, version: numero } });
     });
     return rep.code(201).send({ id });
   });
@@ -508,7 +565,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
   }, async (req) => {
     const moi = await exiger(req, 'responsable');
     await ecrire(async (t) => {
-      const { rows: [v] } = await t.query(`select v.id, v.statut, v.auteur_id, v.date_effet
+      const { rows: [v] } = await t.query(`select v.id, v.statut, v.auteur_id, v.date_effet, v.numero, c.titre as campagne_titre
         from campagne_versions v join campagnes c on c.id = v.campagne_id
         where v.id = $1 and v.campagne_id = $2 and c.espace_id = $3 for update of v`,
       [req.params.versionId, req.params.id, moi.espaceId]);
@@ -517,6 +574,8 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
       if (v.statut !== 'pending_approval') throw new Refus(409, 'Cette version n\'attend pas d\'approbation.');
       if (new Date(v.date_effet).getTime() <= Date.now()) throw new Refus(400, 'La date d\'effet est passée. Proposez une nouvelle version.');
       await t.query("update campagne_versions set statut = 'approved', approuve_par = $2, approuve_le = now() where id = $1", [v.id, moi.id]);
+      await tracer(t, { espaceId: moi.espaceId, acteurId: moi.id, action: 'version.approuvee', ressource: `campagne:${req.params.id}`,
+        details: { campagne: v.campagne_titre, version: v.numero } });
     });
     return { ok: true };
   });
@@ -529,12 +588,12 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
     const { rows: [camp] } = await base.query('select cree_par from campagnes where id = $1 and espace_id = $2', [req.params.id, moi.espaceId]);
     if (!camp) throw new Refus(404, 'Cette campagne n\'existe pas.');
     if (camp.cree_par === req.body.reviewerId) throw new Refus(403, 'Le gestionnaire de la campagne ne peut pas être reviewer de sa campagne.');
-    const { rows: [rev] } = await base.query(`select m.id from membres m join appartenances a on a.membre_id = m.id
+    const { rows: [rev] } = await base.query(`select m.id, m.nom from membres m join appartenances a on a.membre_id = m.id
       where m.id = $1 and a.espace_id = $2 and a.role = 'reviewer' and m.desactive_le is null`, [req.body.reviewerId, moi.espaceId]);
     if (!rev) throw new Refus(400, 'Cette personne n\'est pas reviewer dans cet espace.');
     const ids = await ecrire(async (c) => {
       // Le verrou sur la campagne sérialise deux affectations simultanées.
-      const { rows: [campagne] } = await c.query('select cree_par from campagnes where id = $1 and espace_id = $2 for update', [req.params.id, moi.espaceId]);
+      const { rows: [campagne] } = await c.query('select cree_par, titre from campagnes where id = $1 and espace_id = $2 for update', [req.params.id, moi.espaceId]);
       if (!campagne) throw new Refus(404, 'Cette campagne n\'existe pas.');
       if (campagne.cree_par === req.body.reviewerId) throw new Refus(403, 'Le gestionnaire de la campagne ne peut pas être reviewer de sa campagne.');
       const { rows } = await c.query(`select r.id as revision_id
@@ -556,6 +615,8 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
         await c.query(`insert into affectations_reviewers_etats (affectation_id, etat, auteur_id) values ($1, 'assigned', $2)`, [id, moi.id]);
         creees.push(id);
       }
+      await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'affectation.creee', ressource: `campagne:${req.params.id}`,
+        details: { campagne: campagne.titre, reviewer: rev.nom, nombre: creees.length } });
       return creees;
     });
     return rep.code(201).send({ ok: true, affectations: ids });
@@ -568,7 +629,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
     const motif = req.body.motif.trim();
     if (!motif) throw new Refus(400, 'Expliquez le conflit d\'intérêts.');
     await ecrire(async (c) => {
-      const { rows: [a] } = await c.query(`select a.id, a.etat, a.reviewer_id from affectations_reviewers a
+      const { rows: [a] } = await c.query(`select a.id, a.etat, a.reviewer_id, c.titre as campagne_titre from affectations_reviewers a
         join campagnes c on c.id = a.campagne_id where a.id = $1 and c.espace_id = $2 for update of a`, [req.params.id, moi.espaceId]);
       if (!a || a.reviewer_id !== moi.id) throw new Refus(404, 'Cette affectation n\'existe pas.');
       if (a.etat === 'recused') throw new Refus(409, 'Vous êtes déjà récusé pour cette voix.');
@@ -577,6 +638,8 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
         where id = $1`, [a.id, motif]);
       await c.query(`insert into affectations_reviewers_etats (affectation_id, precedent, etat, motif, auteur_id)
         values ($1, $2, 'recused', $3, $4)`, [a.id, a.etat, motif, moi.id]);
+      await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'affectation.recusee', ressource: `affectation:${a.id}`,
+        details: { campagne: a.campagne_titre } });
     });
     return { ok: true };
   });
@@ -585,18 +648,20 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
     const moi = await exiger(req, 'contributeur');
     await ecrire(async (c) => {
       // Le texte enregistré vient de la version des règles applicable, pas du navigateur.
-      const { rows } = await c.query('select etat from campagnes where id = $1 and espace_id = $2 for share', [req.params.id, moi.espaceId]);
-      if (!rows[0]) throw new Refus(404, 'Cette campagne n\'existe pas.');
-      if (rows[0].etat === 'draft') throw new Refus(404, 'Cette campagne n\'existe pas.');
-      if (!M.campagneOuverte(rows[0].etat)) throw new Refus(409, M.messageCampagneNonOuverte(rows[0].etat));
+      const { rows: [camp] } = await c.query('select etat, titre from campagnes where id = $1 and espace_id = $2 for share', [req.params.id, moi.espaceId]);
+      if (!camp) throw new Refus(404, 'Cette campagne n\'existe pas.');
+      if (camp.etat === 'draft') throw new Refus(404, 'Cette campagne n\'existe pas.');
+      if (!M.campagneOuverte(camp.etat)) throw new Refus(409, M.messageCampagneNonOuverte(camp.etat));
       const { rows: [v] } = await c.query(`select id, accord_texte from campagne_versions
         where campagne_id = $1 and statut in ('approved', 'active') and date_effet <= now()
         order by date_effet desc, numero desc limit 1 for share`, [req.params.id]);
       if (!v) throw new Refus(409, 'Aucune version des règles n\'est approuvée pour cette campagne.');
       const version = createHash('sha256').update(v.accord_texte).digest('hex').slice(0, 12);
-      await c.query(`insert into accords (campagne_id, contributeur_id, version, texte, version_id) values ($1, $2, $3, $4, $5)
-        on conflict (campagne_id, contributeur_id, version_id) where retire_le is null do nothing`,
+      const { rowCount } = await c.query(`insert into accords (campagne_id, contributeur_id, version, texte, version_id) values ($1, $2, $3, $4, $5)
+        on conflict (campagne_id, contributeur_id, version_id) where retire_le is null do nothing returning id`,
       [req.params.id, moi.id, version, v.accord_texte, v.id]);
+      if (rowCount) await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'accord.donne', ressource: `campagne:${req.params.id}`,
+        details: { campagne: camp.titre } });
     });
     return rep.code(201).send({ ok: true });
   });
@@ -605,12 +670,31 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
   app.delete<{ Params: { id: string } }>('/api/campagnes/:id/accord', { schema: { params: avecId } }, async (req) => {
     const moi = await exiger(req, 'contributeur');
     await ecrire(async (c) => {
+      const { rows: [camp] } = await c.query('select titre from campagnes where id = $1 and espace_id = $2', [req.params.id, moi.espaceId]);
       const { rowCount } = await c.query('update accords set retire_le = now() where campagne_id = $1 and contributeur_id = $2 and retire_le is null', [req.params.id, moi.id]);
       if (!rowCount) throw new Refus(404, 'Vous n\'avez pas d\'accord actif pour cette campagne.');
-      await c.query('update elements set retire_le = now() where campagne_id = $1 and contributeur_id = $2 and retire_le is null', [req.params.id, moi.id]);
+      const { rowCount: voixRetirees } = await c.query('update elements set retire_le = now() where campagne_id = $1 and contributeur_id = $2 and retire_le is null', [req.params.id, moi.id]);
+      await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'accord.retire', ressource: `campagne:${req.params.id}`,
+        details: { campagne: camp?.titre ?? '', voixRetirees } });
     });
     await effacerVoixRetirees({ base, voix, copies }).catch((e) => req.log.error(e)); // sera repris au prochain passage
     return { ok: true };
+  });
+
+  // L'export est préparé dans le navigateur du responsable ; le serveur en garde la trace.
+  app.post<{ Params: { id: string } }>('/api/campagnes/:id/export', { schema: { params: avecId } }, async (req) => {
+    const moi = await exiger(req, 'responsable');
+    const enregistrements = await ecrire(async (c) => {
+      const { rows: [camp] } = await c.query('select titre from campagnes where id = $1 and espace_id = $2 for share', [req.params.id, moi.espaceId]);
+      if (!camp) throw new Refus(404, 'Cette campagne n\'existe pas.');
+      const { rows: [{ nombre }] } = await c.query(`select count(*)::int as nombre from elements
+        where campagne_id = $1 and statut = 'accepte' and retire_le is null`, [req.params.id]);
+      if (!nombre) throw new Refus(409, 'Aucun enregistrement accepté à exporter.');
+      await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'export.effectue', ressource: `campagne:${req.params.id}`,
+        details: { campagne: camp.titre, enregistrements: nombre } });
+      return nombre;
+    });
+    return { ok: true, enregistrements };
   });
 
   // ---------- Enregistrements ----------
@@ -768,7 +852,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
   /** Relit la révision courante en la verrouillant : deux reviewers ne peuvent pas décider en même temps. */
   async function verrouiller(c: Client, id: string, moi: Membre, action: 'decider' | 'annuler') {
     const { rows: [e] } = await c.query(`select e.id, e.contributeur_id, r.id as revision_id, r.statut, r.motif, r.fichier_efface_le,
-        c.cree_par
+        c.cree_par, c.titre as campagne
       from elements e join revisions r on r.id = e.revision_courante_id join campagnes c on c.id = e.campagne_id
       where e.id = $1 and c.espace_id = $2 and e.retire_le is null for update of e, r`, [id, moi.espaceId]);
     if (!e) throw new Refus(404, 'Cet enregistrement n\'est plus disponible.');
@@ -814,6 +898,8 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
         await c.query(`insert into affectations_reviewers_etats (affectation_id, precedent, etat, motif, auteur_id)
           values ($1, $2, 'completed', $3, $4)`, [e.affectation.id, e.affectation.etat, statut, moi.id]);
       }
+      await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'decision.prise', ressource: `element:${e.id}`,
+        details: { campagne: e.campagne, resultat: statut } });
     });
     return { ok: true };
   });
@@ -834,6 +920,8 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
         await c.query(`insert into affectations_reviewers_etats (affectation_id, precedent, etat, motif, auteur_id)
           values ($1, 'completed', 'in_progress', 'Décision annulée', $2)`, [e.affectation.id, moi.id]);
       }
+      await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'decision.annulee', ressource: `element:${e.id}`,
+        details: { campagne: e.campagne } });
     });
     return { ok: true };
   });

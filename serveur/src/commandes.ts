@@ -1,7 +1,7 @@
 // Commandes d'administration, pour un serveur où l'on a un terminal.
 //   node src/commandes.ts inviter-responsable
 //   node src/commandes.ts nouveau-mot-de-passe personne@exemple.org
-import { migrer, ouvrirBase } from './base.ts';
+import { migrer, ouvrirBase, transaction } from './base.ts';
 import { changerMotDePasse, creerComptes, creerInvitation } from './comptes.ts';
 import { lireConfig } from './config.ts';
 
@@ -17,7 +17,7 @@ try {
   } else if (commande === 'nouveau-mot-de-passe' && argument) {
     const { rows: [compte] } = await base.query('select id from auth_user where email = $1', [argument.trim().toLowerCase()]);
     if (!compte) throw new Error('Aucun compte avec ce courriel.');
-    const motDePasse = await changerMotDePasse(base, creerComptes(base, config), compte.id);
+    const motDePasse = await transaction(base, (c) => changerMotDePasse(c, creerComptes(base, config), compte.id));
     console.log(`Nouveau mot de passe : ${motDePasse}\nLes anciennes sessions sont fermées.`);
   } else {
     throw new Error('Commandes : inviter-responsable, nouveau-mot-de-passe <courriel>');

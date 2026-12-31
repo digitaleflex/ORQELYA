@@ -9,7 +9,7 @@ HTML, CSS et modules JavaScript, sans dépendance ni compilation. Le [serveur](.
 | `js/publiques.js` | Accueil, inscription, invitation, connexion, mot de passe oublié |
 | `js/contributeur.js` | Campagnes, accord, studio, mes voix, mes gains |
 | `js/reviewer.js` | File, poste d'écoute, décisions |
-| `js/responsable.js` | Vue d'ensemble, campagnes, sommes dues, équipe |
+| `js/responsable.js` | Vue d'ensemble, campagnes, sommes dues, équipe, historique |
 | `js/compte.js` | Profil, mot de passe, accords donnés |
 | `js/dom.js`, `js/lecteur.js` | Boutons, champs, dessins, messages et lecteur audio |
 | `js/audio.js` | Micro et préparation du son |

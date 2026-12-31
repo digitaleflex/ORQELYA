@@ -47,10 +47,12 @@ export async function preparerPremierResponsable(base: Base, code: string | null
   return false;
 }
 
-export async function changerMotDePasse(base: Base, comptes: Comptes, id: string) {
+/** Change le mot de passe dans la transaction reçue, pour que la trace et l'action soient liées. */
+export async function changerMotDePasse(c: Client, comptes: Comptes, id: string) {
   const motDePasse = randomBytes(12).toString('base64url');
   const contexte = await comptes.$context;
-  await contexte.internalAdapter.updatePassword(id, await contexte.password.hash(motDePasse));
-  await base.query('delete from auth_session where "userId" = $1', [id]);
+  await c.query(`update auth_account set password = $2, "updatedAt" = now()
+    where "userId" = $1 and "providerId" = 'credential'`, [id, await contexte.password.hash(motDePasse)]);
+  await c.query('delete from auth_session where "userId" = $1', [id]);
   return motDePasse;
 }

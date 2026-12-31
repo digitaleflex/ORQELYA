@@ -63,6 +63,12 @@ stateDiagram-v2
 | Changer le prix ne modifie aucune somme déjà due | Prix figé sur l'élément et version propre à chaque envoi |
 | L'historique des états d'une campagne ne se modifie pas | Déclencheur dans la base |
 | L'historique des décisions ne se modifie pas | Déclencheur dans la base |
+| Toute action sensible laisse une trace en ajout seul : acteur, action, ressource, date, résultat | Base et API |
+| La trace est écrite dans la même transaction que l'action | API |
+| Aucun mot de passe, code d'invitation ni contenu de voix n'est écrit dans la trace | API et test |
+| Un export est signalé au serveur, qui en garde la trace | API et interface |
+| Changer le rôle d'un membre est réservé au responsable et tracé ; un reviewer avec des voix en attente ne change pas de rôle | API |
+| L'historique des actions n'est envoyé qu'au responsable | API et interface |
 | Une somme n'est comptée qu'une fois | Calcul à partir des éléments acceptés |
 | L'export exclut les voix rejetées ou retirées, et les noms | Règles du parcours |
 | Un envoi ou une correction répété après une coupure ne crée pas de doublon | Identifiant choisi par le navigateur |
@@ -76,7 +82,6 @@ L'écran bloque aussi la décision avant la fin de l'écoute. C'est une aide au 
 |---|---|---|---|
 | Revue | Affectation par révision, exclusion du gestionnaire et récusation | Double revue et recours (#10) | [#34](https://github.com/digitaleflex/ORQELYA/issues/34) |
 | Personne concernée | Toujours le contributeur | Personne, base juridique et consentement séparés (#5) | [#23](https://github.com/digitaleflex/ORQELYA/issues/23) |
-| Traces | Décisions seulement | Toute action sensible | [#24](https://github.com/digitaleflex/ORQELYA/issues/24) |
 | Contrôles du son | Format et taille | Durée, silence et volume mesurés par le serveur | [#27](https://github.com/digitaleflex/ORQELYA/issues/27) |
 | Rôles | Un espace, trois rôles | Plusieurs espaces, gestionnaires et commanditaires (#8) | [#33](https://github.com/digitaleflex/ORQELYA/issues/33) |
 | Recours | Aucun | Double revue et recours indépendant (#10) | [#34](https://github.com/digitaleflex/ORQELYA/issues/34) |

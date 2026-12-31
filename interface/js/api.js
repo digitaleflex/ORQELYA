@@ -78,6 +78,8 @@ export function ouvrirApi() {
     inviter: async (role, places) => (await ecrire('POST', 'invitations', { role, places })).code,
     annulerInvitation: (code) => ecrire('DELETE', `invitations/${encodeURIComponent(code)}`),
     desactiver: (id) => ecrire('DELETE', `membres/${encodeURIComponent(id)}`),
+    changerRole: (id, role) => ecrire('PATCH', `membres/${encodeURIComponent(id)}/role`, { role }),
     nouveauMotDePasse: async (id) => (await demander('POST', `membres/${encodeURIComponent(id)}/mot-de-passe`)).motDePasse,
+    signalerExport: (campagneId) => ecrire('POST', `campagnes/${campagneId}/export`),
   };
 }

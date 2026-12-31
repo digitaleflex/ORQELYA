@@ -223,3 +223,20 @@ test('l\'accord vaut pour la version des règles et l\'export indique la version
   assert.deepEqual(manifeste.enregistrements.map((l) => l.regles_version), [1, 2]);
   assert.deepEqual(manifeste.regles_versions.map((v) => [v.numero, v.prix, v.motif]), [[1, 100, 'initiale'], [2, 200, 'nouveau tarif']]);
 });
+
+test('l\'historique nomme les actions sensibles et résume chaque événement', () => {
+  assert.equal(M.libelleActionAudit('invitation.creee'), 'Invitation créée');
+  assert.equal(M.libelleActionAudit('export.effectue'), 'Export effectué');
+  assert.equal(M.libelleActionAudit('action.inconnue'), 'action.inconnue', 'une action nouvelle reste lisible');
+  assert.equal(M.resumeAudit({ action: 'invitation.creee', details: { role: 'reviewer', places: 1 } }), 'Reviewer, 1 place');
+  assert.equal(M.resumeAudit({ action: 'invitation.creee', details: { role: 'contributeur', places: 100 } }), 'Contributeur, 100 places');
+  assert.equal(M.resumeAudit({ action: 'compte.inscription', details: { role: 'reviewer', parInvitation: true } }), 'Reviewer, par invitation');
+  assert.equal(M.resumeAudit({ action: 'membre.desactive', details: { nom: 'Kofi', role: 'reviewer' } }), 'Kofi (Reviewer)');
+  assert.equal(M.resumeAudit({ action: 'membre.role_modifie', details: { nom: 'Kofi', de: 'contributeur', vers: 'reviewer' } }), 'Kofi : Contributeur → Reviewer');
+  assert.equal(M.resumeAudit({ action: 'campagne.etat', details: { campagne: 'Essai', de: 'paused', vers: 'open' } }), 'Essai · En pause → Ouverte');
+  assert.equal(M.resumeAudit({ action: 'affectation.creee', details: { campagne: 'Essai', reviewer: 'Kofi', nombre: 2 } }), 'Essai · Kofi · 2 voix');
+  assert.equal(M.resumeAudit({ action: 'decision.prise', details: { campagne: 'Essai', resultat: 'a_corriger' } }), 'Essai · À corriger');
+  assert.equal(M.resumeAudit({ action: 'export.effectue', details: { campagne: 'Essai', enregistrements: 2 } }), 'Essai · 2 enregistrements');
+  assert.equal(M.resumeAudit({ action: 'action.inconnue', details: { campagne: 'Essai' } }), '');
+  assert.equal(M.libelleRole('responsable'), 'Responsable');
+});

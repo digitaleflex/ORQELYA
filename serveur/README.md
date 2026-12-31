@@ -52,6 +52,7 @@ L'application ne dépend pas d'EFLEX : l'image Docker, PostgreSQL et les variabl
 | --- | --- |
 | `../interface/js/domaine.js` | Règles du parcours, communes au navigateur et au serveur |
 | `src/api.ts` | Adresses de l'API, droits et transactions |
+| `src/audit.ts` | Trace en ajout seul des actions sensibles |
 | `src/comptes.ts` | Comptes, invitations et mots de passe |
 | `src/voix.ts`, `src/revue-courte.ts`, `src/copies.ts` | Fichiers audio, effacement après revue, copie de secours |
 | `migrations/` | Tables et contraintes de la base |
@@ -61,6 +62,7 @@ L'application ne dépend pas d'EFLEX : l'image Docker, PostgreSQL et les variabl
 | | Responsable | Reviewer | Contributeur |
 | --- | --- | --- | --- |
 | Créer une campagne, affecter les reviewers, exporter, gérer l'équipe | oui | non | non |
+| Consulter l'historique des actions sensibles | oui | non | non |
 | Écouter et décider | non | oui, si affecté à la révision | non |
 | Se récuser pour un conflit d'intérêts | non | oui | non |
 | Donner ou retirer son accord, envoyer sa voix | non | non | oui |
@@ -69,7 +71,8 @@ L'application ne dépend pas d'EFLEX : l'image Docker, PostgreSQL et les variabl
 - Un responsable ou un reviewer entre toujours par invitation. Avec `INSCRIPTION_OUVERTE=oui`, chacun peut créer un compte contributeur. Personne ne peut juger sa propre voix.
 - Le responsable affecte un reviewer aux voix en attente d'une campagne, révision par révision. Un reviewer ne voit et n'écoute que les révisions qui lui sont affectées. Le gestionnaire de la campagne ne peut jamais y décider.
 - Un reviewer peut se récuser en déclarant un conflit d'intérêts : la voix redevient libre pour un autre reviewer et l'affectation récusée reste dans l'historique.
-- Chaque décision et chaque annulation reste dans un historique que la base refuse de modifier.
+- Chaque action sensible (invitation, rôle, mot de passe, désactivation, accord, campagne, version, affectation, décision, export) laisse une trace écrite dans la même transaction que l'action. La base refuse de modifier ou d'effacer cette trace, qui ne contient ni mot de passe, ni code d'invitation, ni contenu de voix. Seul un responsable la consulte, dans la page **Historique**.
+- Un responsable peut changer le rôle d'un membre de l'équipe, sauf si ce reviewer a encore des voix en attente.
 - Une voix rejetée ou à corriger peut être refaite par son contributeur : la nouvelle prise crée une révision du même élément. Un élément accepté n'est payé qu'une fois, même après plusieurs révisions.
 - Retirer son accord efface les voix et leurs copies, et les sort des exports suivants. Une somme déjà acceptée reste due. Cette règle est à valider.
 
@@ -95,4 +98,4 @@ npm test
 - Les règles d'une campagne (phrases, prix, accord) sont versionnées et non rétroactives : une nouvelle version est proposée par un responsable, approuvée par un autre, puis s'applique à sa date d'effet. Changer le texte de l'accord redemande l'accord aux contributeurs.
 - Le moteur couvre le parcours de base. La spécification du domaine prévoit aussi les recours, la double revue et les paiements par lots : ils ne sont pas encore là.
 - L'application calcule les sommes dues. Elle ne paie pas et ne note pas les paiements faits.
-- L'export est préparé dans le navigateur du responsable. Au-delà de quelques milliers de voix, il faudra le faire sur le serveur.
+- L'export est préparé dans le navigateur du responsable, même si chaque export est signalé au serveur et tracé. Au-delà de quelques milliers de voix, il faudra le faire sur le serveur.

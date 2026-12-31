@@ -399,3 +399,66 @@ export function creerZip(fichiers) {
   for (const m of [...morceaux, ...index, fin]) { zip.set(m, o); o += m.length; }
   return zip;
 }
+
+// ---------- Historique des actions sensibles (#24) ----------
+
+const LIBELLES_ROLES = { responsable: 'Responsable', reviewer: 'Reviewer', contributeur: 'Contributeur' };
+export const libelleRole = (role) => LIBELLES_ROLES[role] || role || '';
+
+export const LIBELLES_ACTIONS_AUDIT = {
+  'invitation.creee': 'Invitation créée',
+  'invitation.annulee': 'Invitation annulée',
+  'invitation.utilisee': 'Invitation utilisée',
+  'compte.inscription': 'Compte créé',
+  'compte.modifie': 'Profil modifié',
+  'compte.mot_de_passe': 'Mot de passe changé',
+  'membre.mot_de_passe_reinitialise': 'Mot de passe réinitialisé',
+  'membre.desactive': 'Compte désactivé',
+  'membre.role_modifie': 'Rôle modifié',
+  'accord.donne': 'Accord donné',
+  'accord.retire': 'Accord retiré',
+  'campagne.creee': 'Campagne créée',
+  'campagne.modifiee': 'Campagne modifiée',
+  'campagne.etat': 'État de campagne changé',
+  'version.proposee': 'Version proposée',
+  'version.approuvee': 'Version approuvée',
+  'affectation.creee': 'Reviewer affecté',
+  'affectation.recusee': 'Reviewer récusé',
+  'decision.prise': 'Décision rendue',
+  'decision.annulee': 'Décision annulée',
+  'export.effectue': 'Export effectué',
+};
+export const libelleActionAudit = (action) => LIBELLES_ACTIONS_AUDIT[action] || action;
+
+const LIBELLES_DECISIONS = { accepte: 'Acceptée', rejete: 'Rejetée', a_corriger: 'À corriger' };
+const quantite = (n, mot) => `${n} ${mot}${n > 1 && mot !== 'voix' ? 's' : ''}`;
+
+/** Résumé lisible d'un événement d'audit, à partir de ses seuls détails non sensibles. */
+export function resumeAudit(evenement) {
+  const d = evenement?.details || {};
+  const campagne = d.campagne || '';
+  const morceaux = (...parts) => parts.filter(Boolean).join(' · ');
+  switch (evenement?.action) {
+    case 'invitation.creee': return `${libelleRole(d.role)}, ${quantite(d.places, 'place')}`;
+    case 'invitation.annulee':
+    case 'invitation.utilisee': return libelleRole(d.role);
+    case 'compte.inscription': return `${libelleRole(d.role)}${d.parInvitation ? ', par invitation' : ''}`;
+    case 'compte.modifie': return d.courrielModifie ? 'Adresse e-mail changée' : '';
+    case 'membre.desactive':
+    case 'membre.mot_de_passe_reinitialise': return `${d.nom || ''} (${libelleRole(d.role)})`;
+    case 'membre.role_modifie': return `${d.nom || ''} : ${libelleRole(d.de)} → ${libelleRole(d.vers)}`;
+    case 'campagne.etat': return morceaux(campagne, `${libelleEtatCampagne(d.de)} → ${libelleEtatCampagne(d.vers)}`);
+    case 'version.proposee':
+    case 'version.approuvee': return morceaux(campagne, d.version ? `version ${d.version}` : '');
+    case 'affectation.creee': return morceaux(campagne, d.reviewer, quantite(d.nombre, 'voix'));
+    case 'decision.prise': return morceaux(campagne, LIBELLES_DECISIONS[d.resultat] || d.resultat);
+    case 'export.effectue': return morceaux(campagne, quantite(d.enregistrements, 'enregistrement'));
+    case 'accord.retire': return morceaux(campagne, d.voixRetirees ? quantite(d.voixRetirees, 'voix retirée') : '');
+    case 'accord.donne':
+    case 'campagne.creee':
+    case 'campagne.modifiee':
+    case 'affectation.recusee':
+    case 'decision.annulee': return campagne;
+    default: return '';
+  }
+}

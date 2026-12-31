@@ -42,7 +42,8 @@ Le responsable ne décide pas dans ses campagnes : il affecte les reviewers aux 
 | Une campagne | `#campagnes/ID` | Suivre chaque phrase, approuver une version, exporter |
 | Nouvelle version | `#campagnes/version/ID` | Proposer des phrases, un prix, un accord et une date d'effet |
 | Sommes dues | `#sommes` | Voir combien est dû à chacun |
-| Équipe | `#equipe` | Inviter, désactiver un compte, donner un nouveau mot de passe |
+| Équipe | `#equipe` | Inviter, changer un rôle, désactiver un compte, donner un nouveau mot de passe |
+| Historique | `#historique` | Voir les actions sensibles enregistrées : invitations, comptes, accords, campagnes, décisions et exports |
 
 Chaque rôle a la page **Compte** (`#compte`) : profil, mot de passe, et accords à retirer pour un contributeur.
 
@@ -64,6 +65,5 @@ Chaque rôle a la page **Compte** (`#compte`) : profil, mot de passe, et accords
 | Changer l'état d'une campagne | [#20](https://github.com/digitaleflex/ORQELYA/issues/20) |
 | Versionner les règles d'une campagne | [#21](https://github.com/digitaleflex/ORQELYA/issues/21) |
 | Corriger une voix à la demande du reviewer | [#19](https://github.com/digitaleflex/ORQELYA/issues/19) |
-| Historique des actions | [#24](https://github.com/digitaleflex/ORQELYA/issues/24) |
 | Retrouver son mot de passe par e-mail | [#25](https://github.com/digitaleflex/ORQELYA/issues/25) |
 | Recours, lots de paiement, datasets et versions | [#34](https://github.com/digitaleflex/ORQELYA/issues/34) à [#38](https://github.com/digitaleflex/ORQELYA/issues/38) |

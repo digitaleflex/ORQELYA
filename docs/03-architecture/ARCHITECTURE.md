@@ -25,6 +25,7 @@ La ligne en pointillés n'est utilisée que si les voix sont conservées, ce qui
 | Règles du parcours | `interface/js/domaine.js` | Règles partagées par le navigateur et le serveur |
 | API et droits | `serveur/src/api.ts` | Vérifie la session, le rôle et la règle métier à chaque demande |
 | Comptes | `serveur/src/comptes.ts` | Better Auth, invitations, mots de passe |
+| Audit | `serveur/src/audit.ts` | Trace en ajout seul des actions sensibles |
 | Voix | `serveur/src/voix.ts`, `revue-courte.ts`, `copies.ts` | Fichiers, effacement après la revue, copie de secours |
 | Base | `serveur/migrations/` | Tables, contraintes et historique protégé |
 | Déploiement | `Dockerfile`, `eflex.json` | Image unique, lancée par EFLEX ou par un autre serveur |
