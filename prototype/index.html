@@ -2,52 +2,55 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Prototype collecte vocale</title>
-<meta name="claude:search" content="Prototype en français d'une collecte de voix. On crée une campagne de phrases à lire, un contributeur donne son accord et s'enregistre, un reviewer écoute puis accepte ou rejette, et le responsable voit la somme due et exporte le jeu de données. Interface bleu cobalt, jaune et rouge, pensée pour le téléphone.">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Andika:wght@400;700&family=Noto+Sans:wght@400;600;800&display=swap">
+<meta name="claude:search" content="Prototype en français d'une collecte de voix. On crée une campagne de phrases à lire, un contributeur donne son accord et s'enregistre dans un studio sombre avec une onde sonore, un reviewer écoute puis accepte ou rejette, et le responsable suit la somme due et exporte le jeu de données. Application claire, encre et corail, pensée pour le téléphone.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Noto+Sans:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header>
-  <strong>ORQELYA</strong>
+<aside>
+  <a class="marque" href="#responsable" aria-label="ORQELYA, accueil">
+    <svg viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="8"/><path d="M7 12v4M11 8.5v11M15 5.5v17M19 10v8M22.5 12.5v3"/></svg>
+    <span>ORQELYA</span>
+  </a>
   <nav aria-label="Rôle">
-    <a href="#responsable">Responsable</a>
-    <a href="#contributeur">Contributeur</a>
-    <a href="#reviewer">Reviewer<b id="aVerifier" hidden></b></a>
+    <a href="#responsable"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v9H4zM13 4h7v5h-7zM13 11h7v9h-7zM4 15h7v5H4z"/></svg><span>Responsable</span></a>
+    <a href="#contributeur"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg><span>Contributeur</span></a>
+    <a href="#reviewer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14v-2a8 8 0 0 1 16 0v2M4 14h3v6H5.5A1.5 1.5 0 0 1 4 18.5zM20 14h-3v6h1.5a1.5 1.5 0 0 0 1.5-1.5z"/></svg><span>Reviewer</span><b id="aVerifier" hidden></b></a>
   </nav>
-</header>
-<p id="bandeau">Démonstration : données fictives, aucun paiement réel. <span id="modeStockage"></span></p>
-<p id="message" role="status" hidden></p>
+  <p id="bandeau"><strong>Démo, données fictives</strong><span>Aucun paiement réel. <span id="modeStockage"></span></span></p>
+</aside>
 
-<main id="chargement"><p>Chargement des données…</p></main>
+<div id="message" role="status" hidden><span id="messageTexte"></span><button id="messageAction" hidden></button></div>
 
-<main id="responsable" hidden>
-  <h1>Campagnes</h1>
-  <div id="listeCampagnes"></div>
-  <details id="nouvelle">
-    <summary>Nouvelle campagne</summary>
-    <form id="formCampagne" novalidate>
-      <label for="fTitre">Titre</label>
-      <input id="fTitre" maxlength="100" autocomplete="off">
-      <div class="deux">
-        <div><label for="fLangue">Langue</label><input id="fLangue" value="fon" maxlength="40"></div>
-        <div><label for="fPrix">Prix par enregistrement accepté (FCFA)</label><input id="fPrix" inputmode="numeric" value="100"></div>
-      </div>
-      <label for="fPhrases">Phrases à lire, une par ligne</label>
-      <textarea id="fPhrases" rows="6" aria-describedby="aidePhrases"></textarea>
-      <small id="aidePhrases">Pour ajouter une traduction : phrase | traduction</small>
-      <label class="case"><input type="checkbox" id="fRelus"> Un locuteur a relu ces phrases</label>
-      <button class="plein">Créer la campagne</button>
-    </form>
-  </details>
-  <section id="zoneEffacer" hidden>
-    <button id="effacer" class="lien">Effacer toutes les données de la démonstration</button>
-  </section>
-</main>
-
+<main id="chargement"><div class="attente" role="status" aria-label="Chargement"><i></i><i></i><i></i><i></i><i></i></div></main>
+<main id="responsable" hidden></main>
 <main id="contributeur" hidden></main>
 <main id="reviewer" hidden></main>
+
+<dialog id="nouvelle" aria-labelledby="titreNouvelle">
+  <form id="formCampagne" novalidate>
+    <header>
+      <h2 id="titreNouvelle">Nouvelle campagne</h2>
+      <button type="button" id="fermer" class="rond" aria-label="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </header>
+    <div class="corps">
+      <label for="fTitre">Titre</label>
+      <input id="fTitre" maxlength="100" autocomplete="off" placeholder="Salutations du matin">
+      <div class="deux">
+        <div><label for="fLangue">Langue</label><input id="fLangue" value="fon" maxlength="40"></div>
+        <div><label for="fPrix">Prix par voix acceptée</label><span class="suffixe"><input id="fPrix" inputmode="numeric" value="100"><i>FCFA</i></span></div>
+      </div>
+      <label for="fPhrases">Phrases à lire <output id="nbPhrases">0 phrase</output></label>
+      <textarea id="fPhrases" rows="6" aria-describedby="aidePhrases" placeholder="Awanu kaka | Merci beaucoup"></textarea>
+      <small id="aidePhrases">Une phrase par ligne. Ajoutez la traduction après une barre verticale.</small>
+      <label class="case"><input type="checkbox" id="fRelus"><span>Un locuteur a relu ces phrases</span></label>
+      <p id="erreurForm" role="alert" hidden></p>
+    </div>
+    <footer><button class="plein large">Créer la campagne</button></footer>
+  </form>
+</dialog>
 
 <script type="module" src="js/app.js"></script>
 </body>

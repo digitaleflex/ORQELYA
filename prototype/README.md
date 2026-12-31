@@ -6,7 +6,7 @@ Ce prototype sert à montrer ORQELYA Data à un premier client. Il couvre un seu
 
 1. **Responsable** : crée une campagne avec des phrases à lire et un prix par enregistrement.
 2. **Contributeur** : donne son accord, lit chaque phrase et envoie son enregistrement.
-3. **Reviewer** : écoute jusqu'au bout, puis accepte ou rejette avec un motif. Une phrase rejetée peut être relue.
+3. **Reviewer** : écoute jusqu'au bout, puis accepte ou rejette avec un motif. Au clavier : Espace, A et R. Une phrase rejetée peut être relue.
 4. **Responsable** : voit la somme due à chaque contributeur et exporte le jeu de données.
 
 L'export est un fichier ZIP avec les sons acceptés, `metadonnees.csv` et `manifeste.json`. Chaque enregistrement y garde sa phrase, son empreinte SHA-256, l'identifiant du contributeur et l'accord exact qui a été donné. Le pseudonyme n'est pas exporté, mais une voix reste une donnée personnelle.

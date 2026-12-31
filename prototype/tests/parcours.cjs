@@ -23,11 +23,12 @@ const assert = require('node:assert/strict');
     const aller = (vue) => page.locator(`nav a[href="#${vue}"]`).click();
     await page.goto('http://localhost:4199/');
 
-    await page.locator('#nouvelle summary').click();
+    await page.click('#ouvrir');
     await page.fill('#fTitre', '<img src=x onerror=alert(1)> Essai');
     await page.fill('#fPrix', '150');
     await page.fill('#fPhrases', 'Phrase un | Première\nPhrase deux');
     await page.reload();
+    await page.click('#ouvrir');
     assert.equal(await page.inputValue('#fPrix'), '150', 'le brouillon survit au rechargement');
     await bouton('Créer la campagne').click();
     await page.getByRole('heading', { name: /Essai/ }).waitFor();
@@ -35,7 +36,6 @@ const assert = require('node:assert/strict');
 
     await aller('contributeur');
     await page.fill('#nomContributeur', 'Ada');
-    await bouton('Continuer').click();
     assert.ok(await bouton('Commencer').isDisabled(), 'pas d\'enregistrement sans accord');
     await capture('1-accord');
     await page.check('#accordCoche');
@@ -50,7 +50,7 @@ const assert = require('node:assert/strict');
       await page.click('#envoyer');
     };
     await parler();
-    await page.getByText('2 sur 2').waitFor();
+    await page.locator('#demarrer:not([disabled])').and(page.locator('main:has-text("2 sur 2") #demarrer')).waitFor();
     await parler();
     await page.getByText('Tout est envoyé').waitFor();
 
@@ -74,7 +74,7 @@ const assert = require('node:assert/strict');
 
     await aller('contributeur');
     await page.locator('#demarrer').waitFor(); // la phrase rejetée est de nouveau proposée
-    await page.locator('#contributeur').getByText('Rejeté : Bruit de fond').waitFor();
+    await page.locator('#contributeur').getByText('Bruit de fond').waitFor();
     await page.click('#signal');
     await page.click('#envoyer');
     await page.getByText('Tout est envoyé').waitFor();
@@ -85,7 +85,7 @@ const assert = require('node:assert/strict');
     await page.getByRole('heading', { name: 'Rien à vérifier' }).waitFor();
 
     await aller('responsable');
-    await page.locator('#responsable .chiffres .du b', { hasText: /^300 FCFA$/ }).waitFor();
+    await page.locator('#montant', { hasText: /^300FCFA$/ }).waitFor();
     await capture('5-responsable');
     for (const width of [360, 1100]) {
       await page.setViewportSize({ width, height: 800 });
@@ -93,7 +93,7 @@ const assert = require('node:assert/strict');
     }
     await capture('6-ordinateur');
     const attente = page.waitForEvent('download');
-    await bouton('Exporter le jeu de données (2)').click();
+    await bouton('Exporter').click();
     const zip = join(dossier, 'export.zip');
     await (await attente).saveAs(zip);
     const controle = `import zipfile,json,hashlib,sys

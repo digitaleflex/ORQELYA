@@ -112,6 +112,11 @@ export function compter(elements) {
   return n;
 }
 
+/** Nombre d'enregistrements par statut pour chaque phrase de la campagne. */
+export function couverture(campagne, elements) {
+  return campagne.taches.map((t) => ({ ...t, ...compter(elements.filter((e) => e.campagneId === campagne.id && e.tacheId === t.id)) }));
+}
+
 /** Signale un problème probable au reviewer. La décision reste humaine. */
 export function alertes(element) {
   const liste = [];

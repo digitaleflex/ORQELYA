@@ -35,6 +35,10 @@ test('la somme due ne compte que les éléments acceptés et suit une annulation
   assert.deepEqual(M.sommesDues([a, non(element('b')), element('c', 't2')]), [{ contributeurId: 'c-1', nom: 'Ada', nombre: 1, total: 100 }]);
   assert.deepEqual(M.sommesDues([M.annulerDecision(a)]), []);
 });
+test('la couverture compte chaque phrase séparément', () => {
+  const lignes = M.couverture(campagne, [oui(element('a')), non(element('b')), element('c', 't2')]);
+  assert.deepEqual(lignes.map((l) => [l.id, l.accepte, l.rejete, l.envoye]), [['t1', 1, 1, 0], ['t2', 0, 0, 1]]);
+});
 test('une phrase rejetée peut être relue, une phrase envoyée non', () => {
   assert.deepEqual(M.tachesRestantes(campagne, [non(element('a')), element('b', 't2')], 'c-1').map((t) => t.id), ['t1']);
 });
