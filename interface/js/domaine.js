@@ -16,6 +16,9 @@ export const RESULTATS = ['accepte', 'rejete', 'a_corriger'];
 export const ETATS_AFFECTATION = ['assigned', 'in_progress', 'completed', 'recused'];
 export const LIBELLES_AFFECTATION = { assigned: 'Affecté', in_progress: 'En cours', completed: 'Terminé', recused: 'Récusé' };
 export const libelleAffectation = (etat) => LIBELLES_AFFECTATION[etat] || etat;
+/** Nombre de voix en attente à qui il manque au moins un reviewer. */
+export const voixSansReviewer = (elements, affectations, requis = 1) => elements.filter((e) => e.statut === 'envoye' && !e.retireLe && !e.effaceLe
+  && affectations.filter((a) => a.revisionId === e.revisionId && ['initial', 'second_reviewer'].includes(a.tour) && affectationActive(a)).length < requis).length;
 /** Une affectation récusée ne donne plus accès à la voix. */
 export const affectationActive = (affectation) => Boolean(affectation) && !['recused'].includes(affectation.etat);
 

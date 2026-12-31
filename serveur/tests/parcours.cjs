@@ -160,6 +160,7 @@ const MOT_DE_PASSE = 'mot-de-passe-de-test';
     await kofi.getByRole('heading', { name: 'Bienvenue dans l\'équipe' }).waitFor();
     await capture(kofi, 'kofi', 'invitation');
     await inscrire(kofi, null, 'Kofi', 'kofi@exemple.test');
+    // Les deux voix envoyées avant son arrivée lui sont affectées toutes seules.
     await kofi.getByRole('heading', { name: '2 voix à écouter' }).waitFor();
     assert.equal(await kofi.getByText('Ada').count(), 0, 'le reviewer ne voit pas le nom');
     await capture(kofi, 'kofi', 'file');

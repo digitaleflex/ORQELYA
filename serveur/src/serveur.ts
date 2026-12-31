@@ -1,3 +1,4 @@
+import { affecterAutomatiquement } from './affectation.ts';
 import { creerApi } from './api.ts';
 import { attendreBase, migrer, ouvrirBase } from './base.ts';
 import { creerComptes, preparerPremierResponsable } from './comptes.ts';
@@ -35,6 +36,8 @@ let enCours: Promise<unknown> | null = null;
 const entretenir = () => {
   enCours ??= effacerVoixRetirees(outils).catch((e) => app.log.error(e.message))
     .then((): Promise<unknown> => (config.conserverVoix ? copierVoix(outils) : terminerRevues(outils))).catch((e) => app.log.error(e.message))
+    // Rattrape une voix restée sans reviewer : panne, adresse vérifiée entre-temps, mandat expiré.
+    .then((): Promise<unknown> => (config.affectationAuto ? affecterAutomatiquement(base) : Promise.resolve())).catch((e) => app.log.error(e.message))
     .finally(() => { enCours = null; });
 };
 enCours = (config.conserverVoix ? retrouverVoix(outils) : Promise.resolve({ retrouvees: 0, perdues: 0 })).then(({ retrouvees, perdues }) => {

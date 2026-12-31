@@ -36,7 +36,7 @@ Avec le réglage SMTP, la page **Mot de passe oublié** répond la même chose q
 
 ## Responsable
 
-Le responsable ne décide pas dans ses campagnes : il affecte les reviewers aux voix en attente.
+Le responsable ne décide pas dans ses campagnes : chaque nouvelle voix est affectée automatiquement à un reviewer. Il choisit lui-même le reviewer d'un troisième avis ou d'un recours.
 
 | Page | Adresse | Ce qu'on y fait |
 |---|---|---|
