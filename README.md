@@ -62,12 +62,23 @@ The Lead Maintainer approves canonical product scope and merges. Proposals becom
 - [Domain functional specification](docs/02-domain/DOMAIN_SPECIFICATION.md)
 - [Business and domain diagram atlas](docs/02-domain/DOMAIN_DIAGRAMS.md)
 
+The code and features live on `master`. This branch (`main`) mirrors the documentation in English; see [Contributing](CONTRIBUTING.md) for which branch to start from and [Documentation index](docs/README.md) for the branch convention.
+
+## Prototype
+
+A first voice-collection journey is ready to try: campaign, consent, recording, review, amount due and export. This is not the MVP.
+
+- [First test guide](docs/05-operations/GUIDE_PREMIER_TEST.md), for collaborators trying it
+- [Pages](https://github.com/digitaleflex/ORQELYA/blob/master/interface/README.md), to change the look or add a page
+- [Server](https://github.com/digitaleflex/ORQELYA/blob/master/serveur/README.md), to install it on EFLEX, update it and back it up
+
 ## Current priorities
 
-1. Confirm the Data-first cap with the Lead Maintainer.
-2. Select a bounded pilot use case and identify its buyer, sponsor, or partner.
-3. Resolve blocking Data-domain issues: work units, record-level provenance, data-subject separation, payment batches, and rights restrictions.
-4. Finalize the conceptual Data model and MVP acceptance criteria.
-5. Approve architecture decisions before application scaffolding.
+The [development guideline](docs/04-delivery/LIGNE_DIRECTRICE.md) gives the order of work and the issues to pick up.
+
+1. Put the voice-collection prototype online and have collaborators try it.
+2. Confirm the rules left as assumptions and approve the [technical choices](docs/03-architecture/DECISIONS_TECHNIQUES.md).
+3. Bring the engine closer to the domain specification and strengthen accounts.
+4. Choose a bounded pilot case and identify its client, sponsor or partner.
 
 No public marketplace, AI model platform, Git hosting service, scientific publication system, production API, or production deployment is currently announced.

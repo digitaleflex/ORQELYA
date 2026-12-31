@@ -17,16 +17,22 @@ Thank you for considering a contribution. ORQELYA welcomes constructive contribu
 - Submit code, examples, translations, or technical research.
 - Review open issues and pull requests.
 
+## Which branch to start from
+
+- **Code and features: start from `master`.** `master` is the only branch that receives code and features. Pick the issue in the [development guideline](docs/04-delivery/LIGNE_DIRECTRICE.md).
+- **English documentation: start from `main`.** `main` is the English documentation mirror of `master` and must not diverge in code. Documentation changes that also affect the French reference follow the decisions accepted on `master`.
+- Do not open a code pull request against `main`; it would be rejected as a divergence.
+
 ## Development workflow
 
-1. Fork the repository and create a focused branch from `main`.
+1. Fork the repository and create a focused branch from `master` for code, or from `main` for English documentation only.
 2. Keep each pull request limited to one logical change.
 3. Explain the problem, the proposed solution, and any trade-offs.
 4. Add or update tests and documentation when relevant.
 5. Run applicable formatting, linting, and test commands before submitting.
 6. Open a pull request using the repository template and link related issues.
 
-There is no application build or test command yet because the software implementation has not been established. Project-specific commands will be documented when they exist.
+The commands to run and test the application are in `serveur/README.md` on `master`, section "Travailler en local". There is no build step.
 
 ## Pull request expectations
 

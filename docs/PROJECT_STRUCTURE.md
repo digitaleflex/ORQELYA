@@ -1,7 +1,7 @@
 # ORQELYA — Project and Repository Structure
 
-**Status:** Proposed structure aligned with the platform vision and Data-first MVP  
-**Branches:** `main` (English) and `master` (French equivalent)
+**Status:** Proposed structure aligned with the platform vision and Data-first MVP
+**Branches:** `master` receives the code, features and French documentation; `main` is the English documentation mirror and does not diverge in code. See [Contributing](../CONTRIBUTING.md).
 
 ## 1. Purpose
 
@@ -13,7 +13,7 @@ The repository is currently documentation-first. Do not create empty application
 
 The repository contains governance, contribution policies, GitHub templates, licensing, strategic documentation, functional specifications, and conceptual models proposed for review.
 
-It does not yet contain a production application, frontend, backend, physical database schema, or deployment stack. Current work is product and domain design.
+A voice-collection prototype is delivered by [PR #14](https://github.com/digitaleflex/ORQELYA/pull/14): the pages in `interface/`, the server and the database in `serveur/`. This is not the MVP. The [architecture](03-architecture/ARCHITECTURE.md) describes what exists, and section 4 remains a target.
 
 ## 3. Product architecture principle
 
@@ -141,11 +141,19 @@ Keep one canonical source for each decision and link to it rather than duplicati
 
 ## 10. Architecture decisions before scaffolding
 
-Each decision must be recorded in an ADR with context, options, decision, consequences, and owner.
+Each decision must be recorded in an ADR with context, options, decision, consequences, and owner. Current proposals are in the [technical decisions](03-architecture/DECISIONS_TECHNIQUES.md).
 
-At minimum: application framework/runtime, database/ORM, authentication and contextual authorization, object storage and secure file access, background jobs/media processing, payment execution/reconciliation, deployment/secrets/backups/observability/recovery, and security/privacy/retention/data-subject request handling.
+At minimum:
+1. Application framework and runtime.
+2. Database and ORM.
+3. Authentication and contextual authorization.
+4. Object storage and secure file access.
+5. Background jobs and media processing.
+6. Payment execution and reconciliation.
+7. Deployment, secrets, backups, observability and recovery.
+8. Security, privacy, retention and data-subject request handling.
 
-Choose technologies against the approved pilot's constraints, team skills, budget, and security needs. Do not choose a stack merely to anticipate future verticals.
+Choose according to the approved pilot's constraints, team skills, budget and security needs. Do not choose a stack merely to anticipate future verticals.
 
 ## 11. Implementation order
 

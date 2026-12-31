@@ -32,14 +32,29 @@ A common proposal-and-review mechanism does not imply identical acceptance crite
 
 ## 2. Product actors
 
-- **Platform Administrator:** platform-wide configuration, security, and privileged operations.
-- **Workspace Owner:** workspace membership, roles, and administration of responsible resources.
-- **Sponsor / Customer:** defines a need, funds a campaign, and receives only the usage rights explicitly granted by agreement.
-- **Campaign Manager:** configures a Data campaign, tasks, budgets, contributors, acceptance criteria, and operations.
-- **Contributor:** submits original data, annotations, corrections, or enriched records; may differ from the data subject.
-- **Reviewer:** examines evidence and makes the final decision when authorized; cannot approve their own contribution.
-- **Dataset Manager:** administers dataset metadata, versions, and releases for the responsible workspace.
-- **Consumer / Recipient:** accesses a released dataset under its license, purpose, and restrictions.
+### 2.1 Platform Administrator
+Manages global configuration, security controls, and privileged operations.
+
+### 2.2 Workspace Owner
+Manages members, workspace roles, and the resources the workspace is responsible for.
+
+### 2.3 Sponsor / Customer
+Expresses a need, funds a campaign, and receives only the usage rights explicitly granted by the applicable agreement.
+
+### 2.4 Campaign Manager
+Configures a Data campaign, its tasks, budgets, contributors, acceptance criteria, and operations.
+
+### 2.5 Contributor
+Submits original data, annotations, corrections, or enriched records. May differ from the data subject.
+
+### 2.6 Reviewer
+Examines automated results and evidence, then makes the final decision when authorized. A reviewer cannot approve their own contribution.
+
+### 2.7 Dataset Manager
+Administers dataset metadata, versions, and releases on behalf of the responsible workspace.
+
+### 2.8 Consumer / Recipient
+Accesses a released dataset under its license, purpose, and restrictions.
 
 ## 3. First domain: ORQELYA Data
 
@@ -139,13 +154,17 @@ Do not build generic abstractions beyond the Data MVP's needs. When a second dom
 
 ## 5. Future domains — outside MVP 1
 
-**ORQELYA AI:** model registry, model cards, evaluation profiles, reproducible benchmarks, evaluation evidence, and license/safety checks.
+### ORQELYA AI
+Model registry, model cards, evaluation profiles, reproducible benchmarks, evaluation evidence, and license/safety checks. A model release requires benchmarks specific to that resource type.
 
-**ORQELYA Software:** library/package/framework proposals, integration with existing repositories, build/tests, dependency/security/compatibility/license checks, human review, and releases. This does not imply Git hosting.
+### ORQELYA Software
+Proposals for libraries, packages, and frameworks; integration with existing source repositories; build, tests, dependencies, security, compatibility, licenses, human review, and releases. This does not imply Git hosting.
 
-**ORQELYA Architecture:** architecture proposals, constraints, assumptions, security, reliability, scalability, cost reviews, and scenario-based evidence.
+### ORQELYA Architecture
+Architecture proposals, constraints, assumptions, security, reliability, scalability, cost reviews, and scenario-based validation.
 
-**ORQELYA Research:** manuscript submission/revision, editorial screening, specialist peer review, methodology, citations, ethics, research integrity, and correction history.
+### ORQELYA Research
+Manuscript submission and revision, editorial screening, specialist peer review, methodology, citations, ethics, research integrity, and correction history.
 
 These domains require separate discovery, specialist governance, and approval. They are not MVP commitments.
 

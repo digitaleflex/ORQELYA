@@ -34,7 +34,7 @@ No calendar dates are assigned yet. Timing depends on team capacity, pilot fundi
 
 **Objective:** decide exactly what the first product must prove before building.
 
-Workstreams:
+### Workstreams
 1. Confirm the platform framing and Data-first cap.
 2. Confirm product ownership and the decision process.
 3. Select one concrete dataset use case and its consumer.
@@ -115,14 +115,27 @@ Potential work:
 
 ## 6. Phase 2 — Select and pilot one additional vertical
 
-Select only one candidate based on a named user problem, credible sponsor/customer, specialist review capability, clear acceptance evidence, understood rights/licensing/safety requirements, and a bounded pilot.
+Do not develop all verticals in parallel. Select a single candidate based on:
+- a named user problem and audience;
+- a committed sponsor, customer, or community group;
+- specialist reviewers or evaluation capability;
+- a clear evidence and acceptance process;
+- understood rights, licensing, and security constraints;
+- a bounded pilot that does not divert effort from the Data product.
 
-- **ORQELYA AI:** model registry, artifact versions, model cards, reproducible benchmarks, evaluation evidence, license/safety review.
-- **ORQELYA Software:** library/package proposals, integration with existing repositories, build/tests, dependency/security/compatibility/license checks, human review and releases.
-- **ORQELYA Architecture:** architecture proposals, diagrams, constraints, threat/cost/reliability review, scenario-based validation.
-- **ORQELYA Research:** manuscript submissions/revisions, editorial screening, specialist peer review, methodology, citations, ethics, correction history.
+### Candidate A — ORQELYA AI
+Model registry, artifact versions, model cards, reproducible benchmarks, evaluation evidence, and license/safety review.
 
-Exit criteria:
+### Candidate B — ORQELYA Software
+Proposals for libraries, packages, and frameworks; integration with existing repositories; build, tests, dependencies, security, compatibility, licenses, human review, and releases.
+
+### Candidate C — ORQELYA Architecture
+Architecture proposals, diagrams, constraints, threat/cost/reliability review, and scenario-based validation.
+
+### Candidate D — ORQELYA Research
+Manuscript submission and revision, editorial screening, specialist peer review, methodology, citations, ethics, and correction history.
+
+### Exit criteria
 - The selected vertical completes a pilot with its own acceptance rules.
 - Reusable capabilities from Data are identified from evidence, not assumptions.
 - Domain-specific components remain isolated.
