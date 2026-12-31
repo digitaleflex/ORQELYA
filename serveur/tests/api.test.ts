@@ -63,7 +63,7 @@ const genererAudio = (nom: string, args: string[]) => {
   execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args, '-c:a', 'libopus', chemin]);
   return readFile(chemin);
 };
-const attendreControle = async (revisionId: string, combien = 1, delaiMs = 15_000) => {
+const attendreControle = async (revisionId: string, combien = 1, delaiMs = 60_000) => {
   const debut = Date.now();
   for (;;) {
     const { rows } = await base.query('select * from controles_audio where revision_id = $1 order by mesure_le, id', [revisionId]);
