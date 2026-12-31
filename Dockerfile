@@ -1,6 +1,8 @@
 # Image de l'application ORQELYA : serveur et interface. Lue par EFLEX, qui gère HTTPS et la base.
 FROM node:26-alpine
-ENV NODE_ENV=production PORT=3000 DOSSIER_VOIX=/app/voix VOLUME_OBLIGATOIRE=1
+# FFmpeg mesure le son sur le serveur (#27) ; l'application reste sous 1 Go de mémoire.
+RUN apk add --no-cache ffmpeg
+ENV NODE_ENV=production PORT=3000 DOSSIER_VOIX=/app/voix VOLUME_OBLIGATOIRE=1 NODE_OPTIONS=--max-old-space-size=512
 WORKDIR /app/serveur
 COPY serveur/package.json serveur/package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force

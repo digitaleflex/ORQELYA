@@ -6,12 +6,13 @@ import { tracer } from './audit.ts';
 import { transaction, type Base, type Client } from './base.ts';
 import { changerMotDePasse, creerInvitation, MOT_DE_PASSE_MIN, trouverMembre, type Comptes, type Membre, type Role } from './comptes.ts';
 import type { Config } from './config.ts';
+import type { Controles } from './controles.ts';
 import { effacerVoixRetirees, type Copies } from './copies.ts';
 import { creerLimiteur, LIMITES, type Action, type Surcharges } from './limites.ts';
 import { formatAudio, type StockageVoix } from './voix.ts';
 import * as M from '../../interface/js/domaine.js';
 
-export type Outils = { config: Config; base: Base; comptes: Comptes; voix: StockageVoix; copies: Copies | null };
+export type Outils = { config: Config; base: Base; comptes: Comptes; voix: StockageVoix; copies: Copies | null; controles?: Controles | null };
 export const TAILLE_MAX = 2_000_000;
 
 class Refus extends Error {
@@ -52,7 +53,7 @@ async function chargerInterface() {
   return fichiers;
 }
 
-export async function creerApi({ config, base, comptes, voix, copies }: Outils, options: { journal?: boolean; limite?: number; limites?: Surcharges } = {}) {
+export async function creerApi({ config, base, comptes, voix, copies, controles }: Outils, options: { journal?: boolean; limite?: number; limites?: Surcharges } = {}) {
   const app = Fastify({
     logger: options.journal ? { redact: ['req.headers.cookie', 'req.headers.authorization'] } : false,
     trustProxy: (_adresse, saut) => saut < config.relais, // l'adresse du visiteur vient du relais HTTPS placé devant
@@ -122,6 +123,11 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
     if (await voix.espaceLibre() < config.espaceDisqueMinOctets) {
       throw new Refus(507, 'Le serveur n\'a plus assez d\'espace pour recevoir de nouvelles voix. Votre enregistrement reste gardé sur ce téléphone : réessayez plus tard ou prévenez le responsable.');
     }
+  }
+  /** Met le contrôle du son en file sans jamais bloquer ni faire échouer l'envoi. */
+  async function planifierControle(revisionId: string, acteurId: string) {
+    try { await controles?.planifier(revisionId, acteurId); }
+    catch (e: any) { app.log.error(`Contrôle du son non mis en file : ${e?.message ?? e}`); }
   }
   /** Écrit dans une transaction, puis signale aux pages ouvertes que les données ont changé. */
   async function ecrire<T>(action: (c: Client) => Promise<T>): Promise<T> {
@@ -357,7 +363,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
     if (req.query.depuis === revision) return rep.code(204).send();
     const chef = moi.role === 'responsable';
     const reviewer = moi.role === 'reviewer';
-    const [campagnes, etatsCampagnes, accords, elements, contributions, revisions, versions, membres, invitations, affectations, etatsAffectations, audit] = await Promise.all([
+    const [campagnes, etatsCampagnes, accords, elements, contributions, revisions, versions, membres, invitations, affectations, etatsAffectations, audit, controlesAudio] = await Promise.all([
       // Un brouillon ou une campagne seulement configurée reste invisible aux autres rôles.
       // Le contenu affiché est celui de la version des règles applicable maintenant.
       // Un reviewer ne voit que les campagnes où il a une affectation active.
@@ -465,6 +471,18 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
       chef ? base.query(`select a.id, a.acteur_id as "acteurId", m.nom as "acteurNom", a.action, a.ressource, a.resultat, a.details, a.le
         from audit a left join membres m on m.id = a.acteur_id
         where a.espace_id = $1 order by a.id desc limit 200`, [moi.espaceId]) : null,
+      // Les contrôles du son suivent les mêmes règles de visibilité que les révisions.
+      base.query(`select c.id, c.revision_id as "revisionId", c.version_controles as "versionControles", c.statut,
+          c.duree_ms as "dureeMs", c.silence_ms as "silenceMs", c.silence_max_ms as "silenceMaxMs",
+          c.volume_db::float8 as "volumeDb", c.crete_db::float8 as "creteDb", c.sature,
+          c.alertes, c.motif, c.demandee_par as "demandeePar", c.mesure_le as "mesureLe"
+        from controles_audio c join revisions r on r.id = c.revision_id join elements e on e.id = r.element_id
+          join campagnes ca on ca.id = e.campagne_id
+        where ca.espace_id = $1
+          and ($2 or ($4 and r.id = e.revision_courante_id and exists (
+            select 1 from affectations_reviewers a where a.revision_id = e.revision_courante_id and a.reviewer_id = $3 and a.etat <> 'recused'))
+            or (not $4 and e.contributeur_id = $3))
+        order by c.mesure_le desc, c.id desc`, [moi.espaceId, chef, moi.id, reviewer]),
     ]);
     const historique = new Map<string, any[]>();
     for (const { campagneId, ...evenement } of etatsCampagnes.rows) {
@@ -498,9 +516,18 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
         .sort((a: any, b: any) => (new Date(b.dateEffet).getTime() - new Date(a.dateEffet).getTime()) || (b.numero - a.numero));
       return { ...v, statut: applicables[0]?.id === v.id ? 'active' : 'superseded' };
     });
+    const dernierControle = new Map<string, any>();
+    for (const controle of controlesAudio.rows) {
+      if (!dernierControle.has(controle.revisionId)) dernierControle.set(controle.revisionId, controle);
+    }
+    const elementsAvecControles = elements.rows.map((e: any) => {
+      const controle = dernierControle.get(e.revisionId) ?? null;
+      return { ...e, controle, alertesControles: controle?.alertes ?? [] };
+    });
     return { revision, copieDeSecours: Boolean(copies), conserverVoix: config.conserverVoix, campagnes: campagnesAvecHistorique, accords: accords.rows,
-      contributions: avecEtat, elements: elements.rows, revisions: revisions.rows, versions: versionsAvecStatut,
+      contributions: avecEtat, elements: elementsAvecControles, revisions: revisions.rows, versions: versionsAvecStatut,
       affectations: affectationsAvecHistorique, membres: membres?.rows ?? [], invitations: invitations?.rows ?? [],
+      controles: controlesAudio.rows,
       ...(chef && { audit: audit?.rows ?? [] }) }; // l'historique n'est envoyé qu'au responsable
   });
 
@@ -787,6 +814,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
         [revisionId, req.params.id, moi.id, format.mime, dureeMs, req.body.length, sha256, cretesJson, fichier, v.id]);
       });
     } catch (e) { await voix.supprimer(fichier); throw e; }
+    await planifierControle(revisionId, moi.id);
     return rep.code(201).send({ ok: true });
   });
 
@@ -859,6 +887,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
       });
     } catch (e) { await voix.supprimer(fichier); throw e; }
     if (!cree) { await voix.supprimer(fichier); return { ok: true }; }
+    await planifierControle(revisionId, moi.id);
     return rep.code(201).send({ ok: true });
   });
 
@@ -883,6 +912,30 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
       });
     }
     return rep.type(e.mime).send(await voix.lire(e.fichier));
+  });
+
+  // Relancer les contrôles ajoute un résultat : l'ancien reste dans l'historique.
+  app.post<{ Params: { id: string }; Body: { revision?: string } }>('/api/elements/:id/controles', {
+    schema: { params: avecId, body: corps({ revision: UUID }, []) },
+  }, async (req) => {
+    const moi = await exiger(req, EQUIPE, 'controle');
+    if (!controles) throw new Refus(503, 'Les contrôles du son ne sont pas disponibles.');
+    const { rows: [e] } = await base.query(`select e.id, r.id as "revisionId", r.fichier, r.fichier_efface_le, e.retire_le
+      from elements e join revisions r on r.id = e.revision_courante_id join campagnes c on c.id = e.campagne_id
+      where e.id = $1 and c.espace_id = $2`, [req.params.id, moi.espaceId]);
+    if (!e) throw new Refus(404, 'Cet enregistrement n\'existe pas.');
+    if (req.body?.revision && req.body.revision !== e.revisionId) throw new Refus(409, 'Cette voix a changé de révision. Rechargez la page.');
+    if (e.retire_le) throw new Refus(409, 'Cette voix a été retirée.');
+    if (e.fichier_efface_le) throw new Refus(409, 'La voix n\'est plus disponible sur le serveur.');
+    if (moi.role === 'reviewer') {
+      const { rowCount } = await base.query(`select 1 from affectations_reviewers
+        where revision_id = $1 and reviewer_id = $2 and etat <> 'recused' limit 1`, [e.revisionId, moi.id]);
+      if (!rowCount) throw new Refus(403, 'Cette révision ne vous est pas affectée.');
+    }
+    if (!await voix.existe(e.fichier)) throw new Refus(409, 'La voix n\'est plus disponible sur le serveur.');
+    const tache = await controles.planifier(e.revisionId, moi.id);
+    if (!tache) throw new Refus(503, 'Les contrôles du son ne sont pas disponibles.');
+    return { ok: true };
   });
 
   /** Relit la révision courante en la verrouillant : deux reviewers ne peuvent pas décider en même temps. */

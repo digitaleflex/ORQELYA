@@ -56,6 +56,7 @@ L'application ne dépend pas d'EFLEX : l'image Docker, PostgreSQL et les variabl
 | `src/comptes.ts` | Comptes, invitations et mots de passe |
 | `src/limites.ts` | Limites d'usage par compte et globales, par type d'action |
 | `src/voix.ts`, `src/revue-courte.ts`, `src/copies.ts` | Fichiers audio, effacement après revue, copie de secours |
+| `src/controles.ts` | Mesures FFmpeg en arrière-plan avec pg-boss, résultats par version |
 | `migrations/` | Tables et contraintes de la base |
 
 ## Droits
@@ -76,6 +77,7 @@ L'application ne dépend pas d'EFLEX : l'image Docker, PostgreSQL et les variabl
 - Un responsable peut changer le rôle d'un membre de l'équipe, sauf si ce reviewer a encore des voix en attente.
 - Une voix rejetée ou à corriger peut être refaite par son contributeur : la nouvelle prise crée une révision du même élément. Un élément accepté n'est payé qu'une fois, même après plusieurs révisions.
 - Retirer son accord efface les voix et leurs copies, et les sort des exports suivants. Une somme déjà acceptée reste due. Cette règle est à valider.
+- Chaque voix envoyée passe en arrière-plan un contrôle FFmpeg par pg-boss : durée, silence, volume et saturation. Les résultats gardent la version des contrôles utilisée ; relancer (`POST /api/elements/:id/controles` par un reviewer affecté ou un responsable) ajoute un résultat sans effacer l'ancien. Les alertes sont montrées au reviewer, jamais transformées en décision pour une voix lisible ; un fichier illisible est refusé par le moteur avec un motif compréhensible. Une tâche interrompue est reprise au redémarrage.
 
 ## Limites d'usage
 
@@ -95,6 +97,7 @@ Chaque action a une limite par compte (par adresse IP pour les actions publiques
 | Décision | `POST/DELETE /api/elements/:id/decision` | 120 | 1000 | 5 min |
 | Lecture / export | `GET /api/moi`, `GET /api/donnees`, `POST /api/campagnes/:id/export` | 120 | 2000 | 5 min |
 | Écoute / téléchargement | `GET /api/elements/:id/audio` | 300 | 3000 | 5 min |
+| Contrôle du son | `POST /api/elements/:id/controles` | 120 | 1000 | 5 min |
 
 Le volume des voix doit aussi garder de l'espace libre : sous `ESPACE_DISQUE_MIN_MO` mégaoctets libres (200 par défaut), tout nouvel envoi ou correction est refusé par un `507` avant toute écriture, avec le même message qui invite à garder la prise sur le téléphone. Un volume plein n'empêche pas la revue, l'export ni les décisions.
 
@@ -123,6 +126,7 @@ npm test
 - Le moteur couvre le parcours de base. La spécification du domaine prévoit aussi les recours, la double revue et les paiements par lots : ils ne sont pas encore là.
 - L'application calcule les sommes dues. Elle ne paie pas et ne note pas les paiements faits.
 - L'export est préparé dans le navigateur du responsable, même si chaque export est signalé au serveur et tracé. Au-delà de quelques milliers de voix, il faudra le faire sur le serveur.
+- Les contrôles du son demandent FFmpeg (installé dans l'image Docker) et pg-boss ; un seul travail est exécuté à la fois pour rester sous 1 Go de mémoire.
 - La relecture de sécurité ASVS niveau 1 a été faite sur le code et les tests. Elle doit encore être relue et signée par une personne nommée dans l'issue #26 pour satisfaire ce critère.
 - Les limites d'usage sont en mémoire et par instance ; plusieurs instances demanderaient un stockage partagé.
 - L'adresse e-mail n'est ni vérifiée ni récupérable sans le responsable (voir #25).

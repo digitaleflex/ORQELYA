@@ -12,6 +12,14 @@ const element = (id, tacheId = 't1') => M.creerElement({ campagne, tacheId, cont
 const oui = (e) => M.decider(e, { accepte: true }, T);
 const non = (e) => M.decider(e, { accepte: false, motif: 'Bruit de fond' }, T);
 
+test('les alertes des contrôles du son sont lisibles par le reviewer', () => {
+  const e = { source: 'microphone', cretes: [0.5], alertesControles: ['silence', 'saturation'], controle: { statut: 'termine' } };
+  assert.deepEqual(M.alertes(e), ['Silence important', 'Saturation possible']);
+  assert.equal(M.libelleAlerteControle('volume_faible'), 'Volume faible');
+  assert.deepEqual(M.alertes({ source: 'microphone', cretes: [], controle: { statut: 'illisible' } }), ['Son illisible']);
+  assert.deepEqual(M.alertes({ source: 'microphone', cretes: [], controle: { statut: 'echec' } }), ['Contrôle du son indisponible']);
+  assert.deepEqual(M.alertes({ source: 'microphone', cretes: [0.5], controle: { statut: 'termine' } }), []);
+});
 test('une affectation récusée ne donne plus accès à la voix, les autres états oui', () => {
   assert.deepEqual(M.ETATS_AFFECTATION, ['assigned', 'in_progress', 'completed', 'recused']);
   for (const etat of ['assigned', 'in_progress', 'completed']) assert.equal(M.affectationActive({ etat }), true);

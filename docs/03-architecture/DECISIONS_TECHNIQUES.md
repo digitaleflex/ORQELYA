@@ -33,9 +33,9 @@ Pour changer une décision, ne réécrivez pas l'ancienne : marquez-la *remplac�
 
 ## 5. Tâches de fond et traitement du son
 
-- **Décision :** aucun outil pour l'instant. Une minuterie dans l'application suffit pour effacer et copier les voix. Ensuite, FFmpeg et pg-boss, qui utilise PostgreSQL.
+- **Décision :** une minuterie dans l'application pour effacer et copier les voix. FFmpeg et pg-boss (qui utilise PostgreSQL) mesurent le son en arrière-plan depuis [#27](https://github.com/digitaleflex/ORQELYA/issues/27).
 - **Écarté :** Redis et une file séparée, tant que PostgreSQL suffit.
-- **Conséquences :** la durée et le volume mesurés par le navigateur ne sont qu'indicatifs jusqu'à [#27](https://github.com/digitaleflex/ORQELYA/issues/27).
+- **Conséquences :** la durée et le volume mesurés par le navigateur restent indicatifs ; ceux du serveur sont conservés avec la version des contrôles. L'image Docker installe FFmpeg et reste utilisable avec 1 Go de mémoire.
 
 ## 6. Paiements
 

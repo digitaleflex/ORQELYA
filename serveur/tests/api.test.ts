@@ -1,5 +1,6 @@
 // Demande un PostgreSQL vide de test : BASE_TEST=postgres://postgres:test@127.0.0.1:55432/postgres
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -11,6 +12,7 @@ import { creerApi } from '../src/api.ts';
 import { migrer, ouvrirBase, type Base } from '../src/base.ts';
 import { creerComptes, preparerPremierResponsable } from '../src/comptes.ts';
 import { lireConfig } from '../src/config.ts';
+import { creerControles, VERSION_CONTROLES } from '../src/controles.ts';
 import { copierVoix, creerCopies, effacerVoixRetirees, retrouverVoix } from '../src/copies.ts';
 import { terminerRevues } from '../src/revue-courte.ts';
 import { preparerDossier, voixSurDisque } from '../src/voix.ts';
@@ -23,8 +25,13 @@ const ACCORD = 'J\'accepte que l\'association Exemple enregistre ma voix pour ce
 const admin = new pg.Client(ADRESSE);
 let base: Base;
 let dossier: string;
+let dossierAudio: string;
 let app: Awaited<ReturnType<typeof creerApi>>;
 let outils: any;
+let audioNormal: Buffer;
+let audioCorrige: Buffer;
+let audioSilence: Buffer;
+let audioSature: Buffer;
 const coffre = new Map<string, Buffer>();
 const s3 = createServer(async (req, res) => { // un faux stockage S3, le temps du test
   const morceaux = [];
@@ -50,7 +57,21 @@ const inscrire = async (code: string, nom: string) => {
   return cookie(r);
 };
 const inviter = async (role: string, places = 1) => (await appeler(chef, 'POST', 'invitations', { role, places })).corps.code;
-const webm = (n = 1) => Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(200, n)]);
+const webm = (n = 1) => (n === 2 ? audioCorrige : audioNormal);
+const genererAudio = (nom: string, args: string[]) => {
+  const chemin = join(dossierAudio, nom);
+  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args, '-c:a', 'libopus', chemin]);
+  return readFile(chemin);
+};
+const attendreControle = async (revisionId: string, combien = 1, delaiMs = 15_000) => {
+  const debut = Date.now();
+  for (;;) {
+    const { rows } = await base.query('select * from controles_audio where revision_id = $1 order by mesure_le, id', [revisionId]);
+    if (rows.length >= combien) return rows;
+    if (Date.now() - debut > delaiMs) throw new Error(`Contrôle du son non reçu pour ${revisionId}`);
+    await new Promise((ok) => { setTimeout(ok, 100); });
+  }
+};
 const envoyer = (p: Personne, tache: string, id: string = randomUUID(), corps = webm(), camp = campagne) => appeler(p, 'PUT',
   `elements/${id}?campagne=${camp}&tache=${tache}&dureeMs=1500&cretes=0.1,0.5`, corps, { 'content-type': 'audio/webm' }).then((r) => ({ ...r, id }));
 const corriger = (p: Personne, id: string, revisionId: string, corps = webm(2)) => appeler(p, 'PUT',
@@ -81,6 +102,11 @@ before(async () => {
   await admin.query(`create database ${NOM}`);
   await new Promise<void>((ok) => { s3.listen(0, '127.0.0.1', ok); });
   dossier = await mkdtemp(join(tmpdir(), 'orqelya-voix-'));
+  dossierAudio = await mkdtemp(join(tmpdir(), 'orqelya-audio-'));
+  audioNormal = await genererAudio('normal.webm', ['-f', 'lavfi', '-i', 'sine=frequency=440:duration=1.5']);
+  audioCorrige = await genererAudio('corrige.webm', ['-f', 'lavfi', '-i', 'sine=frequency=550:duration=1.6']);
+  audioSilence = await genererAudio('silence.webm', ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono:d=2']);
+  audioSature = await genererAudio('sature.webm', ['-f', 'lavfi', '-i', 'sine=frequency=440:duration=1.5,volume=20']);
   const url = new URL(ADRESSE);
   url.pathname = `/${NOM}`;
   const config = lireConfig({
@@ -88,9 +114,12 @@ before(async () => {
     COPIE_S3_URL: `http://127.0.0.1:${(s3.address() as any).port}/seau`, COPIE_S3_CLE_ID: 'id', COPIE_S3_CLE_SECRETE: 'secret', COPIE_MOT_DE_CHIFFREMENT: 'c'.repeat(40),
   });
   base = ouvrirBase(config.baseDeDonnees);
-  assert.equal((await migrer(base)).length, 9);
+  assert.equal((await migrer(base)).length, 10);
   assert.equal((await migrer(base)).length, 0, 'une migration ne se joue qu\'une fois');
-  outils = { config, base, comptes: creerComptes(base, config), voix: await voixSurDisque(dossier), copies: creerCopies(config) };
+  const voix = await voixSurDisque(dossier);
+  const controles = creerControles({ base, config, voix });
+  await controles.demarrer();
+  outils = { config, base, comptes: creerComptes(base, config), voix, copies: creerCopies(config), controles };
   app = await creerApi(outils, { limite: 1000 });
   assert.equal(await preparerPremierResponsable(base, config.codeInstallation), false);
   chef = await inscrire(CODE, 'chef');
@@ -103,9 +132,12 @@ before(async () => {
   await ouvrir(campagne);
 });
 after(async () => {
-  await app?.close(); await base?.end(); s3.close();
+  await app?.close();
+  await outils?.controles?.arreter();
+  await base?.end(); s3.close();
   await admin.query(`drop database if exists ${NOM} with (force)`); await admin.end();
   if (dossier) await rm(dossier, { recursive: true });
+  if (dossierAudio) await rm(dossierAudio, { recursive: true });
 });
 
 test('la page est servie avec sa protection, et le reste du dépôt n\'est pas exposé', async () => {
@@ -789,7 +821,9 @@ test('la migration transforme les campagnes existantes en campagnes ouvertes', a
   } finally { await client.end(); }
   const pool = ouvrirBase(url.href);
   try {
-    assert.deepEqual(await migrer(pool), ['005_etats_campagnes.sql', '006_revisions.sql', '007_versions_regles.sql', '008_affectations_reviewers.sql', '009_audit.sql']);
+    assert.deepEqual(await migrer(pool), ['005_etats_campagnes.sql', '006_revisions.sql', '007_versions_regles.sql', '008_affectations_reviewers.sql', '009_audit.sql', '010_controles_audio.sql']);
+    assert.deepEqual((await pool.query('select version, seuils->>\'saturationDb\' as saturation from versions_controles_audio')).rows,
+      [{ version: '1', saturation: '-0.1' }]);
     const { rows: [camp] } = await pool.query(`select etat from campagnes where id = '00000000-0000-0000-0000-000000000001'`);
     assert.equal(camp.etat, 'open');
     const { rows: [version] } = await pool.query(`select numero, statut, prix, accord_texte from campagne_versions
@@ -1134,4 +1168,130 @@ test('chaque adresse de l\'API refuse les rôles non autorisés et les visiteurs
   assert.equal((await appeler(aucun, 'PATCH', 'moi', { nom: 'x', courriel: 'x@x.test' })).code, 401);
   assert.equal((await appeler(aucun, 'POST', 'moi/mot-de-passe', { actuel: 'x', nouveau: 'y' })).code, 401);
   assert.equal((await appeler(aucun, 'GET', `elements/${voix.id}/audio`)).code, 401);
+});
+
+test('contrôles du son : mesurés sur le serveur, alertes montrées au reviewer, jamais de décision sur une voix lisible', async () => {
+  const camp = await creerCampagne('Contrôles du son');
+  await ouvrir(camp);
+  const son = await inscrire(await inviter('contributeur'), 'son');
+  assert.equal((await appeler(son, 'POST', `campagnes/${camp}/accord`)).code, 201);
+  const normal = await envoyer(son, 't1', randomUUID(), audioNormal, camp);
+  const silence = await envoyer(son, 't2', randomUUID(), audioSilence, camp);
+  const sature = await envoyer(son, 't3', randomUUID(), audioSature, camp);
+  for (const envoi of [normal, silence, sature]) assert.equal(envoi.code, 201);
+  const revisions = (await donnees(son)).elements.filter((e: any) => [normal.id, silence.id, sature.id].includes(e.id));
+  const [rNormal, rSilence, rSature] = ['', '', ''].map((_, i) => revisions.find((e: any) => e.id === [normal.id, silence.id, sature.id][i]).revisionId);
+
+  const [controleNormal] = await attendreControle(rNormal);
+  assert.equal(controleNormal.statut, 'termine');
+  assert.equal(controleNormal.version_controles, VERSION_CONTROLES);
+  assert.ok(Math.abs(controleNormal.duree_ms - 1500) <= 120, `durée mesurée ${controleNormal.duree_ms}`);
+  assert.ok(Number(controleNormal.volume_db) < -5 && Number(controleNormal.volume_db) > -40);
+  assert.equal(controleNormal.sature, false);
+  assert.deepEqual(controleNormal.alertes, []);
+
+  const [controleSilence] = await attendreControle(rSilence);
+  assert.equal(controleSilence.statut, 'termine');
+  assert.ok(controleSilence.alertes.includes('silence'));
+  assert.ok(controleSilence.alertes.includes('volume_faible'));
+  assert.ok(controleSilence.silence_ms >= 1800);
+  assert.equal(controleSilence.version_controles, VERSION_CONTROLES);
+
+  const [controleSature] = await attendreControle(rSature);
+  assert.equal(controleSature.statut, 'termine');
+  assert.equal(controleSature.sature, true);
+  assert.ok(controleSature.alertes.includes('saturation'));
+
+  const apres = await donnees(son);
+  assert.ok(apres.elements.filter((e: any) => [normal.id, silence.id, sature.id].includes(e.id)).every((e: any) => e.statut === 'envoye'),
+    'un contrôle ne prend pas la décision d\'accepter ou rejeter une voix lisible');
+  const eNormal = apres.elements.find((e: any) => e.id === normal.id);
+  assert.equal(eNormal.controle.versionControles, VERSION_CONTROLES);
+  assert.equal(eNormal.controle.dureeMs, controleNormal.duree_ms);
+  assert.equal(apres.controles.filter((c: any) => c.revisionId === rNormal).length, 1);
+
+  assert.equal((await affecter(camp, jugeId)).code, 201);
+  const vu = await donnees(juge);
+  const vuSilence = vu.elements.find((e: any) => e.id === silence.id);
+  assert.ok(vuSilence.alertesControles.includes('silence'));
+  assert.ok(vu.controles.some((c: any) => c.revisionId === rSilence && c.versionControles === VERSION_CONTROLES));
+  assert.equal((await appeler(juge, 'POST', `elements/${normal.id}/decision`, { accepte: true, motif: '', revision: rNormal })).code, 200,
+    'le reviewer peut accepter une voix lisible malgré les contrôles');
+});
+
+test('relancer les contrôles ajoute un résultat sans effacer l\'ancien', async () => {
+  const camp = await creerCampagne('Relance des contrôles');
+  await ouvrir(camp);
+  const son = await inscrire(await inviter('contributeur'), 'son2');
+  assert.equal((await appeler(son, 'POST', `campagnes/${camp}/accord`)).code, 201);
+  const voix = await envoyer(son, 't1', randomUUID(), audioNormal, camp);
+  assert.equal(voix.code, 201);
+  const revisionId = (await donnees(son)).elements.find((e: any) => e.id === voix.id).revisionId;
+  const [premier] = await attendreControle(revisionId);
+  assert.equal((await affecter(camp, jugeId)).code, 201);
+
+  assert.equal((await appeler(son, 'POST', `elements/${voix.id}/controles`, { revision: revisionId })).code, 403);
+  assert.equal((await appeler(chef, 'POST', `elements/${voix.id}/controles`, { revision: revisionId })).code, 200);
+  const controles = await attendreControle(revisionId, 2);
+  assert.equal(controles.length, 2);
+  assert.notEqual(controles[0].id, controles[1].id);
+  assert.ok(controles.some((c) => c.id === premier.id), 'l\'ancien résultat reste');
+  assert.ok(controles.every((c) => c.version_controles === VERSION_CONTROLES));
+  assert.ok(controles.every((c) => c.statut === 'termine'));
+  assert.equal((await base.query('select count(*)::int as n from controles_audio where revision_id = $1', [revisionId])).rows[0].n, 2);
+
+  // Un reviewer affecté peut aussi relancer ; la base refuse d'effacer ou modifier un résultat.
+  assert.equal((await appeler(juge, 'POST', `elements/${voix.id}/controles`, {})).code, 200);
+  await attendreControle(revisionId, 3);
+  await assert.rejects(base.query('delete from controles_audio'), /ajout seul/);
+  await assert.rejects(base.query("update controles_audio set motif = 'x'"), /ajout seul/);
+});
+
+test('un fichier illisible est refusé avec un motif compréhensible', async () => {
+  const camp = await creerCampagne('Son illisible');
+  await ouvrir(camp);
+  const son = await inscrire(await inviter('contributeur'), 'son3');
+  assert.equal((await appeler(son, 'POST', `campagnes/${camp}/accord`)).code, 201);
+  const illisible = await envoyer(son, 't1', randomUUID(), Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(200, 7)]), camp);
+  assert.equal(illisible.code, 201);
+  const revisionId = (await donnees(son)).elements.find((e: any) => e.id === illisible.id).revisionId;
+  const [controle] = await attendreControle(revisionId);
+  assert.equal(controle.statut, 'illisible');
+  assert.match(controle.motif, /illisible/i);
+  assert.equal(controle.version_controles, VERSION_CONTROLES);
+  const { rows: [revision] } = await base.query('select statut, motif, decide_le from revisions where id = $1', [revisionId]);
+  assert.equal(revision.statut, 'rejete');
+  assert.match(revision.motif, /illisible/i);
+  assert.ok(revision.decide_le);
+  const element = (await donnees(son)).elements.find((e: any) => e.id === illisible.id);
+  assert.equal(element.statut, 'rejete');
+  assert.match(element.motif, /illisible/i);
+  const { rows: [decision] } = await base.query('select auteur_id, resultat, motif from decisions where revision_id = $1 order by id desc limit 1', [revisionId]);
+  assert.equal(decision.auteur_id, null);
+  assert.equal(decision.resultat, 'rejete');
+  assert.match(decision.motif, /illisible/i);
+});
+
+test('un travail de contrôle interrompu par un redémarrage est repris', async () => {
+  const camp = await creerCampagne('Reprise des contrôles');
+  await ouvrir(camp);
+  const son = await inscrire(await inviter('contributeur'), 'son4');
+  assert.equal((await appeler(son, 'POST', `campagnes/${camp}/accord`)).code, 201);
+  await outils.controles.arreter();
+  const voix = await envoyer(son, 't1', randomUUID(), audioNormal, camp);
+  assert.equal(voix.code, 201);
+  const revisionId = (await donnees(son)).elements.find((e: any) => e.id === voix.id).revisionId;
+  // Le travail est mis en file par un producteur, puis le serveur s'arrête avant de le traiter.
+  const producteur = creerControles({ base: outils.base, config: outils.config, voix: outils.voix, travailleur: false });
+  await producteur.demarrer();
+  assert.ok(await producteur.planifier(revisionId, null));
+  await producteur.arreter();
+  await new Promise((ok) => { setTimeout(ok, 300); });
+  assert.equal((await base.query('select count(*)::int as n from controles_audio where revision_id = $1', [revisionId])).rows[0].n, 0);
+  // Au redémarrage, la file PostgreSQL reprend la tâche restée en attente.
+  await outils.controles.demarrer();
+  const controles = await attendreControle(revisionId);
+  assert.equal(controles.length, 1);
+  assert.equal(controles[0].statut, 'termine');
+  assert.equal(controles[0].version_controles, VERSION_CONTROLES);
 });

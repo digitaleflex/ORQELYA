@@ -272,11 +272,27 @@ export function couverture(campagne, elements) {
   return campagne.taches.map((t) => ({ ...t, ...compter(elements.filter((e) => e.campagneId === campagne.id && e.tacheId === t.id)) }));
 }
 
+/** Alertes des contrôles du son mesurés sur le serveur (#27). */
+export const LIBELLES_ALERTES_CONTROLE = {
+  duree_hors_limites: 'Durée hors limites',
+  duree_ecart: 'Durée différente de celle annoncée',
+  silence: 'Silence important',
+  volume_faible: 'Volume faible',
+  saturation: 'Saturation possible',
+};
+export const libelleAlerteControle = (code) => LIBELLES_ALERTES_CONTROLE[code] || code;
+
 /** Signale un problème probable au reviewer. La décision reste humaine. */
 export function alertes(element) {
   const liste = [];
   if (element.source === 'synthetique') liste.push('Signal de test, pas une voix');
   if (element.cretes?.length && Math.max(...element.cretes) < 0.05) liste.push('Son très faible');
+  for (const code of element.alertesControles ?? []) {
+    const libelle = libelleAlerteControle(code);
+    if (!liste.includes(libelle)) liste.push(libelle);
+  }
+  if (element.controle?.statut === 'illisible' && !liste.includes('Son illisible')) liste.push('Son illisible');
+  if (element.controle?.statut === 'echec' && !liste.includes('Contrôle du son indisponible')) liste.push('Contrôle du son indisponible');
   return liste;
 }
 

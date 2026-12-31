@@ -65,6 +65,7 @@ export function ouvrirApi() {
       ...(resultat ? { resultat } : { accepte }), motif, ...(revision && { revision }),
     }),
     annuler: (id) => ecrire('DELETE', `elements/${id}/decision`),
+    relancerControles: (id, revision) => ecrire('POST', `elements/${id}/controles`, { ...(revision && { revision }) }),
     lireAudio: (id) => demander('GET', `elements/${id}/audio`),
 
     reglages: () => demander('GET', 'reglages'),

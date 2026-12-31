@@ -73,6 +73,13 @@ stateDiagram-v2
 | L'export exclut les voix rejetées ou retirées, et les noms | Règles du parcours |
 | Un envoi ou une correction répété après une coupure ne crée pas de doublon | Identifiant choisi par le navigateur |
 | Une migration conserve les voix, décisions et retraits existants | Test de migration sur une base déjà remplie |
+| Durée, silence, volume et saturation d'une voix sont mesurés sur le serveur avec FFmpeg, en arrière-plan avec pg-boss | File PostgreSQL et worker `src/controles.ts` |
+| Chaque résultat de contrôle garde la version des contrôles utilisée | Colonne et table `versions_controles_audio` |
+| Relancer les contrôles ajoute un résultat sans effacer l'ancien | Table `controles_audio` en ajout seul |
+| Les alertes des contrôles sont montrées au reviewer | API et poste d'écoute |
+| Un fichier illisible est refusé avec un motif compréhensible | Décision du moteur, sans auteur |
+| Un contrôle ne prend jamais la décision d'accepter ou de rejeter une voix lisible | Worker et tests |
+| Un travail de contrôle interrompu par un redémarrage est repris | File durable pg-boss et reprise au démarrage |
 
 L'écran bloque aussi la décision avant la fin de l'écoute. C'est une aide au reviewer, pas une garantie du serveur.
 
@@ -82,7 +89,6 @@ L'écran bloque aussi la décision avant la fin de l'écoute. C'est une aide au 
 |---|---|---|---|
 | Revue | Affectation par révision, exclusion du gestionnaire et récusation | Double revue et recours (#10) | [#34](https://github.com/digitaleflex/ORQELYA/issues/34) |
 | Personne concernée | Toujours le contributeur | Personne, base juridique et consentement séparés (#5) | [#23](https://github.com/digitaleflex/ORQELYA/issues/23) |
-| Contrôles du son | Format et taille | Durée, silence et volume mesurés par le serveur | [#27](https://github.com/digitaleflex/ORQELYA/issues/27) |
 | Rôles | Un espace, trois rôles | Plusieurs espaces, gestionnaires et commanditaires (#8) | [#33](https://github.com/digitaleflex/ORQELYA/issues/33) |
 | Recours | Aucun | Double revue et recours indépendant (#10) | [#34](https://github.com/digitaleflex/ORQELYA/issues/34) |
 | Paiement | Total dû | Lots, tentatives et règlements (#6) | [#35](https://github.com/digitaleflex/ORQELYA/issues/35) |

@@ -65,7 +65,8 @@ export function poste({ donnees, api, args, aller, actualiser }) {
   return h('section', { className: 'poste' },
     h('div', { className: 'haut' }, h('a', { href: ouverte ? '#a-verifier' : '#decisions', className: 'croix', 'aria-label': 'Quitter l\'écoute' }, icone('non')), h('span', {}, c.titre), h('span', {}, ouverte ? `${file1.length} restante${file1.length > 1 ? 's' : ''}` : '')),
     h('div', { className: 'attendue' }, h('p', { className: 'doux' }, 'Phrase attendue'), h('h1', { className: t.texte.length > 45 ? 'longue' : '' }, fon(c, t.texte)), t.traduction && h('p', {}, t.traduction), M.alertes(e).map((a) => pastille('prudence', a)),
-      e.revisionNumero > 1 && pastille('refaire', `Nouvelle prise, révision ${e.revisionNumero}`)),
+      e.revisionNumero > 1 && pastille('refaire', `Nouvelle prise, révision ${e.revisionNumero}`),
+      e.controle?.statut === 'termine' && h('p', { className: 'doux' }, `Contrôles du son (version ${e.controle.versionControles}) : ${secondes(e.controle.dureeMs)}, volume ${Math.round(e.controle.volumeDb)} dB${e.controle.sature ? ', saturation' : ''}.`)),
     lecteur({
       cle: `${e.id}-${e.revisionId}`, id: 'ecouter', cretes: e.cretes, dureeMs: e.dureeMs, mime: e.mime, lireOctets: () => api.lireAudio(e.id), entendu,
       surFin: () => { if (ecoute?.id === e.id && ecoute?.revisionId === e.revisionId) { ecoute.entendu = true; actualiser(); } },
