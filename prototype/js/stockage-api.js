@@ -55,6 +55,8 @@ export function ouvrirApi() {
     annuler: (id) => ecrire('DELETE', `elements/${id}/decision`),
     lireAudio: (id) => demander('GET', `elements/${id}/audio`),
 
+    reglages: () => demander('GET', 'reglages'),
+    changerMotDePasse: (actuel, nouveau) => demander('POST', 'moi/mot-de-passe', { actuel, nouveau }),
     moi: () => demander('GET', 'moi').catch((e) => { if (e.code === 401) return null; throw e; }),
     connecter: (champs) => demander('POST', 'session', champs),
     deconnecter: () => demander('DELETE', 'session'),

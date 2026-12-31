@@ -4,6 +4,5 @@
   "runtime": "docker@1",
   "root": "",
   "port": 3000,
-  "healthcheck": "/api/sante",
-  "volumes": ["voix"]
+  "healthcheck": "/api/sante"
 }

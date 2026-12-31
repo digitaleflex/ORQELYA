@@ -1,5 +1,6 @@
 // Parcours réel dans un navigateur, sur une installation VIDE de test : trois comptes, trois téléphones, faux micro.
 //   URL=http://localhost:3000 CODE=<CODE_INSTALLATION> node serveur/tests/parcours.cjs
+// Avec CONSERVER_VOIX=non et INSCRIPTION_OUVERTE=oui, ajouter SANS_CONSERVATION=1.
 // MISE_A_JOUR : commande facultative qui remplace la version en cours, pour vérifier que rien n'est perdu.
 const { chromium } = require('playwright');
 const { execSync, execFileSync } = require('node:child_process');
@@ -8,7 +9,7 @@ const { join } = require('node:path');
 const { tmpdir } = require('node:os');
 const assert = require('node:assert/strict');
 
-const { URL: adresse = 'http://localhost:3000', CODE, MISE_A_JOUR } = process.env;
+const { URL: adresse = 'http://localhost:3000', CODE, MISE_A_JOUR, SANS_CONSERVATION } = process.env;
 const MOT_DE_PASSE = 'mot-de-passe-de-test';
 
 (async () => {
@@ -24,7 +25,7 @@ const MOT_DE_PASSE = 'mot-de-passe-de-test';
     return page;
   };
   const inscrire = async (page, lien, nom) => {
-    await page.goto(lien);
+    if (lien) await page.goto(lien);
     await page.fill('#eNom', nom);
     await page.fill('#eCourriel', `${nom.toLowerCase()}@exemple.test`);
     await page.fill('#eMotDePasse', MOT_DE_PASSE);
@@ -72,7 +73,12 @@ const MOT_DE_PASSE = 'mot-de-passe-de-test';
     await ada.goto(lienContributeur);
     await ada.locator('#eNom').waitFor();
     await capture(ada, '3-inscription');
-    await inscrire(ada, lienContributeur, 'Ada');
+    if (SANS_CONSERVATION) { // compte créé sans invitation
+      await ada.goto('about:blank');
+      await ada.goto(adresse);
+      await ada.click('#basculer');
+      await inscrire(ada, null, 'Ada');
+    } else await inscrire(ada, lienContributeur, 'Ada');
     assert.equal(await ada.locator('nav').isVisible(), false, 'un contributeur ne voit que son espace');
     await ada.getByText('association Exemple').waitFor();
     await capture(ada, '4-accord');
@@ -94,7 +100,7 @@ const MOT_DE_PASSE = 'mot-de-passe-de-test';
     await capture(ada, '5-envoye');
     await sansDebordement(ada, 'contributeur');
 
-    if (MISE_A_JOUR) { execSync(MISE_A_JOUR, { stdio: 'inherit' }); console.log('Version remplacée.'); }
+    if (MISE_A_JOUR && !SANS_CONSERVATION) { execSync(MISE_A_JOUR, { stdio: 'inherit' }); console.log('Version remplacée.'); }
 
     // Reviewer.
     const kofi = await ouvrir();
@@ -110,6 +116,7 @@ const MOT_DE_PASSE = 'mot-de-passe-de-test';
     await sansDebordement(kofi, 'reviewer');
     await capture(kofi, '6-reviewer');
 
+    if (MISE_A_JOUR && SANS_CONSERVATION) { execSync(MISE_A_JOUR, { stdio: 'inherit' }); await chef.waitForTimeout(2000); }
     // Export.
     await chef.reload();
     await chef.locator('#montant', { hasText: /^200FCFA$/ }).waitFor();
@@ -121,9 +128,9 @@ const MOT_DE_PASSE = 'mot-de-passe-de-test';
     console.log('Export :', execFileSync('python3', ['-I', '-c', `import zipfile,json,hashlib,sys
 z=zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None
 m=json.loads(z.read('manifeste.json')); assert 'avertissement' not in m
-for e in m['enregistrements']: assert hashlib.sha256(z.read(e['fichier'])).hexdigest()==e['sha256']
+for e in m['enregistrements']: assert (not e['fichier'] and len(sys.argv)>2) or hashlib.sha256(z.read(e['fichier'])).hexdigest()==e['sha256']
 assert 'Ada' not in z.read('manifeste.json').decode()
-print(len(m['enregistrements']),'voix vérifiées')`, zip]).toString().trim());
+print(len(m['enregistrements']),'voix vérifiées')`, zip, ...(SANS_CONSERVATION ? ['court'] : [])]).toString().trim());
 
     // Retrait de l'accord.
     await ada.reload();

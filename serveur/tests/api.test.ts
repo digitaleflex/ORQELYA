@@ -12,6 +12,7 @@ import { migrer, ouvrirBase, type Base } from '../src/base.ts';
 import { creerComptes, preparerPremierResponsable } from '../src/comptes.ts';
 import { lireConfig } from '../src/config.ts';
 import { copierVoix, creerCopies, effacerVoixRetirees, retrouverVoix } from '../src/copies.ts';
+import { terminerRevues } from '../src/revue-courte.ts';
 import { preparerDossier, voixSurDisque } from '../src/voix.ts';
 
 const ADRESSE = process.env.BASE_TEST || 'postgres://postgres:test@127.0.0.1:55432/postgres';
@@ -66,7 +67,7 @@ before(async () => {
     COPIE_S3_URL: `http://127.0.0.1:${(s3.address() as any).port}/seau`, COPIE_S3_CLE_ID: 'id', COPIE_S3_CLE_SECRETE: 'secret', COPIE_MOT_DE_CHIFFREMENT: 'c'.repeat(40),
   });
   base = ouvrirBase(config.baseDeDonnees);
-  assert.equal((await migrer(base)).length, 2);
+  assert.equal((await migrer(base)).length, 3);
   assert.equal((await migrer(base)).length, 0, 'une migration ne se joue qu\'une fois');
   outils = { config, base, comptes: creerComptes(base, config), voix: await voixSurDisque(dossier), copies: creerCopies(config) };
   app = await creerApi(outils, { limite: 1000 });
@@ -220,6 +221,51 @@ test('équipe : lien annulé, nouveau mot de passe, compte désactivé', async (
   const refus = await appeler(null, 'POST', 'session', connexion);
   assert.equal(refus.code, 403);
   assert.equal(refus.cookies.length, 0);
+});
+
+test('chacun change son mot de passe, et les autres sessions se ferment', async () => {
+  const entrer = (motDePasse: string) => appeler(null, 'POST', 'session', { courriel: 'juge@exemple.test', motDePasse });
+  const telephone = cookie(await entrer('motdepasse-test'));
+  const changer = (actuel: string, nouveau: string) => appeler(juge, 'POST', 'moi/mot-de-passe', { actuel, nouveau });
+  assert.equal((await changer('faux-mot-de-passe', 'nouveau-mot-de-passe')).code, 400);
+  assert.equal((await changer('motdepasse-test', 'court')).code, 400);
+  const r = await changer('motdepasse-test', 'nouveau-mot-de-passe');
+  assert.equal(r.code, 200);
+  juge = cookie(r);
+  assert.equal((await appeler(juge, 'GET', 'moi')).code, 200);
+  assert.equal((await appeler(telephone, 'GET', 'moi')).code, 401);
+  assert.equal((await entrer('motdepasse-test')).code, 401);
+  assert.equal((await entrer('nouveau-mot-de-passe')).code, 200);
+});
+
+test('inscription libre : fermée par défaut, et contributeur seulement', async () => {
+  const personne = (nom: string) => ({ nom, courriel: `${nom}@exemple.test`, motDePasse: 'motdepasse-test' });
+  assert.equal((await appeler(null, 'POST', 'inscription', personne('libre'))).code, 403);
+  const ouverte = await creerApi({ ...outils, config: { ...outils.config, inscriptionOuverte: true } }, { limite: 100 });
+  const inscrireLibre = (payload: object) => ouverte.inject({ method: 'POST', url: '/api/inscription', headers: { origin: ORIGINE }, payload });
+  assert.equal((await inscrireLibre({ ...personne('pirate'), role: 'responsable' })).statusCode, 201, 'un rôle demandé est ignoré');
+  assert.equal((await inscrireLibre(personne('pirate'))).statusCode, 400);
+  assert.equal((await base.query("select role from appartenances a join membres m on m.id = a.membre_id where m.nom = 'pirate'")).rows[0].role, 'contributeur');
+  await ouverte.close();
+});
+
+test('sans conservation : la voix part après la revue, la décision et la somme restent', async () => {
+  const lea = await inscrire(await inviter('contributeur'), 'lea');
+  await appeler(lea, 'POST', `campagnes/${campagne}/accord`);
+  const [un, deux, trois] = [await envoyer(lea, 't1'), await envoyer(lea, 't2'), await envoyer(lea, 't3')];
+  await appeler(juge, 'POST', `elements/${un.id}/decision`, { accepte: true, motif: '' });
+  assert.deepEqual(await terminerRevues(outils), { effacees: 0, expirees: 0 }, 'une heure pour corriger');
+  await base.query("update elements set decide_le = now() - interval '2 hours' where id = $1", [un.id]);
+  await base.query("update elements set cree_le = now() - interval '8 days' where id = $1", [deux.id]);
+  const { rows: [{ fichier }] } = await base.query('select fichier from elements where id = $1', [trois.id]);
+  await rm(join(dossier, fichier)); // comme une mise à jour sans volume
+  assert.deepEqual(await terminerRevues(outils), { effacees: 1, expirees: 2 });
+  assert.equal((await appeler(juge, 'GET', `elements/${un.id}/audio`)).code, 404);
+  assert.equal((await appeler(juge, 'DELETE', `elements/${un.id}/decision`)).code, 409);
+  const { elements } = await donnees(lea);
+  assert.deepEqual(elements.map((e: any) => [e.statut, Boolean(e.effaceLe)]).sort(), [['accepte', true], ['rejete', true], ['rejete', true]]);
+  assert.equal((await envoyer(lea, 't2')).code, 201, 'une phrase expirée peut être relue');
+  assert.deepEqual(await terminerRevues(outils), { effacees: 0, expirees: 0 });
 });
 
 test('la dernière place d\'un lien ne sert qu\'à une personne', async () => {

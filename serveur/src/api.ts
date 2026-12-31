@@ -117,9 +117,27 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
   app.get('/api/sante', async () => { await base.query('select 1'); return { etat: 'ok' }; });
 
   // ---------- Comptes ----------
+  app.get('/api/reglages', async () => ({ inscriptionOuverte: config.inscriptionOuverte }));
   app.get('/api/moi', async (req) => {
     const { id, nom, role } = await exiger(req);
     return { id, nom, role };
+  });
+  app.post<{ Body: { actuel: string; nouveau: string } }>('/api/moi/mot-de-passe', {
+    ...essais, schema: { body: corps({ actuel: texte(128), nouveau: texte(128) }) },
+  }, async (req, rep) => {
+    await exiger(req);
+    const { actuel, nouveau } = req.body;
+    if (nouveau.length < MOT_DE_PASSE_MIN) throw new Refus(400, `Le mot de passe doit contenir au moins ${MOT_DE_PASSE_MIN} caractères.`);
+    try {
+      const { headers } = await comptes.api.changePassword({
+        body: { currentPassword: actuel, newPassword: nouveau, revokeOtherSessions: true }, headers: entetes(req), returnHeaders: true,
+      });
+      poserCookies(rep, headers);
+      return { ok: true };
+    } catch (e: any) {
+      if (e?.name === 'APIError') throw new Refus(400, 'Le mot de passe actuel est incorrect.');
+      throw e;
+    }
   });
   app.post<{ Body: { courriel: string; motDePasse: string } }>('/api/session', {
     ...essais, schema: { body: corps({ courriel: texte(200), motDePasse: texte(128) }) },
@@ -150,14 +168,15 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
     if (!rows[0]) throw new Refus(404, PERIMEE);
     return rows[0];
   });
-  app.post<{ Body: { code: string; nom: string; courriel: string; motDePasse: string } }>('/api/inscription', {
-    ...essais, schema: { body: corps({ code: texte(64), nom: texte(40), courriel: texte(200), motDePasse: texte(128) }) },
+  app.post<{ Body: { code?: string; nom: string; courriel: string; motDePasse: string } }>('/api/inscription', {
+    ...essais, schema: { body: corps({ code: texte(64), nom: texte(40), courriel: texte(200), motDePasse: texte(128) }, ['nom', 'courriel', 'motDePasse']) },
   }, async (req, rep) => {
     const { code, motDePasse } = req.body;
     const nom = req.body.nom.trim();
     if (!nom) throw new Refus(400, 'Écrivez un nom ou un pseudonyme.');
     if (motDePasse.length < MOT_DE_PASSE_MIN) throw new Refus(400, `Le mot de passe doit contenir au moins ${MOT_DE_PASSE_MIN} caractères.`);
-    if (!(await base.query(`select 1 from invitations where ${invitationValable}`, [code])).rowCount) throw new Refus(404, PERIMEE);
+    if (!code && !config.inscriptionOuverte) throw new Refus(403, 'Il faut une invitation pour créer un compte.');
+    if (code && !(await base.query(`select 1 from invitations where ${invitationValable}`, [code])).rowCount) throw new Refus(404, PERIMEE);
     let compte;
     try {
       compte = await comptes.api.signUpEmail({
@@ -170,7 +189,9 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
     const id = compte.response.user.id;
     try {
       await ecrire(async (c) => {
-        const { rows } = await c.query(`update invitations set utilisees = utilisees + 1 where ${invitationValable} returning role, espace_id`, [code]);
+        // Sans invitation, on ne peut devenir que contributeur.
+        const { rows } = code ? await c.query(`update invitations set utilisees = utilisees + 1 where ${invitationValable} returning role, espace_id`, [code])
+          : await c.query("select 'contributeur' as role, id as espace_id from espaces order by cree_le limit 1");
         if (!rows[0]) throw new Refus(404, PERIMEE); // la dernière place vient d'être prise
         await c.query('insert into membres (id, nom) values ($1, $2)', [id, nom]);
         await c.query('insert into appartenances (membre_id, espace_id, role) values ($1, $2, $3)', [id, rows[0].espace_id, rows[0].role]);
@@ -236,7 +257,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
       base.query(`select e.id, e.campagne_id as "campagneId", e.tache_id as "tacheId", e.contributeur_id as "contributeurId",
           case when $4 = 'reviewer' then 'Contributeur ' || left(md5(e.contributeur_id), 4) else m.nom end as "contributeurNom",
           e.accord_id as "accordId", e.prix, e.devise, e.statut, 'microphone' as source, e.mime, e.duree_ms as "dureeMs", e.octets, e.sha256, e.cretes,
-          e.cree_le as "creeLe", e.retire_le as "retireLe",
+          e.cree_le as "creeLe", e.retire_le as "retireLe", e.fichier_efface_le as "effaceLe",
           case when e.decide_le is null then null else json_build_object('resultat', e.statut, 'motif', coalesce(e.motif, ''), 'le', e.decide_le) end as decision
         from elements e join membres m on m.id = e.contributeur_id join campagnes c on c.id = e.campagne_id
         where c.espace_id = $1 and ($2 or e.contributeur_id = $3) order by e.cree_le`, [moi.espaceId, moi.role !== 'contributeur', moi.id, moi.role]),
@@ -245,7 +266,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
       chef ? base.query(`select code, role, places, utilisees, expire_le as "expireLe" from invitations
         where espace_id = $1 and expire_le > now() and utilisees < places order by cree_le desc`, [moi.espaceId]) : null,
     ]);
-    return { revision, copieDeSecours: Boolean(copies), campagnes: campagnes.rows, accords: accords.rows, elements: elements.rows, membres: membres?.rows ?? [], invitations: invitations?.rows ?? [] };
+    return { revision, copieDeSecours: Boolean(copies), conserverVoix: config.conserverVoix, campagnes: campagnes.rows, accords: accords.rows, elements: elements.rows, membres: membres?.rows ?? [], invitations: invitations?.rows ?? [] };
   });
 
   // ---------- Campagnes et accords ----------
@@ -322,14 +343,14 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
   app.get<{ Params: { id: string } }>('/api/elements/:id/audio', { schema: { params: avecId } }, async (req, rep) => {
     const moi = await exiger(req);
     const { rows: [e] } = await base.query(`select e.fichier, e.mime, e.contributeur_id from elements e join campagnes c on c.id = e.campagne_id
-      where e.id = $1 and c.espace_id = $2 and e.retire_le is null`, [req.params.id, moi.espaceId]);
+      where e.id = $1 and c.espace_id = $2 and e.retire_le is null and e.fichier_efface_le is null`, [req.params.id, moi.espaceId]);
     if (!e || (moi.role === 'contributeur' && e.contributeur_id !== moi.id)) throw new Refus(404, 'Cet enregistrement n\'est pas disponible.');
     return rep.type(e.mime).send(await voix.lire(e.fichier));
   });
 
   /** Relit l'enregistrement en le verrouillant : deux reviewers ne peuvent pas décider en même temps. */
   async function verrouiller(c: Client, id: string, moi: Membre) {
-    const { rows: [e] } = await c.query(`select e.id, e.statut, e.contributeur_id from elements e join campagnes c on c.id = e.campagne_id
+    const { rows: [e] } = await c.query(`select e.id, e.statut, e.contributeur_id, e.fichier_efface_le from elements e join campagnes c on c.id = e.campagne_id
       where e.id = $1 and c.espace_id = $2 and e.retire_le is null for update of e`, [id, moi.espaceId]);
     if (!e) throw new Refus(404, 'Cet enregistrement n\'est plus disponible.');
     if (e.contributeur_id === moi.id) throw new Refus(403, 'Vous ne pouvez pas vérifier votre propre voix.');
@@ -352,6 +373,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
     await ecrire(async (c) => {
       const e = await verrouiller(c, req.params.id, moi);
       if (e.statut === 'envoye') throw new Refus(409, 'Il n\'y a pas de décision à annuler.');
+      if (e.fichier_efface_le) throw new Refus(409, 'La voix est déjà effacée. Cette décision ne peut plus être annulée.');
       const { rows: [derniere] } = await c.query('select auteur_id from decisions where element_id = $1 order by id desc limit 1', [e.id]);
       if (derniere.auteur_id !== moi.id && moi.role !== 'responsable') throw new Refus(403, 'Seul l\'auteur de la décision ou un responsable peut l\'annuler.');
       await c.query("update elements set statut = 'envoye', motif = null, decide_le = null where id = $1", [e.id]);

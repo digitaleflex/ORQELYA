@@ -185,6 +185,11 @@ if (brouillon) {
   CHAMPS.forEach((c) => { $(c).value = brouillon[c] ?? $(c).defaultValue; });
   $('fRelus').checked = Boolean(brouillon.relus);
 }
+function proposerAccord(modele) { // sans toucher à un texte déjà modifié
+  const intact = [M.MODELE_ACCORD, ''].includes($('fAccord').value);
+  $('fAccord').defaultValue = modele;
+  if (intact) $('fAccord').value = modele;
+}
 compterPhrases();
 function ouvrirFormulaire() { $('erreurForm').hidden = true; $('nouvelle').showModal(); }
 $('fermer').addEventListener('click', () => $('nouvelle').close());
@@ -418,7 +423,7 @@ function vueReviewer() {
     }, h('span', { className: 'txt' }, h('b', {}, phraseDe(e).texte), h('small', {}, `${e.contributeurNom} · ${secondes(e.dureeMs)}`)))))),
     decides.length > 0 && h('section', { className: 'carte' }, h('h2', {}, 'Dernières décisions'), h('ul', { className: 'lignes' }, decides.map((e) => h('li', {},
       h('span', { className: 'txt' }, h('b', { className: 'fon' }, phraseDe(e).texte), h('small', {}, e.decision.motif || e.contributeurNom)), pastille(e, true),
-      h('button', { className: 'rond', id: `annuler-${e.id}`, 'aria-label': `Annuler la décision pour ${phraseDe(e).texte}`, title: 'Annuler la décision', clic: () => annuler(e) }, icone('refaire'))))))].filter(Boolean);
+      !e.effaceLe && h('button', { className: 'rond', id: `annuler-${e.id}`, 'aria-label': `Annuler la décision pour ${phraseDe(e).texte}`, title: 'Annuler la décision', clic: () => annuler(e) }, icone('refaire'))))))].filter(Boolean);
   if (!courant && !cartes.length) {
     return zone.replaceChildren(h('div', { className: 'vide' }, onde(DESSIN), h('h1', {}, 'Rien à vérifier'), h('p', {}, 'Les nouveaux enregistrements apparaîtront ici dès leur envoi.')));
   }
@@ -515,5 +520,6 @@ try {
     moi = await equipe.entrer(stockage, { dire, dernieres: () => donnees });
   }
   $('modeStockage').textContent = stockage.mode === 'partage' ? 'Données partagées entre vos appareils.' : 'Données gardées dans ce navigateur.';
-  stockage.observer((d) => { clearTimeout(lent); donnees = d; afficher(); equipe?.rafraichir(); }, (e) => { clearTimeout(lent); echec(e); });
+  stockage.observer((d) => { clearTimeout(lent); if (!donnees && d.conserverVoix === false) proposerAccord(M.MODELE_ACCORD_COURT);
+    donnees = d; afficher(); equipe?.rafraichir(); }, (e) => { clearTimeout(lent); echec(e); });
 } catch (e) { clearTimeout(lent); echec(e); }

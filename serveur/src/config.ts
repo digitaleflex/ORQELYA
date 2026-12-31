@@ -9,6 +9,10 @@ export type Config = {
   relais: number;
   /** Code à usage unique du premier responsable. Ignoré dès qu'un responsable existe. */
   codeInstallation: string | null;
+  /** Faux : une voix est effacée après la revue. Rien n'est conservé durablement. */
+  conserverVoix: boolean;
+  /** Vrai : chacun peut créer un compte contributeur, sans invitation. */
+  inscriptionOuverte: boolean;
   /** Refuse de démarrer si les voix seraient perdues à la prochaine mise à jour. */
   volumeObligatoire: boolean;
   /** Copie chiffrée des voix hors du serveur. Facultative. */
@@ -26,6 +30,13 @@ export function lireConfig(env = process.env): Config {
     if (valeur.length < minimum) throw new Error(`${nom} doit contenir au moins ${minimum} caractères.`);
     return valeur;
   };
+  const ouiNon = (nom: string, defaut: boolean) => {
+    const valeur = env[nom];
+    if (!valeur) return defaut;
+    if (valeur !== 'oui' && valeur !== 'non') throw new Error(`${nom} doit valoir oui ou non.`);
+    return valeur === 'oui';
+  };
+  const conserverVoix = ouiNon('CONSERVER_VOIX', true);
   const secretSession = longue('SECRET_SESSION', 32);
   const codeInstallation = env.CODE_INSTALLATION ? longue('CODE_INSTALLATION', 24) : null;
   if (codeInstallation && !/^[\w-]{24,64}$/.test(codeInstallation)) throw new Error('CODE_INSTALLATION accepte de 24 à 64 lettres, chiffres, tirets.');
@@ -37,7 +48,9 @@ export function lireConfig(env = process.env): Config {
     port: Number(env.PORT || 3000),
     relais: Number(env.RELAIS || 1),
     codeInstallation,
-    volumeObligatoire: env.VOLUME_OBLIGATOIRE === '1',
+    conserverVoix,
+    inscriptionOuverte: ouiNon('INSCRIPTION_OUVERTE', false),
+    volumeObligatoire: conserverVoix && env.VOLUME_OBLIGATOIRE === '1',
     copie: env.COPIE_S3_URL ? {
       url: lire('COPIE_S3_URL').replace(/\/+$/, ''),
       region: env.COPIE_S3_REGION || 'auto',

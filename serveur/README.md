@@ -9,16 +9,22 @@ Une seule application Node.js (Fastify), une base PostgreSQL et un dossier pour 
 EFLEX lit `eflex.json` et `Dockerfile` à la racine du dépôt, et s'occupe de HTTPS.
 
 1. Dans EFLEX, cliquez sur **Nouveau projet** et choisissez le dépôt `digitaleflex/orqelya` et la branche `master`.
-2. Vérifiez le plan proposé : Docker, port `3000`, contrôle de santé `/api/sante`, volume `voix`.
+2. Vérifiez le plan proposé : Docker, port `3000`, contrôle de santé `/api/sante`.
 3. Ajoutez une base **PostgreSQL gérée**. EFLEX crée lui-même `DATABASE_URL`.
-4. Dans **Variables**, collez [`.env.example`](.env.example) avec vos valeurs.
+4. Dans **Variables**, collez le modèle [`.env.example`](.env.example). Il suffit de remplir `SECRET_SESSION` et `CODE_INSTALLATION` pour un premier test.
 5. Donnez à l'application l'adresse `orqelya.eflex.app`. Elle doit être identique à `URL_PUBLIQUE`, sinon toutes les actions sont refusées.
 6. Déployez, puis ouvrez `https://orqelya.eflex.app/#invitation=` suivi de votre `CODE_INSTALLATION`. Ce lien crée le premier compte responsable et ne marche qu'une fois.
-7. Invitez un deuxième responsable avec le bouton **Équipe**. Il n'y a pas de courriel « mot de passe oublié ».
+7. Avec le bouton **Équipe**, créez un lien pour chaque collaborateur, et invitez un deuxième responsable. Il n'y a pas de courriel « mot de passe oublié ».
 
-**Vérifiez la conservation avant toute vraie collecte** : envoyez une voix d'essai, redéployez, puis réécoutez-la.
+## Garder les voix ou non
 
-Si le journal dit que le dossier « n'est pas un volume persistant », le volume manque ou est monté ailleurs. Mettez son chemin réel dans `DOSSIER_VOIX`. Ce refus est voulu : sans volume, chaque mise à jour effacerait les voix.
+**Premier test : `CONSERVER_VOIX=non`.** Une voix reste le temps de la revue.
+
+- Le reviewer a une heure pour corriger une décision, puis le son est effacé.
+- Une voix non revue après 7 jours est effacée. Une mise à jour efface aussi les sons présents. Dans les deux cas, une phrase pas encore revue est proposée de nouveau au contributeur.
+- L'export garde toujours la phrase, la durée, l'empreinte, l'accord, la décision et le prix. Il ne contient que les sons encore présents.
+
+**Plus tard, sur le serveur dédié : `CONSERVER_VOIX=oui`.** Il faut alors un volume persistant sur `/app/voix` (ou un autre chemin, à mettre dans `DOSSIER_VOIX`) et une copie de secours. Sans volume, l'application refuse de démarrer, car chaque mise à jour effacerait les voix. Avant une vraie collecte, envoyez une voix d'essai, redéployez, puis réécoutez-la.
 
 ## Mettre à jour
 
@@ -31,9 +37,23 @@ Au démarrage, les fichiers numérotés de `migrations/` qui n'ont pas encore é
 | Donnée | Qui la copie | À faire |
 | --- | --- | --- |
 | Base PostgreSQL | EFLEX, chaque jour | Régler un stockage S3 dans EFLEX, sinon la copie reste sur le même serveur |
-| Voix | L'application, toutes les 2 minutes, chiffrées avant l'envoi | Remplir les variables `COPIE_S3_*` |
+| Voix, avec `CONSERVER_VOIX=oui` | L'application, toutes les 2 minutes, chiffrées avant l'envoi | Remplir les variables `COPIE_S3_*` |
 
 Au démarrage, une voix absente du disque est remise en place à partir de sa copie, après contrôle de son empreinte. N'activez pas l'historique des versions sur le bucket : une voix retirée doit vraiment disparaître.
+
+## Changer de serveur
+
+L'application ne dépend pas d'EFLEX : l'image Docker, PostgreSQL et les variables suffisent. Pour passer sur un serveur dédié, restaurez une copie de la base, reprenez les mêmes variables et changez `URL_PUBLIQUE`. Il faut un relais HTTPS devant l'application, sinon le micro et la connexion ne marchent pas. S'il y a plus d'un relais, indiquez leur nombre dans `RELAIS`.
+
+## Où trouver quoi
+
+| Fichier | Rôle |
+| --- | --- |
+| `../prototype/js/domaine.js` | Règles du parcours, communes au navigateur et au serveur |
+| `src/api.ts` | Adresses de l'API, droits et transactions |
+| `src/comptes.ts` | Comptes, invitations et mots de passe |
+| `src/voix.ts`, `src/revue-courte.ts`, `src/copies.ts` | Fichiers audio, effacement après revue, copie de secours |
+| `migrations/` | Tables et contraintes de la base |
 
 ## Droits
 
@@ -44,7 +64,7 @@ Au démarrage, une voix absente du disque est remise en place à partir de sa co
 | Donner ou retirer son accord, envoyer sa voix | non | non | oui |
 | Voir le nom des contributeurs | oui | non | le sien |
 
-- L'inscription demande une invitation. Personne ne peut juger sa propre voix.
+- Un responsable ou un reviewer entre toujours par invitation. Avec `INSCRIPTION_OUVERTE=oui`, chacun peut créer un compte contributeur. Personne ne peut juger sa propre voix.
 - Chaque décision et chaque annulation reste dans un historique que la base refuse de modifier.
 - Retirer son accord efface les voix et leurs copies, et les sort des exports suivants. Une somme déjà acceptée reste due. Cette règle est à valider.
 
@@ -60,12 +80,13 @@ npm run types
 npm test
 ```
 
-`tests/parcours.cjs` rejoue le parcours complet dans un navigateur, sur une installation vide. Il demande Playwright, Chromium et Python 3.
+`tests/parcours.cjs` rejoue le parcours complet dans un navigateur, sur une installation vide. Il demande Playwright, Chromium et Python 3. GitHub lance les types, les tests et la construction de l'image à chaque pull request.
 
 ## Limites
 
 - Aucun essai sur un vrai téléphone, ni dans Safari.
 - Le modèle d'accord n'a pas été relu par un juriste.
 - Il faut une adresse électronique pour s'inscrire. L'application n'envoie aucun courriel et ne vérifie pas l'adresse.
+- Le moteur couvre le parcours de base. La spécification du domaine prévoit aussi les recours, les conflits d'intérêts, les paiements par lots et les versions de règles : ils ne sont pas encore là.
 - L'application calcule les sommes dues. Elle ne paie pas et ne note pas les paiements faits.
 - L'export est préparé dans le navigateur du responsable. Au-delà de quelques milliers de voix, il faudra le faire sur le serveur.

@@ -40,3 +40,14 @@ export async function migrer(base: Base): Promise<string[]> {
     return nouvelles;
   });
 }
+
+/** La base gérée peut démarrer après l'application : on lui laisse une trentaine de secondes. */
+export async function attendreBase(base: Base, essais = 15) {
+  for (let i = 1; ; i += 1) {
+    try { await base.query('select 1'); return; } catch (e: any) {
+      const passager = ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ETIMEDOUT', '57P03'].includes(e.code);
+      if (!passager || i >= essais) throw new Error(`Base de données inaccessible (${e.code || e.message}). Vérifiez DATABASE_URL.`);
+      await new Promise((ok) => { setTimeout(ok, 2000); });
+    }
+  }
+}

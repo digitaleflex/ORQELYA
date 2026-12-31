@@ -15,7 +15,8 @@ export async function entrer(stockage, contexte) {
   const code = new URLSearchParams(location.hash.slice(1)).get('invitation');
   moi = await api.moi();
   if (!moi || code) {
-    await new Promise((fini) => { montrerEntree(code, fini); });
+    const { inscriptionOuverte } = await api.reglages();
+    await new Promise((fini) => { montrerEntree(code, fini, inscriptionOuverte); });
     moi = await api.moi();
   }
   document.body.classList.remove('seul');
@@ -33,9 +34,9 @@ export async function entrer(stockage, contexte) {
   return moi;
 }
 
-async function montrerEntree(code, fini) {
+async function montrerEntree(code, fini, ouverte, creer = false) {
   const zone = $('entree');
-  let invitation = null;
+  let invitation = creer ? { role: 'contributeur' } : null;
   let refus = '';
   if (code) try { invitation = await api.lireInvitation(code); } catch (e) { refus = e.message; }
   const oublierLien = () => history.replaceState(null, '', location.pathname);
@@ -51,7 +52,7 @@ async function montrerEntree(code, fini) {
       erreur.hidden = true;
       const champs = { courriel: $('eCourriel').value, motDePasse: secret.value };
       try {
-        if (invitation) await api.inscrire({ ...champs, code, nom: $('eNom').value }); else await api.connecter(champs);
+        if (invitation) await api.inscrire({ ...champs, ...(code && { code }), nom: $('eNom').value }); else await api.connecter(champs);
         oublierLien();
         fini();
       } catch (e) { erreur.textContent = e.message; erreur.hidden = false; bouton.disabled = false; }
@@ -62,10 +63,11 @@ async function montrerEntree(code, fini) {
   h('div', {}, h('label', { htmlFor: 'eMotDePasse' }, 'Mot de passe'), secret, invitation && h('small', {}, '10 caractères au moins.'),
     h('label', { className: 'case' }, h('input', { type: 'checkbox', onchange: (ev) => { secret.type = ev.target.checked ? 'text' : 'password'; } }), h('span', {}, 'Afficher le mot de passe'))),
   erreur, bouton,
-  !invitation && h('p', { className: 'doux' }, 'Pas encore de compte ? Demandez un lien d\'invitation au responsable. Il peut aussi vous donner un nouveau mot de passe.'));
+  ouverte && !code && h('button', { type: 'button', className: 'discret', id: 'basculer', clic: () => montrerEntree(null, fini, ouverte, !creer) }, creer ? 'J\'ai déjà un compte' : 'Créer un compte'),
+  !invitation && !ouverte && h('p', { className: 'doux' }, 'Pas encore de compte ? Demandez un lien d\'invitation au responsable. Il peut aussi vous donner un nouveau mot de passe.'));
   zone.replaceChildren(h('div', { className: 'porte' }, h('div', { className: 'marque' }, document.querySelector('aside .marque svg').cloneNode(true), h('span', {}, 'ORQELYA')),
     h('div', {}, h('h1', {}, invitation ? 'Créez votre compte' : 'Connexion'),
-      invitation && h('p', { className: 'doux' }, `Cette invitation ouvre un accès ${ROLES[invitation.role].toLowerCase()}.`)), form));
+      invitation && h('p', { className: 'doux' }, creer ? 'Vous pourrez prêter votre voix aux campagnes ouvertes.' : `Cette invitation ouvre un accès ${ROLES[invitation.role].toLowerCase()}.`)), form));
   document.body.classList.add('seul');
   $('chargement').hidden = true;
   zone.hidden = false;
@@ -91,14 +93,14 @@ const agir = (action) => async (ev) => {
 };
 
 function dessiner() {
-  const { membres, invitations, copieDeSecours } = outils.dernieres();
+  const { membres, invitations, copieDeSecours, conserverVoix } = outils.dernieres();
   const choix = { role: $('iRole')?.value || 'contributeur', places: $('iPlaces')?.value || '10' };
   const places = h('input', { id: 'iPlaces', inputMode: 'numeric', value: choix.places });
   const role = h('select', { id: 'iRole', onchange: () => { zonePlaces.hidden = role.value !== 'contributeur'; } },
     Object.entries(ROLES).reverse().map(([v, nom]) => h('option', { value: v, selected: v === choix.role }, nom)));
   const zonePlaces = h('div', { hidden: choix.role !== 'contributeur' }, h('label', { htmlFor: 'iPlaces' }, 'Personnes'), places);
   $('equipeCorps').replaceChildren(...[
-    !copieDeSecours && h('p', { className: 'avis' }, icone('alerte'), h('span', {}, 'Les voix n\'ont pas de copie de secours hors du serveur. Réglez-la avant une vraie collecte.')),
+    conserverVoix && !copieDeSecours && h('p', { className: 'avis' }, icone('alerte'), h('span', {}, 'Les voix n\'ont pas de copie de secours hors du serveur. Réglez-la avant une vraie collecte.')),
     h('p', { className: 'erreur', id: 'erreurEquipe', role: 'alert', hidden: true }),
     h('div', { className: 'inviter' }, h('div', {}, h('label', { htmlFor: 'iRole' }, 'Inviter'), role), zonePlaces,
       h('button', {

@@ -18,6 +18,12 @@ export const MODELE_ACCORD = "J'accepte que [nom de l'organisation] enregistre m
   + "Je peux retirer mon accord à tout moment. Mes enregistrements seront alors effacés de la plateforme, "
   + "mais pas des copies déjà transmises. Pour toute question : [contact].";
 
+/** Modèle quand la plateforme efface chaque voix après la revue. */
+export const MODELE_ACCORD_COURT = "J'accepte que [nom de l'organisation] enregistre ma voix pour cette campagne. "
+  + "Mes enregistrements seront écoutés par un reviewer, puis effacés peu après sa décision. "
+  + "La phrase lue, la durée, la décision et la somme due seront gardées, pour [usage prévu]. "
+  + "Je peux retirer mon accord à tout moment. Pour toute question : [contact].";
+
 /** Le modèle doit être complété : les parties entre crochets bloquent la création. */
 export function verifierTexteAccord(texte) {
   const propre = String(texte).trim();
@@ -177,7 +183,7 @@ export function lignesExport(campagne, elements, accords) {
       const tache = taches.get(e.tacheId);
       if (!accord || !tache) throw new ErreurMetier(`Origine incomplète pour l'enregistrement ${e.id}.`);
       return {
-        fichier: `audio/${e.id}.${extension(e.mime)}`, enregistrement_id: e.id, campagne_id: campagne.id,
+        fichier: e.effaceLe ? '' : `audio/${e.id}.${extension(e.mime)}`, enregistrement_id: e.id, campagne_id: campagne.id,
         phrase_id: tache.id, texte: tache.texte, traduction: tache.traduction, langue: campagne.langue,
         texte_relu: campagne.textesRelus ? 'oui' : 'non', contributeur_id: e.contributeurId, source: e.source,
         duree_ms: e.dureeMs, type_audio: e.mime, sha256: e.sha256, enregistre_le: e.creeLe,
@@ -199,11 +205,12 @@ export async function preparerExport({ campagne, elements, accords, demo = true 
   if (!lignes.length) throw new ErreurMetier('Aucun enregistrement accepté à exporter.');
   const utiles = new Set(lignes.map((l) => l.accord_id));
   const fichiers = [];
-  for (const l of lignes) fichiers.push({ nom: l.fichier, octets: await lireAudio(l.enregistrement_id) });
+  for (const l of lignes) if (l.fichier) fichiers.push({ nom: l.fichier, octets: await lireAudio(l.enregistrement_id) });
   const texte = (s) => new TextEncoder().encode(s);
   const manifeste = {
     format: 'orqelya-prototype/1', exporte_le: maintenant,
     ...(demo && { avertissement: 'Prototype de démonstration. Ne pas utiliser comme jeu de données réel.' }),
+    ...(lignes.some((l) => !l.fichier) && { note: 'Les voix sans fichier ont été effacées après la revue, selon le mode choisi.' }),
     campagne: { id: campagne.id, titre: campagne.titre, langue: campagne.langue, textes_relus: campagne.textesRelus },
     accords: accords.filter((a) => utiles.has(a.id))
       .map((a) => ({ id: a.id, contributeur_id: a.contributeurId, version: a.version, texte: a.texte, donne_le: a.donneLe })),

@@ -64,6 +64,12 @@ test('le texte de l\'accord doit être complété', () => {
   assert.throws(() => M.verifierTexteAccord(M.MODELE_ACCORD), /crochets/);
   assert.equal(M.texteAccord({ ...campagne, accordTexte: 'Mon texte' }), 'Mon texte');
 });
+test('une voix effacée après la revue garde sa ligne dans l\'export, sans fichier', async () => {
+  const effacee = { ...oui(element('a')), effaceLe: T };
+  const fichiers = await M.preparerExport({ campagne, elements: [effacee], accords: [accord], demo: false }, () => assert.fail('aucun son à lire'), T);
+  assert.deepEqual(fichiers.map((f) => f.nom), ['manifeste.json', 'metadonnees.csv']);
+  assert.match(new TextDecoder().decode(fichiers[0].octets), /effacées après la revue/);
+});
 test('une voix retirée sort de l\'export, mais la somme acceptée reste due', () => {
   const retire = { ...oui(element('a')), retireLe: T };
   assert.deepEqual(M.exportables(campagne, [retire, oui(element('b', 't2'))]).map((e) => e.id), ['b']);

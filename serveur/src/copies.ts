@@ -55,7 +55,7 @@ export async function effacerVoixRetirees({ base, voix, copies }: Outils) {
 
 export async function copierVoix({ base, voix, copies }: Outils) {
   if (!copies) return 0;
-  const { rows } = await base.query('select id, fichier from elements where copie_le is null and retire_le is null order by cree_le limit 500');
+  const { rows } = await base.query('select id, fichier from elements where copie_le is null and retire_le is null and fichier_efface_le is null order by cree_le limit 500');
   let faites = 0;
   for (const { id, fichier } of rows) {
     if (!await voix.existe(fichier)) continue; // retirée entre-temps, ou manquante et déjà signalée
@@ -69,7 +69,7 @@ export async function copierVoix({ base, voix, copies }: Outils) {
 
 /** Au démarrage : remet les fichiers absents du disque à partir de leur copie. */
 export async function retrouverVoix({ base, voix, copies }: Outils) {
-  const { rows } = await base.query('select fichier, sha256, copie_le from elements where retire_le is null');
+  const { rows } = await base.query('select fichier, sha256, copie_le from elements where retire_le is null and fichier_efface_le is null');
   const bilan = { retrouvees: 0, perdues: 0 };
   for (const { fichier, sha256, copie_le: copie } of rows) {
     if (await voix.existe(fichier)) continue;
