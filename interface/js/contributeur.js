@@ -88,13 +88,14 @@ export function studio(ctx) {
   const restantes = M.tachesRestantes(c, donnees.elements, moi.id);
   const tache = (prise && c.taches.find((t) => t.id === prise.tacheId)) || restantes.find((t) => t.id === args[1]) || restantes[0];
   if (!tache) return fini(ctx, c);
+  const reprise = aReprendre(donnees, moi, c, tache);
   const etat = prise?.etat || 'pret';
   const total = c.taches.length;
   const aFaire = new Set(restantes.map((t) => t.id));
   const pied = [];
   if (etat === 'pret' || etat === 'attente') {
     pied.push(h('p', { className: 'fort' }, etat === 'attente' ? 'Autorisez le micro…' : microPossible() ? 'Touchez, puis lisez à voix haute' : 'Le micro n\'est pas disponible dans ce navigateur. Ouvrez la page dans Chrome ou Safari.'),
-      microPossible() && h('button', { type: 'button', className: 'micro', id: 'demarrer', 'aria-label': 'Commencer l\'enregistrement', disabled: etat === 'attente', clic: () => demarrer(c, tache) }, icone('voix')),
+      microPossible() && h('button', { type: 'button', className: 'micro', id: 'demarrer', 'aria-label': 'Commencer l\'enregistrement', disabled: etat === 'attente', clic: () => demarrer(c, tache, reprise) }, icone('voix')),
       h('p', {}, `${M.DUREE_MAX_MS / 1000} secondes au maximum`));
   } else if (etat === 'micro') {
     pied.push(onde([], { id: 'direct' }), h('p', { className: 'fort', id: 'chrono' }, 'Le micro est ouvert'),
@@ -111,9 +112,15 @@ export function studio(ctx) {
     h('div', { className: 'haut' }, h('a', { href: '#campagnes', className: 'croix', 'aria-label': 'Quitter le studio' }, icone('non')),
       h('div', { className: 'etapes', role: 'img', 'aria-label': `${total - restantes.length} phrases envoyées sur ${total}` }, c.taches.map((t) => h('i', { className: aFaire.has(t.id) ? '' : 'faite' }))),
       h('span', {}, `${c.taches.indexOf(tache) + 1} sur ${total}`)),
-    h('div', { className: 'centre' }, h('h1', { className: tache.texte.length > 45 ? 'longue' : '' }, fon(c, tache.texte)), tache.traduction && h('p', {}, tache.traduction)),
+    h('div', { className: 'centre' }, h('h1', { className: tache.texte.length > 45 ? 'longue' : '' }, fon(c, tache.texte)), tache.traduction && h('p', {}, tache.traduction),
+      reprise?.motif && h('p', { className: 'avis' }, icone('refaire'), h('span', {}, `${reprise.statut === 'a_corriger' ? 'À corriger' : 'À refaire'} : ${reprise.motif}`))),
     h('div', { className: 'commandes' }, pied.filter(Boolean)));
 }
+
+/** Élément rejeté ou à corriger que la nouvelle prise remplace par une révision. */
+const aReprendre = (donnees, moi, c, tache) => donnees.elements
+  .filter((e) => e.campagneId === c.id && e.tacheId === tache.id && e.contributeurId === moi.id && !e.retireLe && ['rejete', 'a_corriger'].includes(e.statut))
+  .sort(recentes)[0] || null;
 
 function fini({ donnees, moi }, c) {
   const possible = dansCampagne(donnees, moi, c).filter((e) => e.statut === 'envoye').reduce((t, e) => t + e.prix, 0);
@@ -132,9 +139,12 @@ function campagneArretee(c) {
     bouton('Retour aux campagnes', { href: '#campagnes', genre: 'encre grand' }));
 }
 
-async function demarrer(c, tache) {
+async function demarrer(c, tache, reprise) {
   arreterLecture();
-  const essai = { etat: 'attente', id: crypto.randomUUID(), campagneId: c.id, tacheId: tache.id };
+  const essai = {
+    etat: 'attente', id: reprise ? reprise.id : crypto.randomUUID(), revisionId: reprise ? crypto.randomUUID() : null,
+    campagneId: c.id, tacheId: tache.id,
+  };
   prise = essai;
   rafraichir();
   try {
@@ -171,7 +181,8 @@ async function envoyer() {
   prise = envoi;
   rafraichir();
   try {
-    await api.envoyer({ id: envoi.id, campagne: M.campagneDe(donnees, envoi.campagneId), tacheId: envoi.tacheId, audio: envoi.audio });
+    if (envoi.revisionId) await api.corriger({ id: envoi.id, revisionId: envoi.revisionId, audio: envoi.audio });
+    else await api.envoyer({ id: envoi.id, campagne: M.campagneDe(donnees, envoi.campagneId), tacheId: envoi.tacheId, audio: envoi.audio });
     prise = null;
     dire('Voix envoyée.');
     if (contexte.args[1] && surStudio()) contexte.aller(`studio/${envoi.campagneId}`);
@@ -195,13 +206,18 @@ export function mesVoix({ donnees, moi, actualiser }) {
   const etat = (e) => (e.statut !== 'rejete' ? e.statut
     : voix.some((v) => v.campagneId === e.campagneId && v.tacheId === e.tacheId && v.creeLe > e.creeLe) ? 'rejete' : 'refaire');
   const compte = (k) => voix.filter((e) => k === 'toutes' || etat(e) === k).length;
-  const choix = [['toutes', 'Toutes'], ['accepte', 'Acceptées'], ['envoye', 'En vérification'], ['refaire', 'À refaire']];
+  const choix = [['toutes', 'Toutes'], ['accepte', 'Acceptées'], ['envoye', 'En vérification'], ['a_corriger', 'À corriger'], ['refaire', 'À refaire']];
   if (!compte(filtre)) filtre = 'toutes';
+  const aCorriger = voix.filter((e) => etat(e) === 'a_corriger');
   const aRefaire = voix.filter((e) => etat(e) === 'refaire');
   const visibles = voix.filter((e) => filtre === 'toutes' || etat(e) === filtre);
+  const motifDe = (e) => (e.motif || e.decision?.motif || '').toLowerCase();
   return [h('h1', {}, 'Mes voix'),
+    aCorriger.length > 0 && h('section', { className: 'bande f-hibiscus' }, h('div', {}, h('h2', {}, aCorriger.length === 1 ? 'Une voix à corriger' : `${aCorriger.length} voix à corriger`),
+      h('p', {}, `« ${phrase(donnees, aCorriger[0]).texte} », campagne ${M.campagneDe(donnees, aCorriger[0].campagneId).titre} : ${motifDe(aCorriger[0])}.`)),
+    bouton('Corriger', { href: `#studio/${aCorriger[0].campagneId}/${aCorriger[0].tacheId}`, genre: 'encre', i: 'refaire' })),
     aRefaire.length > 0 && h('section', { className: 'bande f-soleil' }, h('div', {}, h('h2', {}, aRefaire.length === 1 ? 'Une voix à refaire' : `${aRefaire.length} voix à refaire`),
-      h('p', {}, `« ${phrase(donnees, aRefaire[0]).texte} », campagne ${M.campagneDe(donnees, aRefaire[0].campagneId).titre} : ${aRefaire[0].decision.motif.toLowerCase()}.`)),
+      h('p', {}, `« ${phrase(donnees, aRefaire[0]).texte} », campagne ${M.campagneDe(donnees, aRefaire[0].campagneId).titre} : ${motifDe(aRefaire[0])}.`)),
     bouton('Refaire', { href: `#studio/${aRefaire[0].campagneId}/${aRefaire[0].tacheId}`, genre: 'encre', i: 'refaire' })),
     h('div', { className: 'filtres', role: 'group', 'aria-label': 'Filtrer' }, choix.filter(([k]) => compte(k)).map(([k, nom]) => h('button', { id: `filtre-${k}`, type: 'button', 'aria-pressed': String(k === filtre), clic: () => { filtre = k; actualiser(); } }, `${nom}, ${compte(k)}`))),
     [...donnees.campagnes].reverse().map((c) => {
@@ -209,7 +225,7 @@ export function mesVoix({ donnees, moi, actualiser }) {
       const prises = c.taches.length - M.tachesRestantes(c, donnees.elements, moi.id).length;
       return liste.length > 0 && h('section', { className: 'carte' }, h('div', { className: 'titre' }, h('h2', {}, c.titre), h('span', { className: 'doux' }, `${prises} sur ${c.taches.length}`)),
         h('ul', { className: 'lignes' }, liste.map((e) => h('li', {}, h('span', { className: 'txt' }, h('b', {}, fon(c, phrase(donnees, e).texte)),
-          h('small', {}, [quelJour(e.creeLe), e.statut === 'accepte' ? fcfa(e.prix) : e.decision?.motif?.toLowerCase()].filter(Boolean).join(', '))), pastille(etat(e))))));
+          h('small', {}, [quelJour(e.creeLe), e.statut === 'accepte' ? fcfa(e.prix) : motifDe(e)].filter(Boolean).join(', '))), pastille(etat(e))))));
     }),
     !donnees.conserverVoix && h('p', { className: 'doux' }, 'Le son est effacé une heure après la décision. La phrase, la date et la somme restent.')];
 }

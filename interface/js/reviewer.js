@@ -19,12 +19,15 @@ export function file({ donnees }) {
       h('td', { className: 'pc' }, c.titre), h('td', { className: 'pc' }, secondes(e.dureeMs)), h('td', { className: 'pc' }, Quand(e.creeLe)), h('td', { className: 'fin' }, jouer(`#ecoute/${e.id}`, t.texte))); })))];
 }
 
-let ecoute = null; // { id, entendu, rejet }
+let ecoute = null; // { id, revisionId, entendu, mode: null | 'rejeter' | 'corriger' }
 export function poste({ donnees, api, args, aller, actualiser }) {
   const e = donnees.elements.find((x) => x.id === args[0] && !x.retireLe && !x.effaceLe);
   const c = e && M.campagneDe(donnees, e.campagneId);
   if (!c) return affiche('ciel', 'ciel', 'Cette voix n\'est plus là', 'Elle a été effacée ou retirée par la personne qui l\'a envoyée.', bouton('Revenir à la file', { href: '#a-verifier', genre: 'encre grand' }));
-  if (ecoute?.id !== e.id) { arreterLecture(); ecoute = { id: e.id, entendu: false, rejet: false }; }
+  if (ecoute?.id !== e.id || ecoute?.revisionId !== e.revisionId) {
+    arreterLecture();
+    ecoute = { id: e.id, revisionId: e.revisionId, entendu: false, mode: null };
+  }
   const t = phraseDe(donnees, e);
   const file1 = enAttente(donnees, args[1]);
   const ouverte = e.statut === 'envoye';
@@ -33,31 +36,38 @@ export function poste({ donnees, api, args, aller, actualiser }) {
     ecoute.occupe = true;
     try {
       const suivante = file1.find((x) => x.id !== e.id); // choisie avant la décision : la file change ensuite
-      await api.decider(e.id, choix);
+      await api.decider(e.id, { ...choix, revision: e.revisionId });
       arreterLecture();
-      dire(choix.accepte ? `Voix acceptée, ${fcfa(e.prix)}.` : `Voix rejetée : ${choix.motif.toLowerCase()}.`, { libelle: 'Annuler', faire: () => essayer(async () => { await api.annuler(e.id); aller(`ecoute/${e.id}`); }) });
+      const message = choix.resultat === 'accepte' ? `Voix acceptée, ${fcfa(e.prix)}.`
+        : choix.resultat === 'a_corriger' ? `Correction demandée : ${choix.motif.toLowerCase()}.`
+          : `Voix rejetée : ${choix.motif.toLowerCase()}.`;
+      dire(message, { libelle: 'Annuler', faire: () => essayer(async () => { await api.annuler(e.id); aller(`ecoute/${e.id}`); }) });
       aller(suivante ? `ecoute/${suivante.id}${args[1] ? `/${args[1]}` : ''}` : 'a-verifier');
     } finally { if (ecoute) ecoute.occupe = false; }
   });
-  const { entendu, rejet } = ecoute;
+  const { entendu, mode } = ecoute;
   return h('section', { className: 'poste' },
     h('div', { className: 'haut' }, h('a', { href: ouverte ? '#a-verifier' : '#decisions', className: 'croix', 'aria-label': 'Quitter l\'écoute' }, icone('non')), h('span', {}, c.titre), h('span', {}, ouverte ? `${file1.length} restante${file1.length > 1 ? 's' : ''}` : '')),
-    h('div', { className: 'attendue' }, h('p', { className: 'doux' }, 'Phrase attendue'), h('h1', { className: t.texte.length > 45 ? 'longue' : '' }, fon(c, t.texte)), t.traduction && h('p', {}, t.traduction), M.alertes(e).map((a) => pastille('prudence', a))),
+    h('div', { className: 'attendue' }, h('p', { className: 'doux' }, 'Phrase attendue'), h('h1', { className: t.texte.length > 45 ? 'longue' : '' }, fon(c, t.texte)), t.traduction && h('p', {}, t.traduction), M.alertes(e).map((a) => pastille('prudence', a)),
+      e.revisionNumero > 1 && pastille('refaire', `Nouvelle prise, révision ${e.revisionNumero}`)),
     lecteur({
-      cle: e.id, id: 'ecouter', cretes: e.cretes, dureeMs: e.dureeMs, mime: e.mime, lireOctets: () => api.lireAudio(e.id), entendu,
-      surFin: () => { if (ecoute?.id === e.id) { ecoute.entendu = true; actualiser(); } },
+      cle: `${e.id}-${e.revisionId}`, id: 'ecouter', cretes: e.cretes, dureeMs: e.dureeMs, mime: e.mime, lireOctets: () => api.lireAudio(e.id), entendu,
+      surFin: () => { if (ecoute?.id === e.id && ecoute?.revisionId === e.revisionId) { ecoute.entendu = true; actualiser(); } },
     }),
     !ouverte ? h('div', { className: 'decision' }, pastille(e.statut, e.decision.motif))
       // La décision est bloquée tant que l'enregistrement n'a pas été écouté jusqu'au bout.
-      : h('div', { className: 'decision' }, h('p', { className: 'fort' }, rejet ? 'Que faut-il corriger ?' : entendu ? 'La voix dit-elle bien cette phrase ?' : 'Écoutez jusqu\'au bout pour décider'),
-        rejet ? h('div', { className: 'motifs' }, M.MOTIFS.map((motif, i) => h('button', { type: 'button', id: `motif-${i}`, clic: () => trancher({ accepte: false, motif }) }, motif)), bouton('Retour', { id: 'retour', genre: 'texte', clic: () => { ecoute.rejet = false; actualiser(); } }))
-          : h('div', { className: 'paire' }, bouton('Rejeter', { id: 'rejeter', genre: 'contour grand', i: 'non', disabled: !entendu, clic: () => { ecoute.rejet = true; actualiser(); $('motif-0')?.focus({ preventScroll: true }); } }),
-            bouton('Accepter', { id: 'accepter', genre: 'grand', i: 'oui', disabled: !entendu, clic: () => trancher({ accepte: true }) })),
-        h('p', { className: 'doux pc' }, 'Au clavier : Espace pour écouter, A pour accepter, R pour rejeter')));
+      : h('div', { className: 'decision' }, h('p', { className: 'fort' }, mode === 'rejeter' ? 'Pourquoi rejeter cette voix ?' : mode === 'corriger' ? 'Que faut-il corriger ?' : entendu ? 'La voix dit-elle bien cette phrase ?' : 'Écoutez jusqu\'au bout pour décider'),
+        mode ? h('div', { className: 'motifs' },
+          M.MOTIFS.map((motif, i) => h('button', { type: 'button', id: `motif-${i}`, clic: () => trancher({ resultat: mode === 'rejeter' ? 'rejete' : 'a_corriger', motif }) }, motif)),
+          bouton('Retour', { id: 'retour', genre: 'texte', clic: () => { ecoute.mode = null; actualiser(); } }))
+          : [h('div', { className: 'paire' }, bouton('Rejeter', { id: 'rejeter', genre: 'contour grand', i: 'non', disabled: !entendu, clic: () => { ecoute.mode = 'rejeter'; actualiser(); $('motif-0')?.focus({ preventScroll: true }); } }),
+            bouton('Accepter', { id: 'accepter', genre: 'grand', i: 'oui', disabled: !entendu, clic: () => trancher({ resultat: 'accepte' }) })),
+            bouton('À corriger', { id: 'corriger', genre: 'contour', i: 'refaire', disabled: !entendu, clic: () => { ecoute.mode = 'corriger'; actualiser(); $('motif-0')?.focus({ preventScroll: true }); } })],
+        h('p', { className: 'doux pc' }, 'Au clavier : Espace pour écouter, A pour accepter, R pour rejeter, C pour demander une correction')));
 }
 addEventListener('keydown', (ev) => {
   if (!location.hash.startsWith('#ecoute/') || ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey) return;
-  const cible = { a: 'accepter', r: 'rejeter', ' ': 'ecouter' }[ev.key.toLowerCase()];
+  const cible = { a: 'accepter', r: 'rejeter', c: 'corriger', ' ': 'ecouter' }[ev.key.toLowerCase()];
   if (!cible || (ev.key === ' ' && ev.target.closest?.('button,a'))) return;
   ev.preventDefault();
   $(cible)?.click();

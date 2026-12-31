@@ -20,6 +20,14 @@ class Refus extends Error {
 const EQUIPE: Role[] = ['reviewer', 'responsable'];
 const UUID = { type: 'string', format: 'uuid' } as const;
 const avecId = { type: 'object', required: ['id'], properties: { id: UUID } } as const;
+const avecElementRevision = { type: 'object', required: ['id', 'revisionId'], properties: { id: UUID, revisionId: UUID } } as const;
+const audioQuery = {
+  type: 'object', required: ['dureeMs', 'cretes'],
+  properties: {
+    dureeMs: { type: 'integer', minimum: M.DUREE_MIN_MS, maximum: M.DUREE_MAX_MS + 1000 },
+    cretes: { type: 'string', pattern: '^([01](\\.[0-9]{1,2})?(,[01](\\.[0-9]{1,2})?){0,39})?$' },
+  },
+} as const;
 const corps = (properties: Record<string, object>, required = Object.keys(properties)) =>
   ({ type: 'object', additionalProperties: false, required, properties });
 const texte = (maxLength: number, minLength = 1) => ({ type: 'string', minLength, maxLength });
@@ -267,7 +275,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
     const revision = `${moi.role}-${(await base.query('select last_value from revision')).rows[0].last_value}`;
     if (req.query.depuis === revision) return rep.code(204).send();
     const chef = moi.role === 'responsable';
-    const [campagnes, etatsCampagnes, accords, elements, membres, invitations] = await Promise.all([
+    const [campagnes, etatsCampagnes, accords, elements, contributions, revisions, membres, invitations] = await Promise.all([
       // Un brouillon ou une campagne seulement configurée reste invisible aux autres rôles.
       base.query(`select id, titre, description, langue, prix, devise, textes_relus as "textesRelus", taches, accord_texte as "accordTexte", etat, cree_le as "creeLe"
         from campagnes where espace_id = $1 and ($2 or etat not in ('draft', 'configured')) order by cree_le`, [moi.espaceId, chef]),
@@ -278,15 +286,28 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
           a.donne_le as "donneLe", a.retire_le as "retireLe"
         from accords a join membres m on m.id = a.contributeur_id join campagnes c on c.id = a.campagne_id
         where c.espace_id = $1 and ($2 or a.contributeur_id = $3) order by a.donne_le`, [moi.espaceId, chef, moi.id]),
-      // Le reviewer juge une voix, pas une personne : il ne reçoit pas le nom.
-      base.query(`select e.id, e.campagne_id as "campagneId", e.tache_id as "tacheId", e.contributeur_id as "contributeurId",
+      // Le reviewer juge une voix, pas une personne : il ne reçoit ni le nom ni l'identité complète.
+      base.query(`select e.id, e.contribution_id as "contributionId", e.revision_courante_id as "revisionId", r.numero as "revisionNumero",
+          (select count(*)::int from revisions rr where rr.element_id = e.id) as "nombreRevisions",
+          e.campagne_id as "campagneId", e.tache_id as "tacheId", e.type, e.contributeur_id as "contributeurId",
           case when $4 = 'reviewer' then 'Contributeur ' || left(md5(e.contributeur_id), 4) else m.nom end as "contributeurNom",
-          e.accord_id as "accordId", e.prix, e.devise, e.statut, 'microphone' as source, e.mime, e.duree_ms as "dureeMs", e.octets, e.sha256, e.cretes,
-          e.cree_le as "creeLe", e.retire_le as "retireLe", e.fichier_efface_le as "effaceLe",
-          case when e.decide_le is null then null else json_build_object('resultat', e.statut, 'motif', coalesce(e.motif, ''), 'le', e.decide_le,
-            'parMoi', (select d.auteur_id from decisions d where d.element_id = e.id order by d.id desc limit 1) is not distinct from $3) end as decision
-        from elements e join membres m on m.id = e.contributeur_id join campagnes c on c.id = e.campagne_id
-        where c.espace_id = $1 and ($2 or e.contributeur_id = $3) order by e.cree_le`, [moi.espaceId, moi.role !== 'contributeur', moi.id, moi.role]),
+          e.accord_id as "accordId", e.prix, e.devise, r.statut, r.motif, 'microphone' as source, r.mime, r.duree_ms as "dureeMs",
+          r.octets, r.sha256, r.cretes, r.soumise_le as "creeLe", e.retire_le as "retireLe", r.fichier_efface_le as "effaceLe",
+          case when r.statut = 'envoye' then null else json_build_object('resultat', r.statut, 'motif', coalesce(r.motif, ''), 'le', r.decide_le,
+            'revisionId', r.id,
+            'parMoi', (select d.auteur_id from decisions d where d.revision_id = r.id order by d.id desc limit 1) is not distinct from $3) end as decision
+        from elements e join revisions r on r.id = e.revision_courante_id join membres m on m.id = e.contributeur_id
+          join campagnes c on c.id = e.campagne_id
+        where c.espace_id = $1 and ($2 or e.contributeur_id = $3) order by r.soumise_le`, [moi.espaceId, moi.role !== 'contributeur', moi.id, moi.role]),
+      base.query(`select co.id, co.campagne_id as "campagneId", co.tache_id as "tacheId", co.contributeur_id as "contributeurId",
+          co.accord_id as "accordId", co.soumise_le as "soumiseLe"
+        from contributions co join campagnes c on c.id = co.campagne_id
+        where c.espace_id = $1 and ($2 or co.contributeur_id = $3) order by co.soumise_le`, [moi.espaceId, moi.role !== 'contributeur', moi.id]),
+      base.query(`select r.id, r.element_id as "elementId", r.numero, r.est_courante as "estCourante", r.statut, r.motif,
+          r.motif_changement as "motifChangement", r.sha256, r.duree_ms as "dureeMs", r.octets, r.mime,
+          r.soumise_le as "soumiseLe", r.decide_le as "decideLe", r.fichier_efface_le as "effaceLe"
+        from revisions r join elements e on e.id = r.element_id join campagnes c on c.id = e.campagne_id
+        where c.espace_id = $1 and ($2 or e.contributeur_id = $3) order by r.element_id, r.numero`, [moi.espaceId, moi.role !== 'contributeur', moi.id]),
       chef ? base.query(`select m.id, m.nom, a.role, u.email as courriel from membres m join appartenances a on a.membre_id = m.id join auth_user u on u.id = m.id
         where a.espace_id = $1 and m.desactive_le is null order by m.cree_le`, [moi.espaceId]) : null,
       chef ? base.query(`select code, role, places, utilisees, expire_le as "expireLe" from invitations
@@ -298,7 +319,15 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
       historique.get(campagneId)!.push(evenement);
     }
     const campagnesAvecHistorique = campagnes.rows.map((c: any) => ({ ...c, historique: historique.get(c.id) ?? [] }));
-    return { revision, copieDeSecours: Boolean(copies), conserverVoix: config.conserverVoix, campagnes: campagnesAvecHistorique, accords: accords.rows, elements: elements.rows, membres: membres?.rows ?? [], invitations: invitations?.rows ?? [] };
+    const parContribution = new Map<string, any[]>();
+    for (const e of elements.rows) {
+      const liste = parContribution.get(e.contributionId) || [];
+      liste.push(e);
+      parContribution.set(e.contributionId, liste);
+    }
+    const avecEtat = contributions.rows.map((co: any) => ({ ...co, etat: M.etatContribution(parContribution.get(co.id) || []) }));
+    return { revision, copieDeSecours: Boolean(copies), conserverVoix: config.conserverVoix, campagnes: campagnesAvecHistorique, accords: accords.rows,
+      contributions: avecEtat, elements: elements.rows, revisions: revisions.rows, membres: membres?.rows ?? [], invitations: invitations?.rows ?? [] };
   });
 
   // ---------- Campagnes et accords ----------
@@ -378,7 +407,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
   app.put<{ Params: { id: string }; Querystring: { campagne: string; tache: string; dureeMs: number; cretes: string }; Body: Buffer }>('/api/elements/:id', {
     bodyLimit: TAILLE_MAX,
     schema: { params: avecId, querystring: { type: 'object', required: ['campagne', 'tache', 'dureeMs', 'cretes'],
-      properties: { campagne: UUID, tache: texte(10), dureeMs: { type: 'integer', minimum: M.DUREE_MIN_MS, maximum: M.DUREE_MAX_MS + 1000 }, cretes: { type: 'string', pattern: '^([01](\\.[0-9]{1,2})?(,[01](\\.[0-9]{1,2})?){0,39})?$' } } } },
+      properties: { campagne: UUID, tache: texte(10), ...audioQuery.properties } } },
   }, async (req, rep) => {
     const moi = await exiger(req, 'contributeur');
     const { campagne, tache, dureeMs, cretes } = req.query;
@@ -390,6 +419,9 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
       throw new Refus(409, 'Cet enregistrement existe déjà.');
     }
     const fichier = `${randomUUID()}.${format.ext}`;
+    const revisionId = randomUUID();
+    const sha256 = createHash('sha256').update(req.body).digest('hex');
+    const cretesJson = JSON.stringify(cretes ? cretes.split(',').map(Number) : []);
     await voix.ecrire(fichier, req.body);
     try {
       await ecrire(async (c) => {
@@ -401,40 +433,128 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
         // Le verrou empêche un retrait de l'accord pendant l'envoi.
         const { rows: [accord] } = await c.query('select id from accords where campagne_id = $1 and contributeur_id = $2 and retire_le is null for update', [campagne, moi.id]);
         if (!accord) throw new Refus(403, 'Votre accord est obligatoire avant tout envoi.');
-        await c.query(`insert into elements (id, campagne_id, tache_id, contributeur_id, accord_id, prix, devise, mime, duree_ms, octets, sha256, cretes, fichier)
-          values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
-        [req.params.id, campagne, tache, moi.id, accord.id, camp.prix, camp.devise, format.mime, dureeMs, req.body.length,
-          createHash('sha256').update(req.body).digest('hex'), JSON.stringify(cretes ? cretes.split(',').map(Number) : []), fichier]);
+        const contributionId = randomUUID();
+        await c.query('insert into contributions (id, campagne_id, tache_id, contributeur_id, accord_id) values ($1, $2, $3, $4, $5)',
+          [contributionId, campagne, tache, moi.id, accord.id]);
+        // La clé étrangère vers la révision est différée : l'élément et sa première révision naissent ensemble.
+        await c.query(`insert into elements (id, campagne_id, tache_id, contributeur_id, accord_id, prix, devise, contribution_id, revision_courante_id,
+            type, statut, mime, duree_ms, octets, sha256, cretes, fichier)
+          values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'audio', 'envoye', $10, $11, $12, $13, $14, $15)`,
+        [req.params.id, campagne, tache, moi.id, accord.id, camp.prix, camp.devise, contributionId, revisionId,
+          format.mime, dureeMs, req.body.length, sha256, cretesJson, fichier]);
+        await c.query(`insert into revisions (id, element_id, numero, soumise_par, mime, duree_ms, octets, sha256, cretes, fichier)
+          values ($1, $2, 1, $3, $4, $5, $6, $7, $8, $9)`,
+        [revisionId, req.params.id, moi.id, format.mime, dureeMs, req.body.length, sha256, cretesJson, fichier]);
       });
     } catch (e) { await voix.supprimer(fichier); throw e; }
     return rep.code(201).send({ ok: true });
   });
 
+  // Une correction ou une nouvelle prise après rejet crée une révision du même élément.
+  app.put<{ Params: { id: string; revisionId: string }; Querystring: { dureeMs: number; cretes: string }; Body: Buffer }>('/api/elements/:id/revisions/:revisionId', {
+    bodyLimit: TAILLE_MAX,
+    schema: { params: avecElementRevision, querystring: audioQuery },
+  }, async (req, rep) => {
+    const moi = await exiger(req, 'contributeur');
+    const { id: elementId, revisionId } = req.params;
+    const { dureeMs, cretes } = req.query;
+    const format = Buffer.isBuffer(req.body) && formatAudio(req.body);
+    if (!format) throw new Refus(415, 'Ce format audio n\'est pas accepté.');
+    const existante = await base.query(`select r.element_id, r.est_courante, e.contributeur_id
+      from revisions r join elements e on e.id = r.element_id where r.id = $1`, [revisionId]);
+    if (existante.rowCount) {
+      const r = existante.rows[0];
+      if (r.element_id !== elementId || r.contributeur_id !== moi.id) throw new Refus(409, 'Cette révision existe déjà.');
+      if (r.est_courante) return { ok: true }; // seul l'envoi a été répété après une coupure
+      throw new Refus(409, 'Cette révision a déjà été remplacée.');
+    }
+    const fiche = await base.query(`select e.contributeur_id, e.retire_le, r.statut, c.etat as campagne_etat
+      from elements e join revisions r on r.id = e.revision_courante_id join campagnes c on c.id = e.campagne_id
+      where e.id = $1 and c.espace_id = $2`, [elementId, moi.espaceId]);
+    if (!fiche.rowCount || fiche.rows[0].contributeur_id !== moi.id) throw new Refus(404, 'Cet enregistrement n\'existe pas.');
+    if (fiche.rows[0].campagne_etat === 'draft') throw new Refus(404, 'Cet enregistrement n\'existe pas.');
+    if (!M.campagneOuverte(fiche.rows[0].campagne_etat)) throw new Refus(409, M.messageCampagneNonOuverte(fiche.rows[0].campagne_etat));
+    if (fiche.rows[0].retire_le) throw new Refus(409, 'Cette voix a été retirée.');
+    if (!['rejete', 'a_corriger'].includes(fiche.rows[0].statut)) throw new Refus(409, 'Cette voix n\'est pas à corriger.');
+    const fichier = `${randomUUID()}.${format.ext}`;
+    const sha256 = createHash('sha256').update(req.body).digest('hex');
+    const cretesJson = JSON.stringify(cretes ? cretes.split(',').map(Number) : []);
+    await voix.ecrire(fichier, req.body);
+    let cree = false;
+    try {
+      cree = await ecrire(async (c) => {
+        // Le verrou partagé empêche une pause ou une fin de campagne pendant l'écriture de la révision.
+        const { rows: [camp] } = await c.query(`select c.etat from campagnes c join elements e on e.campagne_id = c.id
+          where e.id = $1 and c.espace_id = $2 for share of c`, [elementId, moi.espaceId]);
+        if (!camp) throw new Refus(404, 'Cet enregistrement n\'existe pas.');
+        if (camp.etat === 'draft') throw new Refus(404, 'Cet enregistrement n\'existe pas.');
+        if (!M.campagneOuverte(camp.etat)) throw new Refus(409, M.messageCampagneNonOuverte(camp.etat));
+        const { rows: [e] } = await c.query(`select e.id, e.campagne_id, e.accord_id, e.contributeur_id, e.retire_le,
+            r.id as revision_id, r.numero, r.statut, r.motif
+          from elements e join revisions r on r.id = e.revision_courante_id join campagnes c on c.id = e.campagne_id
+          where e.id = $1 and c.espace_id = $2 for update of e, r`, [elementId, moi.espaceId]);
+        if (!e || e.contributeur_id !== moi.id) throw new Refus(404, 'Cet enregistrement n\'existe pas.');
+        if (e.retire_le) throw new Refus(409, 'Cette voix a été retirée.');
+        // Le verrou empêche un retrait de l'accord pendant la correction.
+        const { rows: [accord] } = await c.query('select id from accords where id = $1 and retire_le is null for update', [e.accord_id]);
+        if (!accord) throw new Refus(403, 'Votre accord est obligatoire avant tout envoi.');
+        const deja = await c.query('select element_id, est_courante from revisions where id = $1', [revisionId]);
+        if (deja.rowCount) {
+          if (deja.rows[0].element_id !== elementId) throw new Refus(409, 'Cette révision existe déjà.');
+          if (deja.rows[0].est_courante) return false;
+          throw new Refus(409, 'Cette révision a déjà été remplacée.');
+        }
+        const audio = { source: 'microphone', mime: format.mime, dureeMs, octets: req.body.length, sha256, cretes: cretes ? cretes.split(',').map(Number) : [] };
+        const suivante = M.nouvelleRevision({ id: e.id, statut: e.statut, revisionNumero: e.numero }, audio, { revisionId, maintenant: new Date().toISOString() });
+        await c.query('update revisions set est_courante = false where id = $1', [e.revision_id]);
+        await c.query(`insert into revisions (id, element_id, numero, soumise_par, motif_changement, mime, duree_ms, octets, sha256, cretes, fichier)
+          values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+        [revisionId, e.id, suivante.revisionNumero, moi.id, e.motif, format.mime, Math.round(dureeMs), req.body.length, sha256, cretesJson, fichier]);
+        await c.query(`update elements set revision_courante_id = $2, statut = 'envoye', motif = null, decide_le = null,
+            mime = $3, duree_ms = $4, octets = $5, sha256 = $6, cretes = $7, fichier = $8, fichier_efface_le = null, copie_le = null
+          where id = $1`,
+        [e.id, revisionId, format.mime, Math.round(dureeMs), req.body.length, sha256, cretesJson, fichier]);
+        return true;
+      });
+    } catch (e) { await voix.supprimer(fichier); throw e; }
+    if (!cree) { await voix.supprimer(fichier); return { ok: true }; }
+    return rep.code(201).send({ ok: true });
+  });
+
   app.get<{ Params: { id: string } }>('/api/elements/:id/audio', { schema: { params: avecId } }, async (req, rep) => {
     const moi = await exiger(req);
-    const { rows: [e] } = await base.query(`select e.fichier, e.mime, e.contributeur_id from elements e join campagnes c on c.id = e.campagne_id
-      where e.id = $1 and c.espace_id = $2 and e.retire_le is null and e.fichier_efface_le is null`, [req.params.id, moi.espaceId]);
+    const { rows: [e] } = await base.query(`select r.fichier, r.mime, e.contributeur_id
+      from elements e join revisions r on r.id = e.revision_courante_id join campagnes c on c.id = e.campagne_id
+      where e.id = $1 and c.espace_id = $2 and e.retire_le is null and r.fichier_efface_le is null`, [req.params.id, moi.espaceId]);
     if (!e || (moi.role === 'contributeur' && e.contributeur_id !== moi.id)) throw new Refus(404, 'Cet enregistrement n\'est pas disponible.');
     return rep.type(e.mime).send(await voix.lire(e.fichier));
   });
 
-  /** Relit l'enregistrement en le verrouillant : deux reviewers ne peuvent pas décider en même temps. */
+  /** Relit la révision courante en la verrouillant : deux reviewers ne peuvent pas décider en même temps. */
   async function verrouiller(c: Client, id: string, moi: Membre) {
-    const { rows: [e] } = await c.query(`select e.id, e.statut, e.contributeur_id, e.fichier_efface_le from elements e join campagnes c on c.id = e.campagne_id
-      where e.id = $1 and c.espace_id = $2 and e.retire_le is null for update of e`, [id, moi.espaceId]);
+    const { rows: [e] } = await c.query(`select e.id, e.contributeur_id, r.id as revision_id, r.statut, r.motif, r.fichier_efface_le
+      from elements e join revisions r on r.id = e.revision_courante_id join campagnes c on c.id = e.campagne_id
+      where e.id = $1 and c.espace_id = $2 and e.retire_le is null for update of e, r`, [id, moi.espaceId]);
     if (!e) throw new Refus(404, 'Cet enregistrement n\'est plus disponible.');
     if (e.contributeur_id === moi.id) throw new Refus(403, 'Vous ne pouvez pas vérifier votre propre voix.');
     return e;
   }
-  app.post<{ Params: { id: string }; Body: { accepte: boolean; motif: string } }>('/api/elements/:id/decision', {
-    schema: { params: avecId, body: corps({ accepte: { type: 'boolean' }, motif: texte(200, 0) }) },
+  app.post<{ Params: { id: string }; Body: { accepte?: boolean; resultat?: string; motif?: string; revision?: string } }>('/api/elements/:id/decision', {
+    schema: { params: avecId, body: corps({ accepte: { type: 'boolean' }, resultat: { enum: M.RESULTATS }, motif: texte(200, 0), revision: UUID }, []) },
   }, async (req) => {
     const moi = await exiger(req, ...EQUIPE);
     await ecrire(async (c) => {
       const e = await verrouiller(c, req.params.id, moi);
-      const { statut, decision } = M.decider(e, { accepte: req.body.accepte, motif: req.body.motif.trim() }, new Date().toISOString());
-      await c.query('update elements set statut = $2, motif = $3, decide_le = $4 where id = $1', [e.id, statut, decision.motif || null, decision.le]);
-      await c.query('insert into decisions (element_id, auteur_id, resultat, motif) values ($1, $2, $3, $4)', [e.id, moi.id, statut, decision.motif || null]);
+      if (req.body.revision && req.body.revision !== e.revision_id) throw new Refus(409, 'Cette voix a changé de révision. Rechargez la page.');
+      const { statut, decision } = M.decider(e, {
+        accepte: req.body.accepte, resultat: req.body.resultat, motif: (req.body.motif || '').trim(),
+      }, new Date().toISOString());
+      await c.query('update revisions set statut = $2, motif = $3, decide_le = $4 where id = $1 and element_id = $5',
+        [e.revision_id, statut, decision.motif || null, decision.le, e.id]);
+      await c.query('update elements set statut = $2, motif = $3, decide_le = $4 where id = $1',
+        [e.id, statut, decision.motif || null, decision.le]);
+      await c.query('insert into decisions (element_id, revision_id, auteur_id, resultat, motif) values ($1, $2, $3, $4, $5)',
+        [e.id, e.revision_id, moi.id, statut, decision.motif || null]);
     });
     return { ok: true };
   });
@@ -444,10 +564,11 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
       const e = await verrouiller(c, req.params.id, moi);
       if (e.statut === 'envoye') throw new Refus(409, 'Il n\'y a pas de décision à annuler.');
       if (e.fichier_efface_le) throw new Refus(409, 'La voix est déjà effacée. Cette décision ne peut plus être annulée.');
-      const { rows: [derniere] } = await c.query('select auteur_id from decisions where element_id = $1 order by id desc limit 1', [e.id]);
+      const { rows: [derniere] } = await c.query('select auteur_id from decisions where revision_id = $1 order by id desc limit 1', [e.revision_id]);
       if (derniere.auteur_id !== moi.id && moi.role !== 'responsable') throw new Refus(403, 'Seul l\'auteur de la décision ou un responsable peut l\'annuler.');
+      await c.query("update revisions set statut = 'envoye', motif = null, decide_le = null where id = $1", [e.revision_id]);
       await c.query("update elements set statut = 'envoye', motif = null, decide_le = null where id = $1", [e.id]);
-      await c.query("insert into decisions (element_id, auteur_id, resultat) values ($1, $2, 'annule')", [e.id, moi.id]);
+      await c.query("insert into decisions (element_id, revision_id, auteur_id, resultat) values ($1, $2, $3, 'annule')", [e.id, e.revision_id, moi.id]);
     });
     return { ok: true };
   });

@@ -54,7 +54,12 @@ export function ouvrirApi() {
     envoyer: ({ id, campagne, tacheId, audio }) => ecrire('PUT', `elements/${id}?${new URLSearchParams({
       campagne: campagne.id, tache: tacheId, dureeMs: Math.round(audio.dureeMs), cretes: audio.cretes.join(','),
     })}`, new Blob([audio.octets], { type: audio.mime.split(';')[0] })),
-    decider: (id, { accepte, motif = '' }) => ecrire('POST', `elements/${id}/decision`, { accepte, motif }),
+    corriger: ({ id, revisionId, audio }) => ecrire('PUT', `elements/${id}/revisions/${revisionId}?${new URLSearchParams({
+      dureeMs: Math.round(audio.dureeMs), cretes: audio.cretes.join(','),
+    })}`, new Blob([audio.octets], { type: audio.mime.split(';')[0] })),
+    decider: (id, { resultat, accepte, motif = '', revision }) => ecrire('POST', `elements/${id}/decision`, {
+      ...(resultat ? { resultat } : { accepte }), motif, ...(revision && { revision }),
+    }),
     annuler: (id) => ecrire('DELETE', `elements/${id}/decision`),
     lireAudio: (id) => demander('GET', `elements/${id}/audio`),
 

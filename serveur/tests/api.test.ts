@@ -51,6 +51,8 @@ const inviter = async (role: string, places = 1) => (await appeler(chef, 'POST',
 const webm = (n = 1) => Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(200, n)]);
 const envoyer = (p: Personne, tache: string, id: string = randomUUID(), corps = webm(), camp = campagne) => appeler(p, 'PUT',
   `elements/${id}?campagne=${camp}&tache=${tache}&dureeMs=1500&cretes=0.1,0.5`, corps, { 'content-type': 'audio/webm' }).then((r) => ({ ...r, id }));
+const corriger = (p: Personne, id: string, revisionId: string, corps = webm(2)) => appeler(p, 'PUT',
+  `elements/${id}/revisions/${revisionId}?dureeMs=1600&cretes=0.2,0.4`, corps, { 'content-type': 'audio/webm' });
 const donnees = async (p: Personne) => (await appeler(p, 'GET', 'donnees')).corps;
 const changerEtat = (id: string, etat: string, p: Personne = chef) => appeler(p, 'POST', `campagnes/${id}/etat`, { etat });
 const ouvrir = async (id: string) => {
@@ -77,7 +79,7 @@ before(async () => {
     COPIE_S3_URL: `http://127.0.0.1:${(s3.address() as any).port}/seau`, COPIE_S3_CLE_ID: 'id', COPIE_S3_CLE_SECRETE: 'secret', COPIE_MOT_DE_CHIFFREMENT: 'c'.repeat(40),
   });
   base = ouvrirBase(config.baseDeDonnees);
-  assert.equal((await migrer(base)).length, 5);
+  assert.equal((await migrer(base)).length, 6);
   assert.equal((await migrer(base)).length, 0, 'une migration ne se joue qu\'une fois');
   outils = { config, base, comptes: creerComptes(base, config), voix: await voixSurDisque(dossier), copies: creerCopies(config) };
   app = await creerApi(outils, { limite: 1000 });
@@ -284,9 +286,9 @@ test('sans conservation : la voix part après la revue, la décision et la somme
   const [un, deux, trois] = [await envoyer(lea, 't1'), await envoyer(lea, 't2'), await envoyer(lea, 't3')];
   await appeler(juge, 'POST', `elements/${un.id}/decision`, { accepte: true, motif: '' });
   assert.deepEqual(await terminerRevues(outils), { effacees: 0, expirees: 0 }, 'une heure pour corriger');
-  await base.query("update elements set decide_le = now() - interval '2 hours' where id = $1", [un.id]);
-  await base.query("update elements set cree_le = now() - interval '8 days' where id = $1", [deux.id]);
-  const { rows: [{ fichier }] } = await base.query('select fichier from elements where id = $1', [trois.id]);
+  await base.query("update revisions set decide_le = now() - interval '2 hours' where element_id = $1", [un.id]);
+  await base.query("update revisions set soumise_le = now() - interval '8 days' where element_id = $1", [deux.id]);
+  const { rows: [{ fichier }] } = await base.query('select fichier from revisions where element_id = $1', [trois.id]);
   await rm(join(dossier, fichier)); // comme une mise à jour sans volume
   assert.deepEqual(await terminerRevues(outils), { effacees: 1, expirees: 2 });
   assert.equal((await appeler(juge, 'GET', `elements/${un.id}/audio`)).code, 404);
@@ -295,6 +297,83 @@ test('sans conservation : la voix part après la revue, la décision et la somme
   assert.deepEqual(elements.map((e: any) => [e.statut, Boolean(e.effaceLe)]).sort(), [['accepte', true], ['rejete', true], ['rejete', true]]);
   assert.equal((await envoyer(lea, 't2')).code, 201, 'une phrase expirée peut être relue');
   assert.deepEqual(await terminerRevues(outils), { effacees: 0, expirees: 0 });
+});
+
+test('révisions : demander une correction, enregistrer une nouvelle prise, une seule somme due', async () => {
+  const nina = await inscrire(await inviter('contributeur'), 'mila');
+  assert.equal((await appeler(nina, 'POST', `campagnes/${campagne}/accord`)).code, 201);
+  const un = await envoyer(nina, 't1');
+  const deux = await envoyer(nina, 't2');
+  assert.equal(un.code, 201);
+  assert.equal(deux.code, 201);
+  const d0 = await donnees(nina);
+  assert.equal(d0.contributions.length, 2);
+  assert.ok(d0.contributions.every((c: any) => c.etat === 'en_verification'));
+  const e1 = d0.elements.find((e: any) => e.id === un.id);
+  assert.equal(e1.revisionNumero, 1);
+  assert.equal(e1.nombreRevisions, 1);
+  const r1 = e1.revisionId;
+
+  assert.equal((await appeler(juge, 'POST', `elements/${un.id}/decision`, { resultat: 'a_corriger', motif: '' })).code, 400, 'une correction a un motif');
+  assert.equal((await appeler(juge, 'POST', `elements/${un.id}/decision`, { resultat: 'a_corriger', motif: 'Bruit de fond', revision: r1 })).code, 200);
+  const d1 = await donnees(nina);
+  const apres1 = d1.elements.find((e: any) => e.id === un.id);
+  assert.equal(apres1.statut, 'a_corriger');
+  assert.equal(apres1.motif, 'Bruit de fond');
+  assert.equal(apres1.decision.resultat, 'a_corriger');
+  assert.equal(apres1.decision.revisionId, r1);
+  assert.equal(d1.contributions.find((c: any) => c.id === apres1.contributionId).etat, 'a_corriger');
+
+  // Seule la personne concernée corrige, avec l'identifiant de sa nouvelle révision.
+  const r2 = randomUUID();
+  assert.equal((await corriger(juge, un.id, r2)).code, 403);
+  assert.equal((await corriger(ada, un.id, r2)).code, 404);
+  assert.equal((await corriger(nina, un.id, r2)).code, 201);
+  assert.equal((await corriger(nina, un.id, r2)).code, 200, 'une coupure pendant l\'envoi ne crée pas de doublon');
+  const d2 = await donnees(nina);
+  const apres2 = d2.elements.find((e: any) => e.id === un.id);
+  assert.equal(apres2.statut, 'envoye');
+  assert.equal(apres2.motif, null);
+  assert.equal(apres2.revisionId, r2);
+  assert.equal(apres2.revisionNumero, 2);
+  assert.equal(apres2.nombreRevisions, 2);
+  assert.equal(apres2.decision, null);
+  assert.deepEqual(d2.revisions.filter((r: any) => r.elementId === un.id).map((r: any) => [r.numero, r.statut, r.motif]),
+    [[1, 'a_corriger', 'Bruit de fond'], [2, 'envoye', null]]);
+  assert.equal(d2.contributions.find((c: any) => c.id === apres2.contributionId).etat, 'en_verification');
+  assert.deepEqual((await appeler(juge, 'GET', `elements/${un.id}/audio`)).corps, webm(2));
+
+  assert.equal((await appeler(juge, 'POST', `elements/${un.id}/decision`, { resultat: 'accepte', motif: '', revision: r1 })).code, 409, 'une décision vise la révision courante');
+  assert.equal((await appeler(juge, 'POST', `elements/${un.id}/decision`, { resultat: 'accepte', motif: '', revision: r2 })).code, 200);
+  const d3 = await donnees(nina);
+  const accepte = d3.elements.find((e: any) => e.id === un.id);
+  assert.equal(accepte.statut, 'accepte');
+  assert.equal(accepte.decision.revisionId, r2);
+  assert.equal(d3.contributions.find((c: any) => c.id === accepte.contributionId).etat, 'acceptee');
+
+  // Un rejet aussi peut être suivi d'une nouvelle prise, sur le même élément.
+  const revDeux = (await donnees(nina)).elements.find((e: any) => e.id === deux.id).revisionId;
+  assert.equal((await appeler(juge, 'POST', `elements/${deux.id}/decision`, { resultat: 'rejete', motif: 'Phrase incomplète', revision: revDeux })).code, 200);
+  const r3 = randomUUID();
+  assert.equal((await corriger(nina, deux.id, r3)).code, 201);
+  const d4 = await donnees(nina);
+  const e2 = d4.elements.find((e: any) => e.id === deux.id);
+  assert.equal(e2.revisionNumero, 2);
+  assert.equal(e2.statut, 'envoye');
+  assert.equal((await appeler(juge, 'POST', `elements/${deux.id}/decision`, { resultat: 'accepte', motif: '', revision: e2.revisionId })).code, 200);
+
+  const final = await donnees(nina);
+  const ninaId = final.elements.find((e: any) => e.id === un.id).contributeurId;
+  const acceptes = final.elements.filter((e: any) => e.contributeurId === ninaId && e.statut === 'accepte');
+  assert.equal(acceptes.length, 2);
+  assert.deepEqual(await base.query(`select count(*)::int as nombre, sum(prix)::int as total from (
+      select distinct on (e.id) e.id, e.prix from elements e where e.contributeur_id = $1 and e.statut = 'accepte') s`, [ninaId]).then((r) => r.rows[0]),
+  { nombre: 2, total: 300 });
+
+  // La base refuse une seconde révision acceptée pour le même élément.
+  await assert.rejects(base.query(`insert into revisions (id, element_id, numero, soumise_par, mime, duree_ms, octets, sha256, cretes, fichier, statut, decide_le, est_courante)
+    select gen_random_uuid(), element_id, numero + 10, soumise_par, mime, duree_ms, octets, sha256, cretes, gen_random_uuid()::text, 'accepte', now(), false
+    from revisions where element_id = $1 and statut = 'accepte' limit 1`, [un.id]), /revisions_un_accepte/);
 });
 
 test('la dernière place d\'un lien ne sert qu\'à une personne', async () => {
@@ -360,6 +439,10 @@ test('pause et fin bloquent accord et envoi, la revue et l\'export continuent', 
   assert.equal((await appeler(ada, 'POST', `campagnes/${id}/accord`)).code, 201);
   const voix = await envoyer(ada, 't1', randomUUID(), webm(), id);
   assert.equal(voix.code, 201);
+  const voixACorriger = await envoyer(ada, 't3', randomUUID(), webm(), id);
+  assert.equal(voixACorriger.code, 201);
+  assert.equal((await appeler(juge, 'POST', `elements/${voixACorriger.id}/decision`, { resultat: 'a_corriger', motif: 'Bruit de fond' })).code, 200);
+  const revisionACorriger = (await donnees(ada)).elements.find((e: any) => e.id === voixACorriger.id).revisionId;
 
   // En pause : plus d'accord ni de voix, mais la voix déjà reçue reste consultable et modifiable.
   assert.equal((await changerEtat(id, 'paused')).code, 200);
@@ -370,6 +453,10 @@ test('pause et fin bloquent accord et envoi, la revue et l\'export continuent', 
   assert.equal(refusePause.code, 409);
   assert.match(refusePause.corps.message, /en pause/);
   assert.equal((await readdir(dossier)).length, fichiersAvant, 'un envoi refusé ne laisse pas de fichier');
+  const refuseCorrectionPause = await corriger(ada, voixACorriger.id, randomUUID());
+  assert.equal(refuseCorrectionPause.code, 409);
+  assert.match(refuseCorrectionPause.corps.message, /en pause/);
+  assert.equal((await readdir(dossier)).length, fichiersAvant, 'une correction refusée ne laisse pas de fichier');
   assert.equal((await appeler(juge, 'GET', `elements/${voix.id}/audio`)).code, 200);
   assert.equal((await appeler(juge, 'POST', `elements/${voix.id}/decision`, { accepte: true, motif: '' })).code, 200);
   const dChef = await donnees(chef);
@@ -385,6 +472,12 @@ test('pause et fin bloquent accord et envoi, la revue et l\'export continuent', 
   const refuseFin = await envoyer(ada, 't3', randomUUID(), webm(), id);
   assert.equal(refuseFin.code, 409);
   assert.match(refuseFin.corps.message, /terminée/);
+  const fichiersAvantCorrectionFin = (await readdir(dossier)).length;
+  const refuseCorrectionFin = await corriger(ada, voixACorriger.id, randomUUID());
+  assert.equal(refuseCorrectionFin.code, 409);
+  assert.match(refuseCorrectionFin.corps.message, /terminée/);
+  assert.equal((await readdir(dossier)).length, fichiersAvantCorrectionFin, 'une correction refusée ne laisse pas de fichier');
+  assert.ok(revisionACorriger, 'la voix à corriger garde sa révision');
   assert.equal((await appeler(nina, 'POST', `campagnes/${id}/accord`)).code, 409);
   assert.equal((await changerEtat(id, 'open')).code, 400, 'une campagne terminée ne se rouvre pas');
   assert.equal((await changerEtat(id, 'paused')).code, 400);
@@ -423,11 +516,15 @@ test('la migration transforme les campagnes existantes en campagnes ouvertes', a
   } finally { await client.end(); }
   const pool = ouvrirBase(url.href);
   try {
-    assert.deepEqual(await migrer(pool), ['005_etats_campagnes.sql']);
+    assert.deepEqual(await migrer(pool), ['005_etats_campagnes.sql', '006_revisions.sql']);
     const { rows: [camp] } = await pool.query(`select etat from campagnes where id = '00000000-0000-0000-0000-000000000001'`);
     assert.equal(camp.etat, 'open');
     const { rows: hist } = await pool.query(`select precedent, etat, auteur_id from campagne_etats where campagne_id = '00000000-0000-0000-0000-000000000001'`);
     assert.deepEqual(hist, [{ precedent: null, etat: 'open', auteur_id: null }]);
+    const { rows: [tables] } = await pool.query(`select
+      (select count(*)::int from contributions) as contributions,
+      (select count(*)::int from revisions) as revisions`);
+    assert.deepEqual(tables, { contributions: 0, revisions: 0 }, 'la migration des révisions suit celle des campagnes');
   } finally {
     await pool.end();
     await admin.query(`drop database if exists ${nom} with (force)`);

@@ -119,7 +119,7 @@ export function avatar(nom) {
   const somme = [...nom].reduce((t, l) => t + l.codePointAt(0), 0);
   return h('span', { className: `avatar f-${COULEURS[somme % 4]}`, 'aria-hidden': 'true' }, ([...nom.trim()][0] || '?').toUpperCase());
 }
-const PASTILLES = { accepte: ['Acceptée', 'oui'], refaire: ['À refaire', 'refaire'], rejete: ['Rejetée', 'non'], envoye: ['En vérification', 'horloge'], prudence: ['', 'alerte'] };
+const PASTILLES = { accepte: ['Acceptée', 'oui'], refaire: ['À refaire', 'refaire'], a_corriger: ['À corriger', 'refaire'], rejete: ['Rejetée', 'non'], envoye: ['En vérification', 'horloge'], prudence: ['', 'alerte'] };
 export const pastille = (genre, texte) => h('span', { className: `pastille p-${genre}` }, icone(PASTILLES[genre][1]), texte || PASTILLES[genre][0]);
 export const champ = (id, libelle, { aide, suffixe, zone, ...props } = {}) => {
   const entree = h(zone ? 'textarea' : 'input', { id, ...(aide && { 'aria-describedby': `${id}-aide` }), ...props });
@@ -128,11 +128,11 @@ export const champ = (id, libelle, { aide, suffixe, zone, ...props } = {}) => {
 export const alerte = (texte = '', id = 'erreur') => h('p', { className: 'erreur', id, role: 'alert', hidden: !texte }, icone('alerte'), h('span', {}, texte));
 export function montrerErreur(texte, id = 'erreur') { const z = $(id); if (z) { z.querySelector('span').textContent = texte; z.hidden = !texte; } }
 
-/** Acceptées, à vérifier, rejetées. */
-export const barre = (n) => h('div', { className: 'barre', role: 'img', 'aria-label': `${n.accepte} acceptées, ${n.envoye} à vérifier, ${n.rejete} rejetées` },
-  ['accepte', 'envoye', 'rejete'].filter((s) => n[s]).map((s) => h('i', { className: `s-${s}`, style: `flex-grow:${n[s]}` })));
-export const legende = (n) => h('div', { className: 'legende' }, [['accepte', 'acceptée'], ['envoye', 'à vérifier'], ['rejete', 'rejetée']]
-  .map(([s, nom]) => h('span', {}, h('i', { className: `s-${s}` }), h('b', {}, nombre(n[s])), s !== 'envoye' && n[s] > 1 ? `${nom}s` : nom)));
+/** Acceptées, à vérifier, à corriger, rejetées. */
+export const barre = (n) => h('div', { className: 'barre', role: 'img', 'aria-label': `${n.accepte} acceptées, ${n.envoye} à vérifier, ${n.a_corriger || 0} à corriger, ${n.rejete} rejetées` },
+  ['accepte', 'envoye', 'a_corriger', 'rejete'].filter((s) => n[s]).map((s) => h('i', { className: `s-${s}`, style: `flex-grow:${n[s]}` })));
+export const legende = (n) => h('div', { className: 'legende' }, [['accepte', 'acceptée'], ['envoye', 'à vérifier'], ['a_corriger', 'à corriger'], ['rejete', 'rejetée']]
+  .map(([s, nom]) => h('span', {}, h('i', { className: `s-${s}` }), h('b', {}, nombre(n[s] || 0)), !['envoye', 'a_corriger'].includes(s) && n[s] > 1 ? `${nom}s` : nom)));
 export const pointsPhrases = (total, faites) => h('div', { className: 'etapes', role: 'img', 'aria-label': `${faites} phrases envoyées sur ${total}` },
   Array.from({ length: Math.min(total, 30) }, (_, i) => h('i', { className: i < Math.round((faites / total) * Math.min(total, 30)) ? 'faite' : '' })));
 export const tableau = (colonnes, lignes, props = {}) => h('table', props, h('thead', {}, h('tr', {}, colonnes.map((c) => h('th', { scope: 'col', className: c.classe || '' }, c.titre ?? c)))),

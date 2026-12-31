@@ -8,47 +8,56 @@ Le moteur est l'ensemble des règles qui font avancer une voix, de la campagne �
 |---|---|
 | Espace, membre, appartenance | `Workspace`, `User`, `Membership` |
 | Campagne, tâche (une phrase à lire) | `Campaign`, `CampaignTask` |
-| Élément (un enregistrement) | `ContributionItem` avec une seule `ContributionRevision` |
+| Contribution (enveloppe de soumission) | `Contribution` |
+| Élément (unité de travail) | `ContributionItem` |
+| Révision (fichier, empreinte et décision) | `ContributionRevision` |
 | Accord | `ConsentRecord` |
 | Décision | `ReviewDecision` |
 | Somme due (calculée, pas enregistrée) | `Payable` |
 
-## L'état d'un enregistrement
+## L'état d'un élément et de ses révisions
 
 ```mermaid
 stateDiagram-v2
   [*] --> envoyé: voix reçue
   envoyé --> accepté: décision
+  envoyé --> à_corriger: décision avec motif
   envoyé --> rejeté: décision avec motif, ou délai dépassé
   accepté --> envoyé: décision annulée
-  rejeté --> envoyé: décision annulée
+  à_corriger --> envoyé: décision annulée ou nouvelle révision
+  rejeté --> envoyé: décision annulée ou nouvelle révision
   accepté --> [*]
   rejeté --> [*]
 ```
 
-- Une décision s'annule tant que le son existe.
-- Après un rejet, la phrase est proposée de nouveau. La nouvelle prise est un nouvel enregistrement.
-- Le retrait de l'accord est un marqueur à part : il efface le son et sort l'enregistrement des exports, quel que soit son état.
+- Une décision s'annule tant que le son de la révision courante existe.
+- Après un rejet ou une demande de correction, la phrase est proposée de nouveau. La nouvelle prise est une **nouvelle révision du même élément** ; l'ancienne révision, son fichier et sa décision restent dans l'historique.
+- L'état d'une contribution (`acceptee`, `rejetee`, `a_corriger`, `en_verification`, `partiellement_acceptee`, `vide`) est calculé depuis ses éléments ; la contribution ne porte pas de décision propre.
+- Le retrait de l'accord est un marqueur à part : il efface les sons de toutes les révisions et sort l'élément des exports, quel que soit son état.
 
 ## Les règles déjà appliquées
 
 | Règle | Où elle est garantie |
 |---|---|
-| Pas d'envoi sans accord actif pour cette campagne | API, avec un verrou pendant l'envoi |
-| Un seul enregistrement actif par personne et par phrase | Contrainte de la base |
-| Le prix est figé à l'envoi | Colonne de l'enregistrement |
+| Pas d'envoi sans accord actif pour cette campagne | API, avec un verrou pendant l'envoi et la correction |
+| Un seul élément actif par personne et par phrase | Contrainte de la base |
+| Le prix est figé à l'envoi | Colonne de l'élément et de sa contribution |
+| Chaque décision désigne la révision exacte examinée | Colonne de la base |
+| Un élément ne peut avoir qu'une révision acceptée | Index unique de la base |
+| Un élément accepté crée au plus une somme due, même après plusieurs révisions | Index unique et calcul dédupliqué par élément |
 | Personne ne juge sa propre voix | API |
 | Deux reviewers ne décident pas en même temps | Verrou dans la base |
-| Un rejet a un motif | Règles du parcours |
+| Un rejet et une demande de correction ont un motif | Règles du parcours |
 | Une campagne suit `draft → configured → open → paused → completed`, plus `cancelled` et `archived` | Règles du parcours, API et base |
-| Aucun accord ni envoi tant que la campagne n'est pas ouverte | Règles du parcours et API |
-| La pause ou la fin bloque les nouvelles voix, pas la revue ni l'export | API et règles du parcours |
+| Aucun accord, envoi ou correction tant que la campagne n'est pas ouverte | Règles du parcours et API |
+| La pause ou la fin bloque les nouvelles voix et les corrections, pas la revue ni l'export | API et règles du parcours |
 | Une campagne se modifie seulement avant son ouverture | API |
 | L'historique des états d'une campagne ne se modifie pas | Déclencheur dans la base |
 | L'historique des décisions ne se modifie pas | Déclencheur dans la base |
-| Une somme n'est comptée qu'une fois | Calcul à partir des voix acceptées |
+| Une somme n'est comptée qu'une fois | Calcul à partir des éléments acceptés |
 | L'export exclut les voix rejetées ou retirées, et les noms | Règles du parcours |
-| Un envoi répété après une coupure ne crée pas de doublon | Identifiant choisi par le navigateur |
+| Un envoi ou une correction répété après une coupure ne crée pas de doublon | Identifiant choisi par le navigateur |
+| Une migration conserve les voix, décisions et retraits existants | Test de migration sur une base déjà remplie |
 
 L'écran bloque aussi la décision avant la fin de l'écoute. C'est une aide au reviewer, pas une garantie du serveur.
 
@@ -56,7 +65,6 @@ L'écran bloque aussi la décision avant la fin de l'écoute. C'est une aide au 
 
 | Sujet | Aujourd'hui | Attendu | Issue |
 |---|---|---|---|
-| Contribution | Un enregistrement seul | Contribution, éléments et révisions, avec « à corriger » (#3) | [#19](https://github.com/digitaleflex/ORQELYA/issues/19) |
 | Règles | Fixes après la création | Versions immuables et non rétroactives (#9) | [#21](https://github.com/digitaleflex/ORQELYA/issues/21) |
 | Revue | Tous les reviewers voient tout, et le responsable peut décider dans sa campagne | Affectation, et exclusion du gestionnaire (#10) | [#22](https://github.com/digitaleflex/ORQELYA/issues/22) |
 | Personne concernée | Toujours le contributeur | Personne, base juridique et consentement séparés (#5) | [#23](https://github.com/digitaleflex/ORQELYA/issues/23) |

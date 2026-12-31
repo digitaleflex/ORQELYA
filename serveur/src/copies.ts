@@ -41,13 +41,16 @@ export function creerCopies(config: Config): Copies | null {
 
 /** Efface les voix retirées, copie comprise. Un échec laisse la ligne à traiter : il est donc toujours repris. */
 export async function effacerVoixRetirees({ base, voix, copies }: Outils) {
-  const { rows } = await base.query('select id, fichier, copie_le from elements where retire_le is not null and fichier_efface_le is null');
+  const { rows } = await base.query(`select r.id, r.fichier, r.copie_le
+    from revisions r join elements e on e.id = r.element_id
+    where e.retire_le is not null and r.fichier_efface_le is null`);
   let oubliees = 0;
   for (const { id, fichier, copie_le: copie } of rows) {
     await voix.supprimer(fichier);
     if (copie && !copies) { oubliees += 1; continue; }
     if (copie) await copies!.supprimer(fichier);
-    await base.query('update elements set fichier_efface_le = now() where id = $1', [id]);
+    await base.query('update revisions set fichier_efface_le = now() where id = $1', [id]);
+    await base.query('update elements set fichier_efface_le = now() where revision_courante_id = $1', [id]);
   }
   if (oubliees) throw new Error(`${oubliees} voix retirées ont encore une copie de secours, mais les réglages COPIE_S3 manquent.`);
   return rows.length;
@@ -55,21 +58,32 @@ export async function effacerVoixRetirees({ base, voix, copies }: Outils) {
 
 export async function copierVoix({ base, voix, copies }: Outils) {
   if (!copies) return 0;
-  const { rows } = await base.query('select id, fichier from elements where copie_le is null and retire_le is null and fichier_efface_le is null order by cree_le limit 500');
+  const { rows } = await base.query(`select r.id, r.fichier from revisions r join elements e on e.id = r.element_id
+    where r.copie_le is null and e.retire_le is null and r.fichier_efface_le is null
+    order by r.soumise_le limit 500`);
   let faites = 0;
   for (const { id, fichier } of rows) {
     if (!await voix.existe(fichier)) continue; // retirée entre-temps, ou manquante et déjà signalée
     await copies.envoyer(fichier, await voix.lire(fichier));
-    const { rowCount } = await base.query('update elements set copie_le = now() where id = $1 and retire_le is null', [id]);
-    if (rowCount) faites += 1;
-    else await base.query('update elements set copie_le = now(), fichier_efface_le = null where id = $1', [id]); // accord retiré pendant l'envoi : à effacer au prochain passage
+    const { rowCount } = await base.query(`update revisions r set copie_le = now() from elements e
+      where r.id = $1 and e.id = r.element_id and e.retire_le is null`, [id]);
+    if (rowCount) {
+      await base.query('update elements set copie_le = now() where revision_courante_id = $1', [id]);
+      faites += 1;
+    } else {
+      // accord retiré pendant l'envoi : à effacer au prochain passage
+      await base.query('update revisions set copie_le = now() where id = $1', [id]);
+      await base.query('update elements set copie_le = now(), fichier_efface_le = null where revision_courante_id = $1', [id]);
+    }
   }
   return faites;
 }
 
 /** Au démarrage : remet les fichiers absents du disque à partir de leur copie. */
 export async function retrouverVoix({ base, voix, copies }: Outils) {
-  const { rows } = await base.query('select fichier, sha256, copie_le from elements where retire_le is null and fichier_efface_le is null');
+  const { rows } = await base.query(`select r.fichier, r.sha256, r.copie_le
+    from revisions r join elements e on e.id = r.element_id
+    where e.retire_le is null and r.fichier_efface_le is null`);
   const bilan = { retrouvees: 0, perdues: 0 };
   for (const { fichier, sha256, copie_le: copie } of rows) {
     if (await voix.existe(fichier)) continue;

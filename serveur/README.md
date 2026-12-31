@@ -67,6 +67,7 @@ L'application ne dépend pas d'EFLEX : l'image Docker, PostgreSQL et les variabl
 
 - Un responsable ou un reviewer entre toujours par invitation. Avec `INSCRIPTION_OUVERTE=oui`, chacun peut créer un compte contributeur. Personne ne peut juger sa propre voix.
 - Chaque décision et chaque annulation reste dans un historique que la base refuse de modifier.
+- Une voix rejetée ou à corriger peut être refaite par son contributeur : la nouvelle prise crée une révision du même élément. Un élément accepté n'est payé qu'une fois, même après plusieurs révisions.
 - Retirer son accord efface les voix et leurs copies, et les sort des exports suivants. Une somme déjà acceptée reste due. Cette règle est à valider.
 
 ## Travailler en local

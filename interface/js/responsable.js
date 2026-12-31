@@ -24,7 +24,7 @@ export function apercu({ donnees, moi }) {
     h('div', { className: 'grille deux' },
       h('a', { className: 'bloc f-mangue', href: '#sommes' }, h('p', { className: 'fort' }, 'À payer aux contributeurs', icone('fleche')), montant(n.du), h('p', {}, `${pluriel(personnes, 'personne')}, ${n.accepte} voix acceptée${n.accepte > 1 ? 's' : ''}`)),
       h('a', { className: 'bloc f-soleil', href: '#a-verifier' }, h('p', { className: 'fort' }, 'En attente de vérification', icone('fleche')), montant(n.envoye, 'voix'), h('p', {}, attendent.length ? `La plus ancienne attend depuis ${attente(attendent[0])}.` : 'Tout est vérifié.')),
-      carte('Campagnes en cours', h('div', { className: 'avancees' }, [...donnees.campagnes].reverse().slice(0, 6).map((c) => { const k = M.compter(deCampagne(donnees, c)); return h('a', { href: `#campagnes/${c.id}` }, h('span', {}, h('b', {}, c.titre), h('small', {}, `${k.accepte + k.envoye + k.rejete} voix`)), barre(k)); })), legende(n)),
+      carte('Campagnes en cours', h('div', { className: 'avancees' }, [...donnees.campagnes].reverse().slice(0, 6).map((c) => { const k = M.compter(deCampagne(donnees, c)); return h('a', { href: `#campagnes/${c.id}` }, h('span', {}, h('b', {}, c.titre), h('small', {}, `${k.accepte + k.envoye + k.rejete + k.a_corriger} voix`)), barre(k)); })), legende(n)),
       carte(`${nombre(total)} voix reçue${total > 1 ? 's' : ''} en sept jours`, h('div', { className: 'jours', role: 'img', 'aria-label': jours.map((j) => `${j.nom} ${j.combien}`).join(', ') },
         jours.map((j) => h('div', { className: j.combien === max && total ? 'fort' : '' }, h('b', {}, String(j.combien)), h('i', { style: `height:${Math.max(3, (j.combien / max) * 100)}%` }), h('small', {}, j.nom))))))];
 }
@@ -46,7 +46,7 @@ export function campagne({ donnees, api, args, actualiser }) {
   if (!c) return null;
   const miens = deCampagne(donnees, c);
   const n = M.compter(miens);
-  const recues = n.accepte + n.envoye + n.rejete;
+  const recues = n.accepte + n.envoye + n.a_corriger + n.rejete;
   const dues = M.sommesDues(miens);
   const retires = donnees.accords.filter((a) => a.campagneId === c.id && a.retireLe);
   const libelle = M.libelleEtatCampagne(c.etat);
@@ -87,8 +87,8 @@ export function campagne({ donnees, api, args, actualiser }) {
       carte('Contributeurs', dues.length ? h('ul', { className: 'lignes' }, dues.slice(0, tousVisibles ? undefined : 4).map((d) => h('li', {}, avatar(d.nom), h('b', { className: 'txt' }, d.nom), h('span', { className: 'doux' }, `${d.nombre} voix`), h('b', { className: 'num' }, fcfa(d.total)))))
         : h('p', { className: 'doux' }, 'Les sommes dues apparaîtront ici dès la première voix acceptée.'),
       dues.length > 4 && !tousVisibles && bouton(`Voir les ${dues.length} contributeurs`, { genre: 'texte', clic: () => { tousVisibles = true; actualiser(); } }))),
-    carte('Avancement par phrase', tableau(['Phrase', { titre: 'Voix reçues', classe: 'pc large' }, { titre: 'Acceptées', classe: 'num' }, { titre: 'À vérifier', classe: 'num pc' }, { titre: 'Rejetées', classe: 'num pc' }], M.couverture(c, miens).map((t) => h('tr', {},
-      h('th', { scope: 'row' }, fon(c, t.texte), h('small', {}, t.traduction), h('span', { className: 'tel' }, barre(t))), h('td', { className: 'pc large' }, barre(t)), h('td', { className: 'num' }, h('b', {}, String(t.accepte))), h('td', { className: 'num pc' }, String(t.envoye)), h('td', { className: 'num pc' }, String(t.rejete)))))),
+    carte('Avancement par phrase', tableau(['Phrase', { titre: 'Voix reçues', classe: 'pc large' }, { titre: 'Acceptées', classe: 'num' }, { titre: 'À vérifier', classe: 'num pc' }, { titre: 'À corriger', classe: 'num pc' }, { titre: 'Rejetées', classe: 'num pc' }], M.couverture(c, miens).map((t) => h('tr', {},
+      h('th', { scope: 'row' }, fon(c, t.texte), h('small', {}, t.traduction), h('span', { className: 'tel' }, barre(t))), h('td', { className: 'pc large' }, barre(t)), h('td', { className: 'num' }, h('b', {}, String(t.accepte))), h('td', { className: 'num pc' }, String(t.envoye)), h('td', { className: 'num pc' }, String(t.a_corriger)), h('td', { className: 'num pc' }, String(t.rejete)))))),
     retires.length > 0 && h('section', { className: 'carte', id: 'retraits' }, h('h2', {}, 'Accords retirés'), h('p', { className: 'doux' }, 'Ces voix sont effacées de la plateforme et sortent des prochains exports. Supprimez-les aussi des exports déjà transmis.'),
       h('ul', { className: 'lignes' }, retires.map((a) => h('li', {}, h('span', { className: 'txt' }, h('b', {}, a.contributeurNom), h('small', {}, `contributeur_id : ${a.contributeurId}`)), h('span', { className: 'doux' }, jour(a.retireLe)))))),
     carte('Historique', historique.length ? h('ul', { className: 'lignes', id: 'historique' }, historique) : h('p', { className: 'doux' }, 'Aucun changement enregistré.')),

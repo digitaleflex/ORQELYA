@@ -1,8 +1,8 @@
 // Règles du parcours, communes au navigateur et au serveur. Aucun accès à l'écran ni au stockage.
 //
 // Vocabulaire repris de docs/02-domain/DOMAIN_SPECIFICATION.md :
-//   campagne -> tâche (une phrase à lire) -> élément de contribution (un enregistrement)
-// L'élément est l'unité que l'on valide, que l'on paie et que l'on exporte.
+//   campagne -> tâche (une phrase à lire) -> contribution -> élément (une prise) -> révision (une version immuable)
+// L'élément est l'unité que l'on valide, que l'on paie et que l'on exporte ; chaque correction crée une révision.
 
 /** Erreur dont le message peut être montré tel quel à la personne. */
 export class ErreurMetier extends Error {}
@@ -10,6 +10,7 @@ export class ErreurMetier extends Error {}
 export const DUREE_MIN_MS = 700;
 export const DUREE_MAX_MS = 20000;
 export const MOTIFS = ['Bruit de fond', 'Voix trop faible', 'Phrase incomplète', 'Mauvaise phrase', 'Mauvaise prononciation'];
+export const RESULTATS = ['accepte', 'rejete', 'a_corriger'];
 
 // ---------- États d'une campagne ----------
 export const ETATS_CAMPAGNE = ['draft', 'configured', 'open', 'paused', 'completed', 'cancelled', 'archived'];
@@ -117,7 +118,7 @@ export function creerAccord(campagne, contributeur, maintenant) {
 }
 
 /** L'accord est obligatoire et le prix est figé au moment de l'envoi. */
-export function creerElement({ campagne, tacheId, contributeur, accord, audio }, { id, maintenant }) {
+export function creerElement({ campagne, tacheId, contributeur, accord, audio }, { id, maintenant, revisionId = id }) {
   exigerCampagneOuverte(campagne);
   if (!accord || accord.retireLe || accord.campagneId !== campagne.id || accord.contributeurId !== contributeur.id) {
     throw new ErreurMetier('L\'accord du contributeur est obligatoire avant tout envoi.');
@@ -125,28 +126,67 @@ export function creerElement({ campagne, tacheId, contributeur, accord, audio },
   if (!campagne.taches.some((t) => t.id === tacheId)) throw new ErreurMetier('Cette phrase ne fait pas partie de la campagne.');
   if (audio.dureeMs < DUREE_MIN_MS) throw new ErreurMetier('L\'enregistrement est trop court.');
   return {
-    id, campagneId: campagne.id, tacheId, contributeurId: contributeur.id, contributeurNom: contributeur.nom,
-    accordId: accord.id, prix: campagne.prix, devise: campagne.devise, statut: 'envoye',
+    id, contributionId: id, revisionId, revisionNumero: 1, revisions: [],
+    campagneId: campagne.id, tacheId, contributeurId: contributeur.id, contributeurNom: contributeur.nom,
+    accordId: accord.id, prix: campagne.prix, devise: campagne.devise, statut: 'envoye', motif: null,
     source: audio.source, mime: audio.mime, dureeMs: Math.round(audio.dureeMs), octets: audio.octets,
-    sha256: audio.sha256, cretes: audio.cretes, creeLe: maintenant, decision: null,
+    sha256: audio.sha256, cretes: audio.cretes, creeLe: maintenant, effaceLe: null, decision: null,
   };
 }
 
-export function decider(element, { accepte, motif = '' }, maintenant) {
-  if (element.statut !== 'envoye') throw new ErreurMetier('Cet enregistrement a déjà reçu une décision.');
-  if (!accepte && !motif) throw new ErreurMetier('Un rejet doit avoir un motif.');
+/** Une correction ou une nouvelle prise après rejet crée une révision : la fiche précédente est conservée. */
+export function nouvelleRevision(element, audio, { revisionId, maintenant }) {
+  if (element.retireLe) throw new ErreurMetier('Cette voix a été retirée.');
+  if (!['rejete', 'a_corriger'].includes(element.statut)) {
+    throw new ErreurMetier('Cette voix n\'est pas à corriger.');
+  }
+  if (audio.dureeMs < DUREE_MIN_MS) throw new ErreurMetier('L\'enregistrement est trop court.');
+  const { revisions = [], ...fiche } = element;
+  const numero = (element.revisionNumero || 1) + 1;
   return {
-    ...element, statut: accepte ? 'accepte' : 'rejete',
-    decision: { resultat: accepte ? 'accepte' : 'rejete', motif: accepte ? '' : motif, le: maintenant },
+    ...element, revisionId: revisionId || `${element.id}-r${numero}`, revisionNumero: numero,
+    source: audio.source, mime: audio.mime, dureeMs: Math.round(audio.dureeMs), octets: audio.octets,
+    sha256: audio.sha256, cretes: audio.cretes, statut: 'envoye', motif: null, decision: null,
+    creeLe: maintenant, effaceLe: null, revisions: [...revisions, fiche],
   };
 }
 
-export const annulerDecision = (element) => ({ ...element, statut: 'envoye', decision: null });
+export function decider(element, { resultat, accepte, aCorriger = false, motif = '' }, maintenant) {
+  if (resultat === undefined && accepte === undefined && !aCorriger) throw new ErreurMetier('Décision inconnue.');
+  const choix = resultat ?? (aCorriger ? 'a_corriger' : accepte === false ? 'rejete' : 'accepte');
+  if (!RESULTATS.includes(choix)) throw new ErreurMetier('Décision inconnue.');
+  if (element.statut !== 'envoye') throw new ErreurMetier('Cet enregistrement a déjà reçu une décision.');
+  if (choix !== 'accepte' && !motif) {
+    throw new ErreurMetier(choix === 'a_corriger' ? 'Une demande de correction doit avoir un motif.' : 'Un rejet doit avoir un motif.');
+  }
+  return {
+    ...element, statut: choix, motif: choix === 'accepte' ? null : motif,
+    decision: { resultat: choix, motif: choix === 'accepte' ? '' : motif, le: maintenant },
+  };
+}
 
-/** Phrases que ce contributeur peut encore lire : jamais envoyées, ou rejetées. */
+export const annulerDecision = (element) => ({ ...element, statut: 'envoye', motif: null, decision: null });
+
+/** L'état d'une contribution se calcule depuis ses éléments ; ce n'est jamais une décision. */
+export function etatContribution(elements) {
+  const uniques = [...new Map((elements || []).map((e) => [e.id, e])).values()];
+  if (!uniques.length) return 'vide';
+  const n = (statut) => uniques.filter((e) => e.statut === statut).length;
+  const accepte = n('accepte'); const rejete = n('rejete'); const aCorriger = n('a_corriger'); const envoye = n('envoye');
+  if (accepte === uniques.length) return 'acceptee';
+  if (rejete === uniques.length) return 'rejetee';
+  if (aCorriger === uniques.length) return 'a_corriger';
+  if (envoye === uniques.length) return 'en_verification';
+  if (accepte > 0) return 'partiellement_acceptee';
+  if (aCorriger > 0) return 'a_corriger';
+  if (envoye > 0) return 'en_verification';
+  return 'rejetee';
+}
+
+/** Phrases que ce contributeur peut encore lire : jamais envoyées, rejetées ou à corriger. */
 export function tachesRestantes(campagne, elements, contributeurId) {
   const prises = new Set(elements
-    .filter((e) => e.campagneId === campagne.id && e.contributeurId === contributeurId && e.statut !== 'rejete' && !e.retireLe)
+    .filter((e) => e.campagneId === campagne.id && e.contributeurId === contributeurId && !e.retireLe && !['rejete', 'a_corriger'].includes(e.statut))
     .map((e) => e.tacheId));
   return campagne.taches.filter((t) => !prises.has(t.id));
 }
@@ -157,11 +197,17 @@ export const campagneDe = (donnees, id) => donnees.campagnes.find((c) => c.id ==
 export const accordActif = (accords, campagneId, contributeurId) => accords
   .find((a) => a.campagneId === campagneId && a.contributeurId === contributeurId && !a.retireLe);
 
-/** La somme due est calculée à partir des éléments acceptés, même retirés ensuite : elle ne peut pas être comptée deux fois. */
+/**
+ * La somme due est calculée à partir des éléments acceptés, même retirés ensuite : elle ne peut pas être comptée deux fois.
+ * Un élément n'est compté qu'une fois, même si plusieurs de ses révisions apparaissent.
+ */
 export function sommesDues(elements) {
-  const parPersonne = new Map();
+  const parElement = new Map();
   for (const e of elements) {
-    if (e.statut !== 'accepte') continue;
+    if (e.statut === 'accepte' && !parElement.has(e.id)) parElement.set(e.id, e);
+  }
+  const parPersonne = new Map();
+  for (const e of parElement.values()) {
     const ligne = parPersonne.get(e.contributeurId) || { contributeurId: e.contributeurId, nom: e.contributeurNom, nombre: 0, total: 0 };
     ligne.nombre += 1;
     ligne.total += e.prix;
@@ -171,10 +217,10 @@ export function sommesDues(elements) {
 }
 
 export function compter(elements) {
-  const n = { envoye: 0, accepte: 0, rejete: 0, du: 0 };
+  const n = { envoye: 0, accepte: 0, rejete: 0, a_corriger: 0, du: 0 };
   for (const e of elements) {
     if (e.retireLe && e.statut !== 'accepte') continue; // une voix retirée ne reste comptée que si elle est due
-    n[e.statut] += 1;
+    if (e.statut in n) n[e.statut] += 1;
     if (e.statut === 'accepte') n.du += e.prix;
   }
   return n;

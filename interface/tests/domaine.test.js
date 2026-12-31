@@ -80,6 +80,43 @@ test('une voix retirée sort de l\'export, mais la somme acceptée reste due', (
   assert.throws(() => M.creerElement({ campagne, tacheId: 't1', contributeur: ada, accord: { ...accord, retireLe: T }, audio }, { id: 'x', maintenant: T }), /obligatoire/);
 });
 
+const aCorriger = (e, motif = 'Bruit de fond') => M.decider(e, { resultat: 'a_corriger', motif }, T);
+test('une demande de correction demande un motif et la correction crée une révision', () => {
+  assert.throws(() => M.decider(element('e'), { resultat: 'a_corriger', motif: '' }, T), /motif/);
+  const e = aCorriger(element('e'));
+  assert.equal(e.statut, 'a_corriger');
+  assert.equal(e.motif, 'Bruit de fond');
+  assert.equal(e.decision.resultat, 'a_corriger');
+  const suivante = M.nouvelleRevision(e, { ...audio, dureeMs: 1600, sha256: 'y' }, { revisionId: 'r2', maintenant: T });
+  assert.equal(suivante.statut, 'envoye');
+  assert.equal(suivante.revisionId, 'r2');
+  assert.equal(suivante.revisionNumero, 2);
+  assert.equal(suivante.revisions.length, 1);
+  assert.equal(suivante.revisions[0].statut, 'a_corriger');
+  assert.equal(suivante.revisions[0].revisionId, 'e');
+  assert.equal(suivante.revisions[0].revisionNumero, 1);
+  assert.throws(() => M.nouvelleRevision(oui(element('e')), audio, { revisionId: 'r3', maintenant: T }), /pas à corriger/);
+});
+test('après un rejet ou une demande de correction, la phrase redevient à lire', () => {
+  const e = aCorriger(element('a'));
+  assert.deepEqual(M.tachesRestantes(campagne, [e, element('b', 't2')], 'c-1').map((t) => t.id), ['t1']);
+  assert.equal(M.compter([e]).a_corriger, 1);
+});
+test('un élément accepté n\'est compté qu\'une fois, même avec plusieurs révisions', () => {
+  const a = oui(element('a'));
+  const doublon = { ...a, revisionId: 'autre', revisionNumero: 2 };
+  assert.deepEqual(M.sommesDues([a, doublon]), [{ contributeurId: 'c-1', nom: 'Ada', nombre: 1, total: 100 }]);
+});
+test('l\'état d\'une contribution se calcule depuis ses éléments, jamais depuis une décision', () => {
+  assert.equal(M.etatContribution([]), 'vide');
+  assert.equal(M.etatContribution([oui(element('a'))]), 'acceptee');
+  assert.equal(M.etatContribution([non(element('a'))]), 'rejetee');
+  assert.equal(M.etatContribution([aCorriger(element('a'))]), 'a_corriger');
+  assert.equal(M.etatContribution([element('a')]), 'en_verification');
+  assert.equal(M.etatContribution([oui(element('a')), non(element('b', 't2'))]), 'partiellement_acceptee');
+  assert.equal(M.etatContribution([element('a'), aCorriger(element('b', 't2'))]), 'a_corriger');
+});
+
 test('une campagne est créée en brouillon et n\'accepte rien avant d\'être ouverte', () => {
   assert.equal(brouillon.etat, 'draft');
   assert.equal(M.campagneModifiable('draft'), true);
