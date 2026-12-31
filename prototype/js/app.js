@@ -1,46 +1,15 @@
 import * as M from './domaine.js';
-import { ouvrirStockage, OCTETS_MAX } from './stockage.js';
+import { ouvrirStockage } from './stockage.js';
+import { $, h, icone, pluriel } from './dom.js';
 import { enregistrer, microPossible, signalDeTest } from './audio.js';
 
-const $ = (id) => document.getElementById(id);
 const VUES = ['responsable', 'contributeur', 'reviewer'];
 const NOMS_ETATS = { envoye: 'À vérifier', accepte: 'Accepté', rejete: 'Rejeté' };
 const maintenant = () => new Date().toISOString();
 const nouvelId = () => crypto.randomUUID();
 const fcfa = (n) => `${n.toLocaleString('fr-FR')} FCFA`;
 const secondes = (ms) => `${(ms / 1000).toFixed(1).replace('.', ',')} s`;
-const pluriel = (n, mot) => `${n} ${mot}${n > 1 ? 's' : ''}`;
 const parDate = (a, b) => (a.creeLe < b.creeLe ? -1 : 1);
-
-/** Crée un élément. Les textes passent toujours par textContent, jamais par du HTML. */
-function h(balise, props = {}, ...enfants) {
-  const el = document.createElement(balise);
-  for (const [cle, v] of Object.entries(props)) {
-    if (cle === 'clic') el.addEventListener('click', v);
-    else if (cle in el && cle !== 'list') el[cle] = v;
-    else el.setAttribute(cle, v);
-  }
-  el.append(...enfants.flat().filter((e) => e !== null && e !== undefined && e !== false));
-  return el;
-}
-
-const TRACES = {
-  micro: 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21',
-  stop: 'M7 7h10v10H7z', lire: 'M8 5.5v13l10.5-6.5z', pause: 'M8 6h2.5v12H8zM13.5 6H16v12h-2.5z',
-  oui: 'M5 12.5l4.5 4.5L19 7.5', non: 'M6.5 6.5l11 11M17.5 6.5l-11 11', plus: 'M12 5v14M5 12h14',
-  export: 'M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14', refaire: 'M4 5v5h5M4.5 10a8 8 0 1 1-.5 4', horloge: 'M12 7.5V12l3 2M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z',
-  alerte: 'M12 8.5v4.5M12 16.5v.1M12 3.5 2.5 20h19z',
-};
-function icone(nom) {
-  const ns = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('aria-hidden', 'true');
-  const trace = document.createElementNS(ns, 'path');
-  trace.setAttribute('d', TRACES[nom]);
-  svg.append(trace);
-  return svg;
-}
 
 const memoire = {
   lire(cle) { try { return JSON.parse(localStorage.getItem(`orqelya.${cle}`)); } catch { return null; } },
@@ -48,6 +17,8 @@ const memoire = {
 };
 
 let stockage;
+let reel = false; // vrai avec le serveur : comptes, rôles et vraies voix ; faux en démonstration
+let equipe = null; // module des comptes, chargé seulement avec le serveur
 let donnees = null;
 let moi = memoire.lire('contributeur');
 let campagneChoisie = memoire.lire('campagne');
@@ -133,22 +104,24 @@ function vueResponsable() {
   const zone = $('responsable');
   const { elements, accords } = donnees;
   const creer = (plein) => h('button', { id: 'ouvrir', className: plein ? 'plein' : '', clic: ouvrirFormulaire }, icone('plus'), 'Nouvelle campagne');
+  const boutonEquipe = () => h('button', { id: 'equipe', clic: () => equipe.ouvrirEquipe() }, icone('equipe'), 'Équipe');
   if (!donnees.campagnes.length) {
     return zone.replaceChildren(h('div', { className: 'vide' }, onde(DESSIN), h('h1', {}, 'Collectez vos premières voix'),
       h('p', {}, 'Écrivez les phrases à lire et fixez un prix. Les contributeurs font le reste depuis leur téléphone.'),
-      h('div', { className: 'rang' }, creer(true), h('button', { id: 'exemple', clic: () => essayer(chargerExemple) }, 'Charger un exemple'))));
+      h('div', { className: 'rang' }, creer(true), reel ? boutonEquipe() : h('button', { id: 'exemple', clic: () => essayer(chargerExemple) }, 'Charger un exemple'))));
   }
   const c = campagneActive();
   const miens = elements.filter((e) => e.campagneId === c.id);
   const n = M.compter(miens);
   const dues = M.sommesDues(miens);
+  const retires = accords.filter((a) => a.campagneId === c.id && a.retireLe);
   const statuts = [['accepte', n.accepte > 1 ? 'acceptés' : 'accepté'], ['envoye', 'à vérifier'], ['rejete', n.rejete > 1 ? 'rejetés' : 'rejeté']];
   return zone.replaceChildren(...[ongletsCampagnes(triees(), c),
     h('div', { className: 'tete' },
       h('div', {}, h('h1', {}, c.titre), h('p', { className: 'doux' }, `${c.langue} · ${pluriel(c.taches.length, 'phrase')} · ${fcfa(c.prix)} par voix acceptée`),
         !c.textesRelus && h('div', {}, prudence('Phrases non relues par un locuteur'))),
-      h('div', { className: 'rang' }, creer(false), h('button', {
-        id: 'exporter', className: 'plein', disabled: !n.accepte, clic: (ev) => essayer(() => exporter(ev.currentTarget, c, miens, accords)),
+      h('div', { className: 'rang' }, reel && boutonEquipe(), creer(false), h('button', {
+        id: 'exporter', className: 'plein', disabled: !M.exportables(c, miens).length, clic: (ev) => essayer(() => exporter(ev.currentTarget, c, miens, accords)),
       }, icone('export'), 'Exporter'))),
     h('div', { className: 'tableau' },
       h('section', { className: 'solde' }, h('p', {}, 'À payer aux contributeurs'),
@@ -160,26 +133,30 @@ function vueResponsable() {
         ? h('ul', { className: 'lignes' }, dues.map((d) => h('li', {}, h('span', { className: 'avatar', 'aria-hidden': 'true' }, [...d.nom][0].toUpperCase()),
           h('span', { className: 'txt' }, h('b', {}, d.nom), h('small', {}, `${d.nombre} voix acceptée${d.nombre > 1 ? 's' : ''}`)), h('span', { className: 'num' }, fcfa(d.total)))))
         : h('p', { className: 'doux' }, 'Les sommes dues apparaîtront ici dès la première voix acceptée.')),
+      retires.length > 0 && h('section', { className: 'carte plage', id: 'retraits' }, h('h2', {}, 'Accords retirés'),
+        h('p', { className: 'doux' }, 'Ces voix sont effacées de la plateforme et sortent des prochains exports. Supprimez-les aussi des exports déjà transmis.'),
+        h('ul', { className: 'lignes' }, retires.map((a) => h('li', {}, h('span', { className: 'txt' }, h('b', {}, a.contributeurNom), h('small', {}, `contributeur_id : ${a.contributeurId}`)),
+          h('span', { className: 'num doux' }, new Date(a.retireLe).toLocaleDateString('fr-FR')))))),
       h('section', { className: 'carte plage' }, h('h2', {}, 'Avancement par phrase'),
         h('ul', { className: 'lignes' }, M.couverture(c, miens).map((t) => h('li', {},
           h('span', { className: 'txt' }, h('b', { className: 'fon' }, t.texte), t.traduction && h('small', {}, t.traduction)),
           h('span', { className: 'points', 'aria-hidden': 'true' }, statuts.flatMap(([s]) => Array.from({ length: Math.min(8, t[s]) }, () => h('i', { className: `c-${s}` })))),
           h('span', { className: 'num doux' }, `${t.accepte} accepté${t.accepte > 1 ? 's' : ''}`)))))),
-    h('div', { className: 'pied' }, h('button', { id: 'effacer', className: 'discret', disabled: Boolean(effacement?.enCours), clic: effacerTout },
+    !reel && h('div', { className: 'pied' }, h('button', { id: 'effacer', className: 'discret', disabled: Boolean(effacement?.enCours), clic: effacerTout },
       effacement?.enCours ? 'Effacement…' : effacement ? 'Appuyez encore pour tout effacer, voix comprises' : 'Effacer les données de démonstration'))].filter(Boolean));
 }
 
 // Phrases courantes écrites par l'IA. Elles restent marquées « non relues » partout, export compris.
-const chargerExemple = () => stockage.ecrire('campagnes', M.creerCampagne({
+const chargerExemple = () => stockage.creerCampagne({
   titre: 'Salutations en fon (exemple)', langue: 'fon', prix: 100, textesRelus: false,
   phrases: ['Kúɖó zǎnzǎn | Bonjour (le matin)', 'A fɔ́n gánjí à ? | As-tu bien dormi ?', 'Un ɖò gánjí | Je vais bien',
     'Awanu kaka | Merci beaucoup', 'Nyikɔ ce nyí Kofí | Je m\'appelle Kofi'].join('\n'),
-}, { id: nouvelId(), maintenant: maintenant() }));
+});
 
 async function exporter(bouton, campagne, elements, accords) {
   bouton.disabled = true;
   try {
-    const fichiers = await M.preparerExport({ campagne, elements, accords }, stockage.lireAudio, maintenant());
+    const fichiers = await M.preparerExport({ campagne, elements, accords, demo: !reel }, stockage.lireAudio, maintenant());
     const blob = new Blob([M.creerZip(fichiers)], { type: 'application/zip' });
     const slug = campagne.titre.normalize('NFD').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase().slice(0, 40);
     const filename = `orqelya-${slug || 'export'}.zip`;
@@ -200,11 +177,12 @@ async function exporter(bouton, campagne, elements, accords) {
 }
 
 // Le brouillon survit à un rechargement de la page.
-const CHAMPS = ['fTitre', 'fLangue', 'fPrix', 'fPhrases'];
+const CHAMPS = ['fTitre', 'fLangue', 'fPrix', 'fPhrases', 'fAccord'];
+$('fAccord').defaultValue = M.MODELE_ACCORD;
 const compterPhrases = () => { $('nbPhrases').textContent = pluriel(M.lirePhrases($('fPhrases').value).length, 'phrase'); };
 const brouillon = memoire.lire('brouillon');
 if (brouillon) {
-  CHAMPS.forEach((c) => { $(c).value = brouillon[c] ?? ''; });
+  CHAMPS.forEach((c) => { $(c).value = brouillon[c] ?? $(c).defaultValue; });
   $('fRelus').checked = Boolean(brouillon.relus);
 }
 compterPhrases();
@@ -221,19 +199,19 @@ $('formCampagne').addEventListener('submit', async (ev) => {
   const bouton = ev.target.querySelector('footer button');
   bouton.disabled = true;
   try {
-    const campagne = M.creerCampagne({
+    const id = await stockage.creerCampagne({
       titre: $('fTitre').value, langue: $('fLangue').value, prix: $('fPrix').value,
       phrases: $('fPhrases').value, textesRelus: $('fRelus').checked,
-    }, { id: nouvelId(), maintenant: maintenant() });
-    await stockage.ecrire('campagnes', campagne);
-    campagneChoisie = campagne.id;
-    memoire.garder('campagne', campagne.id);
+      ...(reel && { accordTexte: $('fAccord').value }),
+    });
+    campagneChoisie = id;
+    memoire.garder('campagne', id);
     ev.target.reset();
     compterPhrases();
     memoire.garder('brouillon', null);
     $('nouvelle').close();
     afficher();
-    dire('Campagne créée.', { libelle: 'Enregistrer une voix', faire: () => { location.hash = 'contributeur'; } });
+    dire('Campagne créée.', reel ? { libelle: 'Inviter des contributeurs', faire: () => equipe.ouvrirEquipe() } : { libelle: 'Enregistrer une voix', faire: () => { location.hash = 'contributeur'; } });
   } catch (e) {
     $('erreurForm').textContent = e?.message || 'La campagne n\'a pas été créée. Réessayez.';
     $('erreurForm').hidden = false;
@@ -251,10 +229,7 @@ async function effacerTout() {
   effacement = { enCours: true };
   afficher();
   await essayer(async () => {
-    const { campagnes, accords, elements } = donnees;
-    for (const e of elements) { await stockage.supprimer('audios', e.id); await stockage.supprimer('elements', e.id); }
-    for (const a of accords) await stockage.supprimer('accords', a.id);
-    for (const c of campagnes) await stockage.supprimer('campagnes', c.id);
+    await stockage.effacerTout(donnees);
     dire('Toutes les données ont été effacées.');
   });
   effacement = null;
@@ -267,34 +242,56 @@ function vueContributeur() {
   const { campagnes, elements, accords } = donnees;
   if (!campagnes.length) {
     return zone.replaceChildren(h('div', { className: 'vide' }, onde(DESSIN), h('h1', {}, 'Aucune phrase à lire'),
-      h('p', {}, 'Un responsable doit d\'abord créer une campagne.'), h('button', { className: 'plein', clic: () => { location.hash = 'responsable'; } }, 'Ouvrir l\'espace responsable')));
+      h('p', {}, reel ? 'Les phrases apparaîtront ici dès qu\'une campagne sera ouverte.' : 'Un responsable doit d\'abord créer une campagne.'), reel ? '' : h('button', { className: 'plein', clic: () => { location.hash = 'responsable'; } }, 'Ouvrir l\'espace responsable')));
   }
   const campagne = campagneActive();
   const onglets = ongletsCampagnes(triees(), campagne, Boolean(prise));
-  const accord = moi && accords.find((a) => a.id === M.idAccord(campagne.id, moi.id));
+  const accord = moi && M.accordActif(accords, campagne.id, moi.id);
   if (!accord) return accueillir(zone, campagne, onglets);
 
-  const miens = elements.filter((e) => e.campagneId === campagne.id && e.contributeurId === moi.id).sort(parDate).reverse();
+  const miens = elements.filter((e) => e.campagneId === campagne.id && e.contributeurId === moi.id && !e.retireLe).sort(parDate).reverse();
   const restantes = M.tachesRestantes(campagne, elements, moi.id);
   const n = M.compter(miens);
   const tache = (prise && campagne.taches.find((t) => t.id === prise.tacheId)) || restantes[0];
   return zone.replaceChildren(...[onglets, h('div', { className: 'duo' },
-    tache ? studio(campagne, accord, tache, restantes) : h('section', { className: 'studio' }, h('div', { className: 'centre' },
+    tache ? studio(campagne, tache, restantes) : h('section', { className: 'studio' }, h('div', { className: 'centre' },
       h('div', { className: 'fini' }, icone('oui')), h('p', { className: 'phrase' }, 'Tout est envoyé'),
       h('p', {}, 'Merci. Un reviewer va écouter vos enregistrements.'))),
     h('div', { className: 'colonne' },
-      h('section', { className: 'carte' }, h('p', { className: 'doux' }, `Gains de ${moi.nom}, fictifs`), h('p', { className: 'gain' }, fcfa(n.du)),
+      h('section', { className: 'carte' }, h('p', { className: 'doux' }, reel ? 'Vos gains sur cette campagne' : `Gains de ${moi.nom}, fictifs`), h('p', { className: 'gain' }, fcfa(n.du)),
         h('p', { className: 'doux' }, n.envoye ? `Jusqu'à ${fcfa(n.envoye * campagne.prix)} de plus après vérification` : `${fcfa(campagne.prix)} par voix acceptée`)),
       miens.length > 0 && h('section', { className: 'carte' }, h('h2', {}, 'Mes enregistrements'),
         h('ul', { className: 'lignes' }, miens.map((e) => h('li', {},
           h('span', { className: 'txt' }, h('b', { className: 'fon' }, campagne.taches.find((t) => t.id === e.tacheId)?.texte || ''), e.decision?.motif && h('small', {}, e.decision.motif)), pastille(e))))),
-      h('button', {
+      reel ? boutonRetrait(campagne) : h('button', {
         className: 'discret', disabled: Boolean(prise), clic: () => { moi = null; memoire.garder('contributeur', null); afficher(); },
       }, 'Changer de contributeur')))].filter(Boolean));
 }
 
+let retrait = null; // premier appui sur « Retirer mon accord »
+function boutonRetrait(campagne) {
+  return h('button', {
+    className: 'discret', id: 'retirer', disabled: Boolean(prise),
+    clic: () => {
+      if (!retrait) {
+        retrait = setTimeout(() => { retrait = null; afficher(); }, 6000);
+        return afficher();
+      }
+      clearTimeout(retrait);
+      retrait = null;
+      return essayer(async () => {
+        await stockage.retirerAccord(campagne.id);
+        dire('Votre accord est retiré et vos enregistrements sont effacés.');
+        scrollTo(0, 0);
+      });
+    },
+  }, retrait ? 'Appuyez encore pour effacer toutes vos voix' : 'Retirer mon accord');
+}
+
 function accueillir(zone, campagne, onglets) {
-  const cle = `${campagne.id}/${moi?.id || ''}/${donnees.campagnes.length}`;
+  const ancien = moi && donnees.accords.findLast((a) => a.campagneId === campagne.id && a.contributeurId === moi.id && a.retireLe);
+  const duRetire = ancien ? M.compter(donnees.elements.filter((e) => e.campagneId === campagne.id && e.contributeurId === moi.id)).du : 0;
+  const cle = `${campagne.id}/${moi?.id || ''}/${donnees.campagnes.length}/${ancien?.id || ''}`;
   if ($('formAccord')?.dataset.cle === cle) return; // ne pas effacer ce que la personne écrit
   const nom = h('input', { id: 'nomContributeur', maxLength: 40, autocomplete: 'off', placeholder: 'Pseudonyme' });
   const coche = h('input', { type: 'checkbox', id: 'accordCoche' });
@@ -306,9 +303,9 @@ function accueillir(zone, campagne, onglets) {
       ev.preventDefault();
       essayer(async () => {
         const personne = moi || { id: `c-${nouvelId().slice(0, 8)}`, nom: nom.value.trim() };
-        await stockage.ecrire('accords', M.creerAccord(campagne, personne, maintenant()));
+        await stockage.donnerAccord(campagne, personne);
         moi = personne;
-        memoire.garder('contributeur', moi);
+        if (!reel) memoire.garder('contributeur', moi);
         afficher();
         scrollTo(0, 0);
       });
@@ -320,10 +317,12 @@ function accueillir(zone, campagne, onglets) {
   h('label', { className: 'case' }, coche, h('span', {}, 'J\'ai lu ce texte et je suis d\'accord')), commencer);
   form.dataset.cle = cle;
   zone.replaceChildren(...[onglets, h('div', { className: 'accueil' }, h('div', { className: 'colonne', style: 'gap:10px' }, h('h1', {}, moi ? `Bonjour ${moi.nom}` : 'Prêtez votre voix'),
-    h('p', { className: 'doux', style: 'font-size:17px' }, `${campagne.titre} : ${pluriel(campagne.taches.length, 'phrase')} à lire, ${fcfa(campagne.prix)} fictifs par voix acceptée.`)), form)].filter(Boolean));
+    h('p', { className: 'doux', style: 'font-size:17px' }, `${campagne.titre} : ${pluriel(campagne.taches.length, 'phrase')} à lire, ${fcfa(campagne.prix)}${reel ? '' : ' fictifs'} par voix acceptée.`),
+    ancien && h('div', {}, prudence(`Accord retiré le ${new Date(ancien.retireLe).toLocaleDateString('fr-FR')}`),
+      h('p', { className: 'doux', style: 'margin-top:8px' }, `Vos enregistrements sont effacés. ${duRetire ? `${fcfa(duRetire)} vous restent dus.` : ''}`))), form)].filter(Boolean));
 }
 
-function studio(campagne, accord, tache, restantes) {
+function studio(campagne, tache, restantes) {
   const total = campagne.taches.length;
   const aFaire = new Set(restantes.map((t) => t.id));
   const contenu = [
@@ -331,13 +330,13 @@ function studio(campagne, accord, tache, restantes) {
       campagne.taches.map((t) => h('i', { className: t.id === tache.id ? 'ici' : aFaire.has(t.id) ? '' : 'faite' }))),
     h('div', { className: 'haut' }, h('span', {}, 'Lisez à voix haute'), h('span', {}, `${campagne.taches.indexOf(tache) + 1} sur ${total}`)),
     h('div', { className: 'centre' }, h('p', { className: 'phrase', lang: campagne.langue === 'fon' ? 'fon' : '' }, tache.texte), tache.traduction && h('p', {}, tache.traduction))];
-  const garder = (audio) => { prise = { etat: 'pret', tacheId: tache.id, audio }; };
+  const garder = (audio) => { prise = { etat: 'pret', id: nouvelId(), tacheId: tache.id, audio }; };
 
   if (!prise || prise.etat === 'attente') {
     const attente = Boolean(prise);
     contenu.push(microPossible() && h('button', { className: 'micro', id: 'demarrer', 'aria-label': 'Commencer l\'enregistrement', disabled: attente, clic: () => demarrer(tache, garder) }, icone('micro')),
       h('p', {}, attente ? 'Autorisez le micro…' : microPossible() ? 'Touchez pour parler' : 'Le micro n\'est pas disponible ici.'),
-      h('button', { className: 'discret', id: 'signal', disabled: attente, clic: () => essayer(async () => { garder(await signalDeTest()); afficher(); }) }, 'Essayer sans micro'));
+      !reel && h('button', { className: 'discret', id: 'signal', disabled: attente, clic: () => essayer(async () => { garder(await signalDeTest()); afficher(); }) }, 'Essayer sans micro'));
   } else if (prise.etat === 'enregistre') {
     contenu.push(onde([], 'direct'),
       h('button', { className: 'micro actif', id: 'arreter', 'aria-label': 'Arrêter l\'enregistrement', clic: () => prise.session.arreter() }, icone('stop')),
@@ -349,7 +348,7 @@ function studio(campagne, accord, tache, restantes) {
       barreLecture({ cle: `prise-${audio.sha256}`, id: 'reecouter', cretes: audio.cretes, dureeMs: audio.dureeMs, mime: audio.mime, lireOctets: async () => audio.octets, bloque: occupe }),
       h('div', { className: 'actions' },
         h('button', { id: 'refaire', disabled: occupe, clic: () => { arreterLecture(); prise = null; afficher(); } }, icone('refaire'), 'Refaire'),
-        h('button', { className: 'plein', id: 'envoyer', disabled: occupe, clic: () => envoyer(campagne, accord, tache) }, occupe ? 'Envoi…' : 'Envoyer')));
+        h('button', { className: 'plein', id: 'envoyer', disabled: occupe, clic: () => envoyer(campagne, tache) }, occupe ? 'Envoi…' : 'Envoyer')));
   }
   return h('section', { className: 'studio' }, contenu.filter(Boolean));
 }
@@ -384,25 +383,19 @@ async function demarrer(tache, garder) {
   afficher();
 }
 
-async function envoyer(campagne, accord, tache) {
-  const { audio } = prise;
+async function envoyer(campagne, tache) {
+  const { id, audio } = prise; // le même identifiant à chaque essai : un renvoi ne crée pas de doublon
   arreterLecture();
   prise = { ...prise, etat: 'envoi' };
   afficher();
   try {
-    if (audio.octets.length > OCTETS_MAX) throw new Error('L\'enregistrement est trop lourd. Refaites-le plus court.');
-    const id = nouvelId();
-    const element = M.creerElement({ campagne, tacheId: tache.id, contributeur: moi, accord, audio: { ...audio, octets: audio.taille } },
-      { id, maintenant: maintenant() });
-    await stockage.ecrireAudio(id, audio.octets);
-    try { await stockage.ecrire('elements', element); } catch (e) {
-      await stockage.supprimer('audios', id).catch(() => {});
-      throw e;
-    }
+    if (audio.octets.length > stockage.octetsMax) throw new M.ErreurMetier('L\'enregistrement est trop lourd. Refaites-le plus court.');
+    const accord = M.accordActif(donnees.accords, campagne.id, moi.id);
+    await stockage.envoyer({ id, campagne, tacheId: tache.id, contributeur: moi, accord, audio });
     prise = null;
     dire('Enregistrement envoyé.');
   } catch (e) {
-    prise = { etat: 'pret', tacheId: tache.id, audio }; // rien n'est perdu : on peut renvoyer
+    prise = { etat: 'pret', id, tacheId: tache.id, audio }; // rien n'est perdu : on peut renvoyer
     console.error(e);
     dire(e?.message || 'L\'envoi a échoué. Réessayez.');
   }
@@ -414,7 +407,7 @@ const phraseDe = (e) => donnees.campagnes.find((c) => c.id === e.campagneId)?.ta
 
 function vueReviewer() {
   const zone = $('reviewer');
-  const connus = donnees.elements.filter(phraseDe).sort(parDate);
+  const connus = donnees.elements.filter((e) => phraseDe(e) && !e.retireLe).sort(parDate);
   const file = connus.filter((e) => e.statut === 'envoye');
   const courant = file.find((e) => e.id === ecoute?.id) || file[0];
   if (ecoute?.id !== courant?.id) { ecoute = courant ? { id: courant.id, entendu: false, rejet: false } : null; arreterLecture(); }
@@ -435,20 +428,13 @@ function vueReviewer() {
     h('div', { className: 'colonne' }, cartes)));
 }
 
-const annuler = (e) => essayer(async () => {
-  const frais = await stockage.lireFrais('elements', e.id);
-  if (!frais) throw new Error('Cet enregistrement n\'existe plus.');
-  await stockage.ecrire('elements', M.annulerDecision(frais));
-});
+const annuler = (e) => essayer(() => stockage.annuler(e.id));
 
 function poste(element, tache) {
   const trancher = (choix) => essayer(async () => {
-    const frais = await stockage.lireFrais('elements', element.id); // un autre reviewer a pu décider entre-temps
-    if (!frais) throw new Error('Cet enregistrement n\'existe plus.');
-    const decide = M.decider(frais, choix, maintenant());
-    await stockage.ecrire('elements', decide);
+    await stockage.decider(element.id, choix);
     dire(choix.accepte ? `Accepté : ${fcfa(element.prix)} pour ${element.contributeurNom}.` : `Rejeté : ${choix.motif.toLowerCase()}.`,
-      { libelle: 'Annuler', faire: () => annuler(decide) });
+      { libelle: 'Annuler', faire: () => annuler(element) });
   });
   const { entendu, rejet } = ecoute;
   return h('section', { className: 'studio' }, [
@@ -477,15 +463,20 @@ addEventListener('keydown', (ev) => {
 });
 
 // ---------- Navigation ----------
+const ACCES = { responsable: ['responsable', 'reviewer'], reviewer: ['reviewer'], contributeur: ['contributeur'] };
 function afficher() {
   if (!donnees) return;
-  const vue = VUES.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'responsable';
+  const permises = reel ? ACCES[moi.role] : VUES;
+  const vue = permises.includes(location.hash.slice(1)) ? location.hash.slice(1) : permises[0];
+  if (location.hash !== `#${vue}`) history.replaceState(null, '', `#${vue}`);
   $('chargement').hidden = true;
   for (const v of VUES) $(v).hidden = v !== vue;
+  document.querySelector('nav').hidden = permises.length < 2;
   for (const a of document.querySelectorAll('nav a')) {
+    a.hidden = !permises.includes(a.hash.slice(1));
     if (a.hash === `#${vue}`) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
-  const attente = donnees.elements.filter((e) => e.statut === 'envoye').length;
+  const attente = donnees.elements.filter((e) => e.statut === 'envoye' && !e.retireLe).length;
   $('aVerifier').hidden = !attente;
   $('aVerifier').textContent = attente;
   const cible = document.activeElement?.id;
@@ -495,6 +486,7 @@ function afficher() {
   peindreLecture();
 }
 addEventListener('hashchange', () => {
+  if (reel && location.hash.startsWith('#invitation=')) { location.reload(); return; } // un lien d'invitation ouvert dans la même page
   $('message').hidden = true;
   arreterLecture();
   prise?.session?.arreter(); // ne jamais laisser le micro ouvert hors de l'écran
@@ -513,6 +505,15 @@ const lent = setTimeout(() => {
 }, 10000);
 try {
   stockage = await ouvrirStockage();
+  reel = stockage.mode === 'api';
+  if (reel) {
+    equipe = await import('./comptes.js');
+    $('bandeau').hidden = true;
+    document.querySelector('nav').hidden = true; // jusqu'à ce que le rôle soit connu
+    $('zoneAccord').hidden = false;
+    clearTimeout(lent);
+    moi = await equipe.entrer(stockage, { dire, dernieres: () => donnees });
+  }
   $('modeStockage').textContent = stockage.mode === 'partage' ? 'Données partagées entre vos appareils.' : 'Données gardées dans ce navigateur.';
-  stockage.observer((d) => { clearTimeout(lent); donnees = d; afficher(); }, (e) => { clearTimeout(lent); echec(e); });
+  stockage.observer((d) => { clearTimeout(lent); donnees = d; afficher(); equipe?.rafraichir(); }, (e) => { clearTimeout(lent); echec(e); });
 } catch (e) { clearTimeout(lent); echec(e); }

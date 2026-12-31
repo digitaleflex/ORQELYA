@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "framework": "docker",
+  "runtime": "docker@1",
+  "root": "",
+  "port": 3000,
+  "healthcheck": "/api/sante",
+  "volumes": ["voix"]
+}

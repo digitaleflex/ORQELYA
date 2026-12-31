@@ -136,7 +136,7 @@ dialog header{display:flex;justify-content:space-between;align-items:center;padd
 body{display:block}
 aside{position:static;height:auto;border:0;padding:max(14px,env(safe-area-inset-top)) 16px 0;flex-direction:row;align-items:center;gap:14px;justify-content:space-between}
 .marque{padding:0}#bandeau{margin:0;padding:0;text-align:right;font-size:13px;line-height:1.35}#bandeau strong{font-weight:500;color:var(--doux)}#bandeau span{display:none}.vide .rang{justify-content:center}.lecteur{gap:12px}.lecteur .onde{gap:2px}
-nav{position:fixed;z-index:5;left:0;right:0;bottom:0;grid-template-columns:repeat(3,1fr);gap:0;background:var(--carte);border-top:1px solid var(--trait);padding:6px 8px max(6px,env(safe-area-inset-bottom))}
+nav{position:fixed;z-index:5;left:0;right:0;bottom:0;grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:1fr;gap:0;background:var(--carte);border-top:1px solid var(--trait);padding:6px 8px max(6px,env(safe-area-inset-bottom))}
 nav a{flex-direction:column;justify-content:center;gap:3px;min-height:54px;padding:4px;font-size:13px;position:relative}
 nav a[aria-current],nav a:hover{background:transparent}nav a[aria-current]{color:var(--action)}
 nav svg{width:24px;height:24px}nav b{position:absolute;top:2px;left:calc(50% + 6px);margin:0;padding:0 6px;font-size:13px;line-height:20px}
@@ -147,3 +147,16 @@ main{padding:22px 16px 112px}
 .studio{border-radius:24px;padding-bottom:24px}
 dialog{width:100%;max-width:100%;margin:auto 0 0;border-radius:24px 24px 0 0;max-height:92vh}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* Comptes et équipe, avec le serveur seulement */
+#compte{margin-top:auto;display:grid;gap:4px;padding:0 8px}#compte span{display:grid;line-height:1.3;overflow:hidden}#compteNom{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#compte button{justify-self:start;margin-left:-10px}
+body.seul{display:block}body.seul aside{display:none}
+.porte{max-width:420px;margin:6vh auto 0;display:grid;gap:28px}.porte h1+p{margin-top:8px}.porte .marque{padding:0}.porte form{display:grid;gap:18px}.porte .case{margin-top:4px;font-weight:500}
+.erreur{background:var(--nonFond);color:var(--non);border-radius:12px;padding:10px 14px;font-weight:500;font-size:15px}
+.avis{display:flex;gap:10px;background:var(--attFond);color:var(--att);border-radius:12px;padding:12px 14px;font-size:14px;font-weight:500}
+select{width:100%;min-height:50px;font:16px/1.5 var(--ui);padding:11px 14px;border:1px solid light-dark(#8f8780,#6f6860);border-radius:12px;background:var(--carte);color:var(--encre)}
+#equipeDialogue[open]{display:flex;flex-direction:column}#equipeCorps{display:grid;gap:20px;overflow-y:auto;padding-bottom:24px}#equipeCorps h3{font-size:15px;font-weight:600;margin-bottom:4px}
+.inviter{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}.inviter>div:first-child{flex:2 1 150px}.inviter>div{flex:1 1 90px}.inviter button{min-height:50px;flex:1 1 auto}
+.transmettre{display:grid;gap:8px;background:var(--creux);border-radius:14px;padding:14px}.transmettre code{font:14px/1.5 ui-monospace,monospace;overflow-wrap:anywhere;user-select:all}.transmettre button{justify-self:start}
+#retraits p{margin-bottom:8px}#zoneAccord{margin-top:18px}
+@media(max-width:860px){#compte{margin:0;padding:0;grid-template-columns:minmax(0,auto) auto;align-items:center;text-align:right}#compteRole{display:none}.porte{margin-top:2vh}.membre{flex-wrap:wrap}.membre .txt{flex-basis:100%}.membre button{margin-left:-10px}}

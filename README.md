@@ -64,7 +64,9 @@ Le Lead Maintainer approuve le périmètre produit canonique et les fusions. Les
 
 ## Prototype
 
-Un [prototype de collecte vocale](prototype/README.md) montre un seul parcours avec des données fictives : campagne, accord, enregistrement, revue, somme due et export. Ce n'est pas le MVP et il ne fixe aucun choix technique.
+Un [prototype de collecte vocale](prototype/README.md) montre un seul parcours avec des données fictives : campagne, accord, enregistrement, revue, somme due et export. Ce n'est pas le MVP.
+
+Pour de vraies personnes, la même interface fonctionne avec un [serveur](serveur/README.md) prêt à être mis en ligne sur EFLEX.
 
 ## Priorités actuelles
 

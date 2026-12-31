@@ -1,0 +1,236 @@
+// Demande un PostgreSQL vide de test : BASE_TEST=postgres://postgres:test@127.0.0.1:55432/postgres
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { after, before, test } from 'node:test';
+import pg from 'pg';
+import { creerApi } from '../src/api.ts';
+import { migrer, ouvrirBase, type Base } from '../src/base.ts';
+import { creerComptes, preparerPremierResponsable } from '../src/comptes.ts';
+import { lireConfig } from '../src/config.ts';
+import { copierVoix, creerCopies, effacerVoixRetirees, retrouverVoix } from '../src/copies.ts';
+import { preparerDossier, voixSurDisque } from '../src/voix.ts';
+
+const ADRESSE = process.env.BASE_TEST || 'postgres://postgres:test@127.0.0.1:55432/postgres';
+const NOM = `test_${process.pid}`;
+const ORIGINE = 'https://orqelya.test';
+const CODE = 'code-installation-de-test-1234';
+const ACCORD = 'J\'accepte que l\'association Exemple enregistre ma voix pour ce test. Contact : contact@exemple.test.';
+const admin = new pg.Client(ADRESSE);
+let base: Base;
+let dossier: string;
+let app: Awaited<ReturnType<typeof creerApi>>;
+let outils: any;
+const coffre = new Map<string, Buffer>();
+const s3 = createServer(async (req, res) => { // un faux stockage S3, le temps du test
+  const morceaux = [];
+  for await (const m of req) morceaux.push(m);
+  const cle = req.url!;
+  if (!req.headers.authorization?.startsWith('AWS4-HMAC-SHA256')) return res.writeHead(403).end();
+  if (req.method === 'PUT') { coffre.set(cle, Buffer.concat(morceaux)); return res.writeHead(200).end(); }
+  if (req.method === 'DELETE') { coffre.delete(cle); return res.writeHead(204).end(); }
+  return coffre.has(cle) ? res.writeHead(200).end(coffre.get(cle)) : res.writeHead(404).end();
+});
+
+type Personne = { cookie: string };
+const appeler = async (p: Personne | null, method: any, url: string, corps?: any, headers: Record<string, string> = {}) => {
+  const r = await app.inject({ method, url: `/api/${url}`, payload: corps, headers: { origin: ORIGINE, ...(p && { cookie: p.cookie }), ...headers } });
+  return { code: r.statusCode, corps: r.headers['content-type']?.startsWith('application/json') ? r.json() : r.rawPayload, cookies: r.cookies };
+};
+const cookie = (r: any): Personne => ({ cookie: r.cookies.map((c: any) => `${c.name}=${encodeURIComponent(c.value)}`).join('; ') });
+const inscrire = async (code: string, nom: string) => {
+  const r = await appeler(null, 'POST', 'inscription', { code, nom, courriel: `${nom}@exemple.test`, motDePasse: 'motdepasse-test' });
+  assert.equal(r.code, 201, JSON.stringify(r.corps));
+  return cookie(r);
+};
+const inviter = async (role: string, places = 1) => (await appeler(chef, 'POST', 'invitations', { role, places })).corps.code;
+const webm = (n = 1) => Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.alloc(200, n)]);
+const envoyer = (p: Personne, tache: string, id: string = randomUUID(), corps = webm(), camp = campagne) => appeler(p, 'PUT',
+  `elements/${id}?campagne=${camp}&tache=${tache}&dureeMs=1500&cretes=0.1,0.5`, corps, { 'content-type': 'audio/webm' }).then((r) => ({ ...r, id }));
+const donnees = async (p: Personne) => (await appeler(p, 'GET', 'donnees')).corps;
+
+let chef: Personne; let juge: Personne; let ada: Personne; let kofi: Personne; let campagne: string;
+
+before(async () => {
+  await admin.connect();
+  await admin.query(`create database ${NOM}`);
+  await new Promise<void>((ok) => { s3.listen(0, '127.0.0.1', ok); });
+  dossier = await mkdtemp(join(tmpdir(), 'orqelya-voix-'));
+  const url = new URL(ADRESSE);
+  url.pathname = `/${NOM}`;
+  const config = lireConfig({
+    URL_PUBLIQUE: ORIGINE, DATABASE_URL: url.href, SECRET_SESSION: 's'.repeat(40), DOSSIER_VOIX: dossier, CODE_INSTALLATION: CODE,
+    COPIE_S3_URL: `http://127.0.0.1:${(s3.address() as any).port}/seau`, COPIE_S3_CLE_ID: 'id', COPIE_S3_CLE_SECRETE: 'secret', COPIE_MOT_DE_CHIFFREMENT: 'c'.repeat(40),
+  });
+  base = ouvrirBase(config.baseDeDonnees);
+  assert.equal((await migrer(base)).length, 2);
+  assert.equal((await migrer(base)).length, 0, 'une migration ne se joue qu\'une fois');
+  outils = { config, base, comptes: creerComptes(base, config), voix: await voixSurDisque(dossier), copies: creerCopies(config) };
+  app = await creerApi(outils, { limite: 1000 });
+  assert.equal(await preparerPremierResponsable(base, config.codeInstallation), false);
+  chef = await inscrire(CODE, 'chef');
+  juge = await inscrire(await inviter('reviewer'), 'juge');
+  const lien = await inviter('contributeur', 2);
+  ada = await inscrire(lien, 'ada');
+  kofi = await inscrire(lien, 'kofi');
+  campagne = (await appeler(chef, 'POST', 'campagnes', { titre: 'Essai', langue: 'fon', prix: '150', phrases: 'Un\nDeux\nTrois', textesRelus: false, accordTexte: ACCORD })).corps.id;
+});
+after(async () => {
+  await app?.close(); await base?.end(); s3.close();
+  await admin.query(`drop database if exists ${NOM} with (force)`); await admin.end();
+  if (dossier) await rm(dossier, { recursive: true });
+});
+
+test('la page servie est en mode réel et le reste du dépôt n\'est pas exposé', async () => {
+  const page = await app.inject('/');
+  assert.match(page.body, /content="api"/);
+  assert.match(String(page.headers['content-security-policy']), /default-src 'self'/);
+  for (const f of ['/tests/parcours.cjs', '/package.json', '/js/../serve.js', '/.env']) assert.equal((await app.inject(f)).statusCode, 404, f);
+  assert.equal((await app.inject('/api/sante')).statusCode, 200);
+});
+
+test('le code d\'installation ne sert qu\'une fois', async () => {
+  assert.equal((await appeler(null, 'POST', 'invitation', { code: CODE })).code, 404);
+  assert.equal(await preparerPremierResponsable(base, 'autre-code-installation-1234'), true);
+  assert.equal((await appeler(null, 'POST', 'invitation', { code: 'autre-code-installation-1234' })).code, 404);
+});
+
+test('connexion, déconnexion et limite d\'essais', async () => {
+  assert.equal((await appeler(null, 'POST', 'session', { courriel: 'ada@exemple.test', motDePasse: 'faux-mot-de-passe' })).code, 401);
+  const r = await appeler(null, 'POST', 'session', { courriel: ' ADA@exemple.test ', motDePasse: 'motdepasse-test' });
+  assert.equal(r.code, 200);
+  assert.ok(r.cookies.every((c: any) => c.httpOnly && c.secure && c.sameSite === 'Lax'));
+  const p = cookie(r);
+  assert.deepEqual((await appeler(p, 'GET', 'moi')).corps.role, 'contributeur');
+  assert.equal((await appeler(p, 'DELETE', 'session')).code, 200);
+  assert.equal((await appeler(p, 'GET', 'moi')).code, 401);
+  const stricte = await creerApi(outils, { limite: 2 });
+  const codes = [];
+  for (let i = 0; i < 3; i += 1) codes.push((await stricte.inject({ method: 'POST', url: '/api/session', headers: { origin: ORIGINE }, payload: { courriel: 'x@x.test', motDePasse: 'x' } })).statusCode);
+  assert.deepEqual(codes, [401, 401, 429]);
+  await stricte.close();
+});
+
+test('un autre site ne peut pas agir avec la session', async () => {
+  for (const origin of ['https://pirate.test', '']) assert.equal((await appeler(chef, 'POST', 'invitations', { role: 'reviewer', places: 1 }, { origin })).code, 403);
+});
+
+test('chaque rôle est limité à ses actions', async () => {
+  for (const p of [ada, juge]) {
+    assert.equal((await appeler(p, 'POST', 'invitations', { role: 'responsable', places: 1 })).code, 403);
+    assert.equal((await appeler(p, 'POST', 'campagnes', { titre: 'x', langue: 'x', prix: '1', phrases: 'x', textesRelus: true, accordTexte: ACCORD })).code, 403);
+  }
+  assert.equal((await appeler(ada, 'POST', `elements/${randomUUID()}/decision`, { accepte: true, motif: '' })).code, 403);
+  assert.equal((await appeler(juge, 'POST', `campagnes/${campagne}/accord`)).code, 403);
+  for (const u of ['donnees', 'moi', `elements/${randomUUID()}/audio`]) assert.equal((await appeler(null, 'GET', u)).code, 401);
+  const incomplet = await appeler(chef, 'POST', 'campagnes', { titre: 'x', langue: 'x', prix: '1', phrases: 'x', textesRelus: true, accordTexte: `${ACCORD} [contact]` });
+  assert.equal(incomplet.code, 400);
+});
+
+test('parcours : accord, envoi, revue, somme due, historique', async () => {
+  assert.equal((await envoyer(ada, 't1')).code, 403, 'pas d\'envoi sans accord');
+  assert.deepEqual(await readdir(dossier), [], 'un envoi refusé ne laisse pas de fichier');
+  assert.equal((await appeler(ada, 'POST', `campagnes/${campagne}/accord`)).code, 201);
+  assert.equal((await donnees(ada)).accords[0].texte, ACCORD);
+
+  const un = await envoyer(ada, 't1');
+  assert.equal(un.code, 201);
+  assert.equal((await envoyer(ada, 't1', un.id)).code, 200, 'un renvoi ne crée pas de doublon');
+  assert.equal((await envoyer(ada, 't1')).code, 409, 'une phrase ne peut pas être payée deux fois');
+  assert.equal((await envoyer(ada, 't9')).code, 400);
+  assert.equal((await envoyer(ada, 't2', randomUUID(), Buffer.alloc(300, 65))).code, 415);
+  assert.equal((await envoyer(ada, 't2', randomUUID(), Buffer.concat([webm(), Buffer.alloc(2_000_000)]))).code, 413);
+
+  // Chacun ne voit que ce qui le concerne.
+  assert.equal((await donnees(kofi)).elements.length, 0);
+  assert.equal((await appeler(kofi, 'GET', `elements/${un.id}/audio`)).code, 404);
+  const vuParJuge = await donnees(juge);
+  assert.match(vuParJuge.elements[0].contributeurNom, /^Contributeur /);
+  assert.ok(!JSON.stringify(vuParJuge).includes('ada'));
+  assert.deepEqual((await appeler(juge, 'GET', `elements/${un.id}/audio`)).corps, webm());
+
+  // Deux décisions en même temps : une seule passe.
+  const deux = await Promise.all([1, 2].map(() => appeler(juge, 'POST', `elements/${un.id}/decision`, { accepte: true, motif: '' })));
+  assert.deepEqual(deux.map((r) => r.code).sort(), [200, 400]);
+  assert.equal((await appeler(juge, 'DELETE', `elements/${un.id}/decision`)).code, 200);
+  assert.equal((await appeler(juge, 'POST', `elements/${un.id}/decision`, { accepte: false, motif: '' })).code, 400, 'un rejet a un motif');
+  assert.equal((await appeler(chef, 'POST', `elements/${un.id}/decision`, { accepte: true, motif: '' })).code, 200);
+  assert.equal((await appeler(juge, 'DELETE', `elements/${un.id}/decision`)).code, 403, 'un reviewer n\'annule pas la décision d\'un autre');
+  assert.deepEqual((await base.query('select resultat from decisions order by id')).rows.map((l) => l.resultat), ['accepte', 'annule', 'accepte']);
+  await assert.rejects(base.query('delete from decisions'), /ajout seul/);
+  await assert.rejects(base.query("update decisions set resultat = 'rejete'"), /ajout seul/);
+
+  const { revision } = await donnees(chef);
+  assert.equal((await appeler(chef, 'GET', `donnees?depuis=${revision}`)).code, 204);
+});
+
+test('personne ne juge sa propre voix, même après un changement de rôle', async () => {
+  const deux = await envoyer(ada, 't2');
+  await base.query("update appartenances set role = 'reviewer' where membre_id = (select id from membres where nom = 'ada')");
+  assert.equal((await appeler(ada, 'POST', `elements/${deux.id}/decision`, { accepte: true, motif: '' })).code, 403);
+  await base.query("update appartenances set role = 'contributeur' where membre_id = (select id from membres where nom = 'ada')");
+});
+
+test('copie de secours chiffrée, puis remise en place d\'un fichier perdu', async () => {
+  assert.equal(await copierVoix(outils), 2);
+  assert.equal(await copierVoix(outils), 0);
+  assert.equal(coffre.size, 2);
+  for (const o of coffre.values()) assert.ok(!o.includes(Buffer.alloc(50, 1)), 'le contenu est illisible sans la clé');
+  const [fichier] = await readdir(dossier);
+  await rm(join(dossier, fichier));
+  assert.deepEqual(await retrouverVoix(outils), { retrouvees: 1, perdues: 0 });
+  assert.deepEqual(await readFile(join(dossier, fichier)), webm());
+});
+
+test('retrait : fichiers et copies effacés, somme acceptée toujours due, nouvel accord possible', async () => {
+  const [{ id }] = (await donnees(ada)).elements;
+  assert.equal((await appeler(ada, 'DELETE', `campagnes/${campagne}/accord`)).code, 200);
+  assert.deepEqual(await readdir(dossier), []);
+  assert.equal(coffre.size, 0);
+  assert.equal((await appeler(chef, 'GET', `elements/${id}/audio`)).code, 404);
+  assert.equal((await appeler(juge, 'DELETE', `elements/${id}/decision`)).code, 404, 'la somme due ne peut plus être annulée');
+  const d = await donnees(chef);
+  assert.ok(d.accords[0].retireLe && d.elements.every((e: any) => e.retireLe));
+  assert.equal(d.elements.filter((e: any) => e.statut === 'accepte').length, 1);
+  assert.equal((await envoyer(ada, 't3')).code, 403);
+  assert.equal((await appeler(ada, 'POST', `campagnes/${campagne}/accord`)).code, 201);
+  assert.equal((await envoyer(ada, 't3')).code, 201);
+  assert.equal(await effacerVoixRetirees(outils), 0);
+});
+
+test('équipe : lien annulé, nouveau mot de passe, compte désactivé', async () => {
+  const code = await inviter('contributeur', 5);
+  await appeler(chef, 'DELETE', `invitations/${code}`);
+  assert.equal((await appeler(null, 'POST', 'inscription', { code, nom: 'z', courriel: 'z@exemple.test', motDePasse: 'motdepasse-test' })).code, 404);
+  const { membres } = await donnees(chef);
+  const id = (nom: string) => membres.find((m: any) => m.nom === nom).id;
+  const { motDePasse } = (await appeler(chef, 'POST', `membres/${id('kofi')}/mot-de-passe`)).corps;
+  assert.equal((await appeler(kofi, 'GET', 'moi')).code, 401, 'l\'ancienne session est fermée');
+  const connexion = { courriel: 'kofi@exemple.test', motDePasse };
+  kofi = cookie(await appeler(null, 'POST', 'session', connexion));
+  assert.equal((await appeler(kofi, 'GET', 'moi')).code, 200);
+  assert.equal((await appeler(kofi, 'POST', `membres/${id('ada')}/mot-de-passe`)).code, 403);
+  assert.equal((await appeler(chef, 'POST', `membres/${id('chef')}/mot-de-passe`)).code, 403);
+  assert.equal((await appeler(chef, 'DELETE', `membres/${id('chef')}`)).code, 400);
+  assert.equal((await appeler(chef, 'DELETE', `membres/${id('kofi')}`)).code, 200);
+  assert.equal((await appeler(kofi, 'GET', 'moi')).code, 401);
+  const refus = await appeler(null, 'POST', 'session', connexion);
+  assert.equal(refus.code, 403);
+  assert.equal(refus.cookies.length, 0);
+});
+
+test('la dernière place d\'un lien ne sert qu\'à une personne', async () => {
+  const code = await inviter('contributeur', 1);
+  const r = await Promise.all(['p1', 'p2'].map((nom) => appeler(null, 'POST', 'inscription', { code, nom, courriel: `${nom}@exemple.test`, motDePasse: 'motdepasse-test' })));
+  assert.deepEqual(r.map((x) => x.code).sort(), [201, 404]);
+  assert.equal((await base.query("select 1 from auth_user where email like 'p_@exemple.test'")).rowCount, 1, 'le compte refusé est effacé');
+});
+
+test('le serveur refuse un dossier qui ne survivrait pas à une mise à jour', async () => {
+  const racine = (await import('node:fs')).statSync('/').dev;
+  if ((await import('node:fs')).statSync(dossier).dev === racine) await assert.rejects(preparerDossier(dossier, true), /volume persistant/);
+  assert.throws(() => lireConfig({}), /SECRET_SESSION/);
+});

@@ -4,12 +4,30 @@
 //   campagne -> tâche (une phrase à lire) -> élément de contribution (un enregistrement)
 // L'élément est l'unité que l'on valide, que l'on paie et que l'on exporte.
 
+/** Erreur dont le message peut être montré tel quel à la personne. */
+export class ErreurMetier extends Error {}
+
 export const VERSION_ACCORD = 'demo-1';
 export const DUREE_MIN_MS = 700;
 export const DUREE_MAX_MS = 20000;
 export const MOTIFS = ['Bruit de fond', 'Voix trop faible', 'Phrase incomplète', 'Mauvaise phrase', 'Mauvaise prononciation'];
 
+export const MODELE_ACCORD = "J'accepte que [nom de l'organisation] enregistre ma voix pour cette campagne. "
+  + "Mes enregistrements seront écoutés par un reviewer. S'ils sont acceptés, ils pourront être transmis dans un jeu de données "
+  + "avec la phrase lue et un identifiant à la place de mon nom, pour [usage prévu]. "
+  + "Je peux retirer mon accord à tout moment. Mes enregistrements seront alors effacés de la plateforme, "
+  + "mais pas des copies déjà transmises. Pour toute question : [contact].";
+
+/** Le modèle doit être complété : les parties entre crochets bloquent la création. */
+export function verifierTexteAccord(texte) {
+  const propre = String(texte).trim();
+  if (propre.length < 40) throw new ErreurMetier('Écrivez le texte de l\'accord que les contributeurs devront accepter.');
+  if (/\[[^\]]*\]/.test(propre)) throw new ErreurMetier('Complétez les parties entre crochets dans le texte de l\'accord.');
+  return propre;
+}
+
 export function texteAccord(campagne) {
+  if (campagne.accordTexte) return campagne.accordTexte;
   return `J'accepte que ma voix soit enregistrée pour la campagne « ${campagne.titre} ». `
     + 'Mes enregistrements seront écoutés par un reviewer. S\'ils sont acceptés, ils pourront être '
     + 'exportés dans un jeu de données avec la phrase lue et un identifiant à la place de mon nom. '
@@ -30,19 +48,20 @@ export function lirePhrases(texte) {
   return taches;
 }
 
-export function creerCampagne({ titre, langue, prix, phrases, textesRelus }, { id, maintenant }) {
+export function creerCampagne({ titre, langue, prix, phrases, textesRelus, accordTexte }, { id, maintenant }) {
   const taches = lirePhrases(phrases);
   const montant = Number(prix);
-  if (!String(titre).trim()) throw new Error('Donnez un titre à la campagne.');
-  if (!String(langue).trim()) throw new Error('Indiquez la langue.');
+  if (!String(titre).trim()) throw new ErreurMetier('Donnez un titre à la campagne.');
+  if (!String(langue).trim()) throw new ErreurMetier('Indiquez la langue.');
   if (String(prix).trim() === '' || !Number.isInteger(montant) || montant < 0) {
-    throw new Error('Le prix doit être un nombre entier de FCFA.');
+    throw new ErreurMetier('Le prix doit être un nombre entier de FCFA.');
   }
-  if (!taches.length) throw new Error('Ajoutez au moins une phrase à lire.');
-  if (taches.length > 200) throw new Error('Le prototype accepte 200 phrases au maximum.');
+  if (!taches.length) throw new ErreurMetier('Ajoutez au moins une phrase à lire.');
+  if (taches.length > 200) throw new ErreurMetier('Le prototype accepte 200 phrases au maximum.');
   return {
     id, titre: titre.trim(), langue: langue.trim(), prix: montant, devise: 'XOF',
     textesRelus: Boolean(textesRelus), taches, creeLe: maintenant,
+    ...(accordTexte && { accordTexte }),
   };
 }
 
@@ -58,11 +77,11 @@ export function creerAccord(campagne, contributeur, maintenant) {
 
 /** L'accord est obligatoire et le prix est figé au moment de l'envoi. */
 export function creerElement({ campagne, tacheId, contributeur, accord, audio }, { id, maintenant }) {
-  if (!accord || accord.id !== idAccord(campagne.id, contributeur.id)) {
-    throw new Error('L\'accord du contributeur est obligatoire avant tout envoi.');
+  if (!accord || accord.retireLe || accord.campagneId !== campagne.id || accord.contributeurId !== contributeur.id) {
+    throw new ErreurMetier('L\'accord du contributeur est obligatoire avant tout envoi.');
   }
-  if (!campagne.taches.some((t) => t.id === tacheId)) throw new Error('Cette phrase ne fait pas partie de la campagne.');
-  if (audio.dureeMs < DUREE_MIN_MS) throw new Error('L\'enregistrement est trop court.');
+  if (!campagne.taches.some((t) => t.id === tacheId)) throw new ErreurMetier('Cette phrase ne fait pas partie de la campagne.');
+  if (audio.dureeMs < DUREE_MIN_MS) throw new ErreurMetier('L\'enregistrement est trop court.');
   return {
     id, campagneId: campagne.id, tacheId, contributeurId: contributeur.id, contributeurNom: contributeur.nom,
     accordId: accord.id, prix: campagne.prix, devise: campagne.devise, statut: 'envoye',
@@ -72,8 +91,8 @@ export function creerElement({ campagne, tacheId, contributeur, accord, audio },
 }
 
 export function decider(element, { accepte, motif = '' }, maintenant) {
-  if (element.statut !== 'envoye') throw new Error('Cet enregistrement a déjà reçu une décision.');
-  if (!accepte && !motif) throw new Error('Un rejet doit avoir un motif.');
+  if (element.statut !== 'envoye') throw new ErreurMetier('Cet enregistrement a déjà reçu une décision.');
+  if (!accepte && !motif) throw new ErreurMetier('Un rejet doit avoir un motif.');
   return {
     ...element, statut: accepte ? 'accepte' : 'rejete',
     decision: { resultat: accepte ? 'accepte' : 'rejete', motif: accepte ? '' : motif, le: maintenant },
@@ -85,12 +104,16 @@ export const annulerDecision = (element) => ({ ...element, statut: 'envoye', dec
 /** Phrases que ce contributeur peut encore lire : jamais envoyées, ou rejetées. */
 export function tachesRestantes(campagne, elements, contributeurId) {
   const prises = new Set(elements
-    .filter((e) => e.campagneId === campagne.id && e.contributeurId === contributeurId && e.statut !== 'rejete')
+    .filter((e) => e.campagneId === campagne.id && e.contributeurId === contributeurId && e.statut !== 'rejete' && !e.retireLe)
     .map((e) => e.tacheId));
   return campagne.taches.filter((t) => !prises.has(t.id));
 }
 
-/** La somme due est calculée à partir des éléments acceptés : elle ne peut pas être comptée deux fois. */
+/** L'accord actif de cette personne pour cette campagne. */
+export const accordActif = (accords, campagneId, contributeurId) => accords
+  .find((a) => a.campagneId === campagneId && a.contributeurId === contributeurId && !a.retireLe);
+
+/** La somme due est calculée à partir des éléments acceptés, même retirés ensuite : elle ne peut pas être comptée deux fois. */
 export function sommesDues(elements) {
   const parPersonne = new Map();
   for (const e of elements) {
@@ -106,6 +129,7 @@ export function sommesDues(elements) {
 export function compter(elements) {
   const n = { envoye: 0, accepte: 0, rejete: 0, du: 0 };
   for (const e of elements) {
+    if (e.retireLe && e.statut !== 'accepte') continue; // une voix retirée ne reste comptée que si elle est due
     n[e.statut] += 1;
     if (e.statut === 'accepte') n.du += e.prix;
   }
@@ -140,16 +164,18 @@ export function cellule(valeur) {
   return /[",\n\r]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v;
 }
 
-/** Lignes du jeu de données : seulement les éléments acceptés, sans le nom du contributeur. */
+/** Éléments acceptés dont la voix n'a pas été retirée. */
+export const exportables = (campagne, elements) => elements.filter((e) => e.campagneId === campagne.id && e.statut === 'accepte' && !e.retireLe);
+
+/** Lignes du jeu de données, sans le nom du contributeur. */
 export function lignesExport(campagne, elements, accords) {
   const taches = new Map(campagne.taches.map((t) => [t.id, t]));
   const parId = new Map(accords.map((a) => [a.id, a]));
-  return elements
-    .filter((e) => e.campagneId === campagne.id && e.statut === 'accepte')
+  return exportables(campagne, elements)
     .map((e) => {
       const accord = parId.get(e.accordId);
       const tache = taches.get(e.tacheId);
-      if (!accord || !tache) throw new Error(`Origine incomplète pour l'enregistrement ${e.id}.`);
+      if (!accord || !tache) throw new ErreurMetier(`Origine incomplète pour l'enregistrement ${e.id}.`);
       return {
         fichier: `audio/${e.id}.${extension(e.mime)}`, enregistrement_id: e.id, campagne_id: campagne.id,
         phrase_id: tache.id, texte: tache.texte, traduction: tache.traduction, langue: campagne.langue,
@@ -168,16 +194,16 @@ export function enCsv(lignes) {
 }
 
 /** Fichiers de l'export. `lireAudio(id)` renvoie les octets de l'enregistrement. */
-export async function preparerExport({ campagne, elements, accords }, lireAudio, maintenant) {
+export async function preparerExport({ campagne, elements, accords, demo = true }, lireAudio, maintenant) {
   const lignes = lignesExport(campagne, elements, accords);
-  if (!lignes.length) throw new Error('Aucun enregistrement accepté à exporter.');
+  if (!lignes.length) throw new ErreurMetier('Aucun enregistrement accepté à exporter.');
   const utiles = new Set(lignes.map((l) => l.accord_id));
   const fichiers = [];
   for (const l of lignes) fichiers.push({ nom: l.fichier, octets: await lireAudio(l.enregistrement_id) });
   const texte = (s) => new TextEncoder().encode(s);
   const manifeste = {
     format: 'orqelya-prototype/1', exporte_le: maintenant,
-    avertissement: 'Prototype de démonstration. Ne pas utiliser comme jeu de données réel.',
+    ...(demo && { avertissement: 'Prototype de démonstration. Ne pas utiliser comme jeu de données réel.' }),
     campagne: { id: campagne.id, titre: campagne.titre, langue: campagne.langue, textes_relus: campagne.textesRelus },
     accords: accords.filter((a) => utiles.has(a.id))
       .map((a) => ({ id: a.id, contributeur_id: a.contributeurId, version: a.version, texte: a.texte, donne_le: a.donneLe })),

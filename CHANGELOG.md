@@ -11,3 +11,4 @@ Ce journal suit une structure simple inspirée de Keep a Changelog. Dans la mesu
 ### Ajouté
 
 - Prototype de collecte vocale dans `prototype/`, avec des données fictives.
+- Serveur dans `serveur/` pour un usage réel : comptes sur invitation, rôles, retrait de l'accord, copie de secours chiffrée des voix et mise en ligne sur EFLEX.

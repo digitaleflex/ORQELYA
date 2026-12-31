@@ -59,3 +59,16 @@ test('le CSV neutralise les formules et protège les guillemets', () => {
   assert.equal(M.cellule('=1+1'), "'=1+1");
   assert.equal(M.cellule('a,"b"'), '"a,""b"""');
 });
+test('le texte de l\'accord doit être complété', () => {
+  assert.throws(() => M.verifierTexteAccord('Oui'), /Écrivez/);
+  assert.throws(() => M.verifierTexteAccord(M.MODELE_ACCORD), /crochets/);
+  assert.equal(M.texteAccord({ ...campagne, accordTexte: 'Mon texte' }), 'Mon texte');
+});
+test('une voix retirée sort de l\'export, mais la somme acceptée reste due', () => {
+  const retire = { ...oui(element('a')), retireLe: T };
+  assert.deepEqual(M.exportables(campagne, [retire, oui(element('b', 't2'))]).map((e) => e.id), ['b']);
+  assert.equal(M.compter([retire, { ...element('c'), retireLe: T }]).du, 100);
+  assert.equal(M.compter([{ ...element('c'), retireLe: T }]).envoye, 0);
+  assert.equal(M.accordActif([{ ...accord, retireLe: T }], 'k1', 'c-1'), undefined);
+  assert.throws(() => M.creerElement({ campagne, tacheId: 't1', contributeur: ada, accord: { ...accord, retireLe: T }, audio }, { id: 'x', maintenant: T }), /obligatoire/);
+});

@@ -1,0 +1,364 @@
+// L'API. Chaque route vérifie le rôle, puis la règle métier, dans une transaction quand elle écrit.
+import { createHash, randomUUID } from 'node:crypto';
+import { readdir, readFile } from 'node:fs/promises';
+import limiter from '@fastify/rate-limit';
+import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
+import { transaction, type Base, type Client } from './base.ts';
+import { changerMotDePasse, creerInvitation, MOT_DE_PASSE_MIN, trouverMembre, type Comptes, type Membre, type Role } from './comptes.ts';
+import type { Config } from './config.ts';
+import { effacerVoixRetirees, type Copies } from './copies.ts';
+import { formatAudio, type StockageVoix } from './voix.ts';
+import * as M from '../../prototype/js/domaine.js';
+
+export type Outils = { config: Config; base: Base; comptes: Comptes; voix: StockageVoix; copies: Copies | null };
+export const TAILLE_MAX = 2_000_000;
+
+class Refus extends Error {
+  code: number;
+  constructor(code: number, message: string) { super(message); this.code = code; }
+}
+const EQUIPE: Role[] = ['reviewer', 'responsable'];
+const UUID = { type: 'string', format: 'uuid' } as const;
+const avecId = { type: 'object', required: ['id'], properties: { id: UUID } } as const;
+const corps = (properties: Record<string, object>, required = Object.keys(properties)) =>
+  ({ type: 'object', additionalProperties: false, required, properties });
+const texte = (maxLength: number, minLength = 1) => ({ type: 'string', minLength, maxLength });
+
+const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; "
+  + "media-src 'self' blob:; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+
+/** L'interface est celle du prototype. Seuls ces fichiers sont servis : ni les tests, ni le reste du dépôt. */
+async function chargerInterface() {
+  const racine = new URL('../../prototype/', import.meta.url);
+  const noms = ['index.html', 'style.css', ...(await readdir(new URL('js/', racine))).filter((f) => f.endsWith('.js')).map((f) => `js/${f}`)];
+  const fichiers = new Map<string, { contenu: Buffer; type: string; etag: string }>();
+  for (const nom of noms) {
+    let contenu = await readFile(new URL(nom, racine));
+    if (nom === 'index.html') {
+      const marque = '<meta name="orqelya-mode" content="demo">';
+      const page = contenu.toString();
+      if (!page.includes(marque)) throw new Error('index.html ne contient plus la balise orqelya-mode.');
+      contenu = Buffer.from(page.replace(marque, marque.replace('demo', 'api')).replace('<title>Prototype collecte vocale</title>', '<title>ORQELYA, collecte vocale</title>'));
+    }
+    const type = nom.endsWith('.html') ? 'text/html' : nom.endsWith('.css') ? 'text/css' : 'text/javascript';
+    fichiers.set(nom === 'index.html' ? '/' : `/${nom}`, {
+      contenu, type: `${type}; charset=utf-8`, etag: `"${createHash('sha256').update(contenu).digest('hex').slice(0, 20)}"`,
+    });
+  }
+  return fichiers;
+}
+
+export async function creerApi({ config, base, comptes, voix, copies }: Outils, options: { journal?: boolean; limite?: number } = {}) {
+  const app = Fastify({
+    logger: options.journal ? { redact: ['req.headers.cookie', 'req.headers.authorization'] } : false,
+    trustProxy: (_adresse, saut) => saut < config.relais, // l'adresse du visiteur vient du relais HTTPS placé devant
+    bodyLimit: 300_000,
+    disableRequestLogging: true,
+  });
+  await app.register(limiter, { global: false });
+  const essais = { config: { rateLimit: { max: options.limite ?? 10, timeWindow: '5 minutes' } } };
+
+  app.addHook('onRequest', async (req) => {
+    // Une page d'un autre site ne peut pas agir avec la session de la personne.
+    if (!['GET', 'HEAD'].includes(req.method) && req.headers.origin !== config.urlPublique) throw new Refus(403, 'Origine de la demande refusée.');
+  });
+  app.addHook('onSend', async (_req, rep) => {
+    rep.header('X-Content-Type-Options', 'nosniff').header('Referrer-Policy', 'no-referrer').header('Content-Security-Policy', CSP)
+      .header('Permissions-Policy', 'microphone=(self), camera=(), geolocation=()');
+    if (!rep.hasHeader('Cache-Control')) rep.header('Cache-Control', 'no-store');
+  });
+  app.setErrorHandler((e: any, req, rep) => {
+    if (e instanceof Refus) return rep.code(e.code).send({ message: e.message });
+    if (e instanceof M.ErreurMetier) return rep.code(400).send({ message: e.message });
+    if (e.validation) return rep.code(400).send({ message: 'Des informations manquent ou sont invalides.' });
+    if (e.statusCode === 413) return rep.code(413).send({ message: 'Le fichier est trop lourd.' });
+    if (e.statusCode === 429) return rep.code(429).send({ message: 'Trop d\'essais. Attendez quelques minutes.' });
+    if (e.statusCode >= 400 && e.statusCode < 500) return rep.code(e.statusCode).send({ message: 'Demande refusée.' });
+    req.log.error(e);
+    return rep.code(500).send({ message: 'Le serveur a rencontré un problème. Réessayez.' });
+  });
+  app.setNotFoundHandler((_req, rep) => rep.code(404).send({ message: 'Introuvable.' }));
+
+  const entetes = (req: FastifyRequest) => {
+    const h = new Headers();
+    if (req.headers.cookie) h.set('cookie', req.headers.cookie);
+    if (req.headers['user-agent']) h.set('user-agent', req.headers['user-agent']);
+    return h;
+  };
+  const poserCookies = (rep: FastifyReply, h: Headers) => { for (const c of h.getSetCookie()) rep.header('set-cookie', c); };
+  async function exiger(req: FastifyRequest, ...roles: Role[]): Promise<Membre> {
+    const session = await comptes.api.getSession({ headers: entetes(req), query: { disableRefresh: true } });
+    const membre = session && await trouverMembre(base, session.user.id);
+    if (!membre) throw new Refus(401, 'Connectez-vous pour continuer.');
+    if (roles.length && !roles.includes(membre.role)) throw new Refus(403, 'Votre rôle ne permet pas cette action.');
+    return membre;
+  }
+  /** Écrit dans une transaction, puis signale aux pages ouvertes que les données ont changé. */
+  async function ecrire<T>(action: (c: Client) => Promise<T>): Promise<T> {
+    try {
+      const resultat = await transaction(base, action);
+      await base.query("select nextval('revision')");
+      return resultat;
+    } catch (e: any) {
+      if (e.code === '23505' && e.constraint === 'elements_un_par_phrase') throw new Refus(409, 'Cette phrase a déjà un enregistrement en cours.');
+      if (e.code === '23514') throw new Refus(400, 'Une valeur est hors des limites autorisées.');
+      throw e;
+    }
+  }
+
+  // ---------- Interface et santé ----------
+  for (const [url, f] of await chargerInterface()) {
+    app.get(url, async (req, rep) => {
+      rep.header('Cache-Control', 'no-cache').header('ETag', f.etag); // une mise à jour est visible dès le rechargement
+      if (req.headers['if-none-match'] === f.etag) return rep.code(304).send();
+      return rep.type(f.type).send(f.contenu);
+    });
+  }
+  app.get('/api/sante', async () => { await base.query('select 1'); return { etat: 'ok' }; });
+
+  // ---------- Comptes ----------
+  app.get('/api/moi', async (req) => {
+    const { id, nom, role } = await exiger(req);
+    return { id, nom, role };
+  });
+  app.post<{ Body: { courriel: string; motDePasse: string } }>('/api/session', {
+    ...essais, schema: { body: corps({ courriel: texte(200), motDePasse: texte(128) }) },
+  }, async (req, rep) => {
+    const { courriel, motDePasse } = req.body;
+    try {
+      const { headers, response } = await comptes.api.signInEmail({
+        body: { email: courriel.trim().toLowerCase(), password: motDePasse }, headers: entetes(req), returnHeaders: true,
+      });
+      if (!await trouverMembre(base, response.user.id)) throw new Refus(403, 'Ce compte n\'est plus actif.');
+      poserCookies(rep, headers);
+      return { ok: true };
+    } catch (e: any) {
+      if (e?.name === 'APIError' || e?.statusCode === 401) throw new Refus(401, 'Courriel ou mot de passe incorrect.');
+      throw e;
+    }
+  });
+  app.delete('/api/session', async (req, rep) => {
+    const { headers } = await comptes.api.signOut({ headers: entetes(req), returnHeaders: true });
+    poserCookies(rep, headers);
+    return { ok: true };
+  });
+
+  const invitationValable = 'code = $1 and expire_le > now() and utilisees < places';
+  const PERIMEE = 'Cette invitation n\'est plus valable. Demandez un nouveau lien.';
+  app.post<{ Body: { code: string } }>('/api/invitation', { ...essais, schema: { body: corps({ code: texte(64) }) } }, async (req) => {
+    const { rows } = await base.query(`select role from invitations where ${invitationValable}`, [req.body.code]);
+    if (!rows[0]) throw new Refus(404, PERIMEE);
+    return rows[0];
+  });
+  app.post<{ Body: { code: string; nom: string; courriel: string; motDePasse: string } }>('/api/inscription', {
+    ...essais, schema: { body: corps({ code: texte(64), nom: texte(40), courriel: texte(200), motDePasse: texte(128) }) },
+  }, async (req, rep) => {
+    const { code, motDePasse } = req.body;
+    const nom = req.body.nom.trim();
+    if (!nom) throw new Refus(400, 'Écrivez un nom ou un pseudonyme.');
+    if (motDePasse.length < MOT_DE_PASSE_MIN) throw new Refus(400, `Le mot de passe doit contenir au moins ${MOT_DE_PASSE_MIN} caractères.`);
+    if (!(await base.query(`select 1 from invitations where ${invitationValable}`, [code])).rowCount) throw new Refus(404, PERIMEE);
+    let compte;
+    try {
+      compte = await comptes.api.signUpEmail({
+        body: { email: req.body.courriel.trim().toLowerCase(), password: motDePasse, name: nom }, headers: entetes(req), returnHeaders: true,
+      });
+    } catch (e: any) {
+      if (e?.name === 'APIError') throw new Refus(400, 'Ce courriel est invalide ou a déjà un compte.');
+      throw e;
+    }
+    const id = compte.response.user.id;
+    try {
+      await ecrire(async (c) => {
+        const { rows } = await c.query(`update invitations set utilisees = utilisees + 1 where ${invitationValable} returning role, espace_id`, [code]);
+        if (!rows[0]) throw new Refus(404, PERIMEE); // la dernière place vient d'être prise
+        await c.query('insert into membres (id, nom) values ($1, $2)', [id, nom]);
+        await c.query('insert into appartenances (membre_id, espace_id, role) values ($1, $2, $3)', [id, rows[0].espace_id, rows[0].role]);
+      });
+    } catch (e) {
+      await base.query('delete from auth_user where id = $1', [id]);
+      throw e;
+    }
+    poserCookies(rep, compte.headers);
+    return rep.code(201).send({ ok: true });
+  });
+
+  app.post<{ Body: { role: Role; places: number } }>('/api/invitations', {
+    schema: { body: corps({ role: { enum: ['responsable', 'reviewer', 'contributeur'] }, places: { type: 'integer', minimum: 1, maximum: 500 } }) },
+  }, async (req, rep) => {
+    const moi = await exiger(req, 'responsable');
+    const { role, places } = req.body;
+    if (role !== 'contributeur' && places !== 1) throw new Refus(400, 'Une invitation de responsable ou de reviewer ne sert qu\'une fois.');
+    const code = await ecrire((c) => creerInvitation(c, { espaceId: moi.espaceId, role, places, auteur: moi.id }));
+    return rep.code(201).send({ code });
+  });
+  app.delete<{ Params: { code: string } }>('/api/invitations/:code', async (req) => {
+    const moi = await exiger(req, 'responsable');
+    await ecrire((c) => c.query('update invitations set expire_le = now() where code = $1 and espace_id = $2', [req.params.code, moi.espaceId]));
+    return { ok: true };
+  });
+  app.delete<{ Params: { id: string } }>('/api/membres/:id', async (req) => {
+    const moi = await exiger(req, 'responsable');
+    if (req.params.id === moi.id) throw new Refus(400, 'Vous ne pouvez pas désactiver votre propre compte.');
+    await ecrire(async (c) => {
+      const { rowCount } = await c.query(`update membres set desactive_le = now() where id = $1 and desactive_le is null
+        and exists (select 1 from appartenances where membre_id = $1 and espace_id = $2)`, [req.params.id, moi.espaceId]);
+      if (!rowCount) throw new Refus(404, 'Ce compte n\'existe pas ou n\'est plus actif.');
+      await c.query('delete from auth_session where "userId" = $1', [req.params.id]);
+    });
+    return { ok: true };
+  });
+
+  // Sans envoi de courriel, un responsable donne lui-même un nouveau mot de passe. Il n'est affiché qu'une fois.
+  app.post<{ Params: { id: string } }>('/api/membres/:id/mot-de-passe', async (req) => {
+    const moi = await exiger(req, 'responsable');
+    const { rows: [m] } = await base.query(`select m.id, a.role from membres m join appartenances a on a.membre_id = m.id
+      where m.id = $1 and a.espace_id = $2 and m.desactive_le is null`, [req.params.id, moi.espaceId]);
+    if (!m) throw new Refus(404, 'Ce compte n\'existe pas ou n\'est plus actif.');
+    if (m.role === 'responsable') throw new Refus(403, 'Le mot de passe d\'un responsable ne se change pas ici.');
+    return { motDePasse: await changerMotDePasse(base, comptes, m.id) };
+  });
+
+  // ---------- Lecture ----------
+  app.get<{ Querystring: { depuis?: string } }>('/api/donnees', async (req, rep) => {
+    const moi = await exiger(req);
+    const revision = `${moi.role}-${(await base.query('select last_value from revision')).rows[0].last_value}`;
+    if (req.query.depuis === revision) return rep.code(204).send();
+    const chef = moi.role === 'responsable';
+    const [campagnes, accords, elements, membres, invitations] = await Promise.all([
+      base.query(`select id, titre, langue, prix, devise, textes_relus as "textesRelus", taches, accord_texte as "accordTexte", cree_le as "creeLe"
+        from campagnes where espace_id = $1 order by cree_le`, [moi.espaceId]),
+      base.query(`select a.id, a.campagne_id as "campagneId", a.contributeur_id as "contributeurId", m.nom as "contributeurNom", a.version, a.texte,
+          a.donne_le as "donneLe", a.retire_le as "retireLe"
+        from accords a join membres m on m.id = a.contributeur_id join campagnes c on c.id = a.campagne_id
+        where c.espace_id = $1 and ($2 or a.contributeur_id = $3) order by a.donne_le`, [moi.espaceId, chef, moi.id]),
+      // Le reviewer juge une voix, pas une personne : il ne reçoit pas le nom.
+      base.query(`select e.id, e.campagne_id as "campagneId", e.tache_id as "tacheId", e.contributeur_id as "contributeurId",
+          case when $4 = 'reviewer' then 'Contributeur ' || left(md5(e.contributeur_id), 4) else m.nom end as "contributeurNom",
+          e.accord_id as "accordId", e.prix, e.devise, e.statut, 'microphone' as source, e.mime, e.duree_ms as "dureeMs", e.octets, e.sha256, e.cretes,
+          e.cree_le as "creeLe", e.retire_le as "retireLe",
+          case when e.decide_le is null then null else json_build_object('resultat', e.statut, 'motif', coalesce(e.motif, ''), 'le', e.decide_le) end as decision
+        from elements e join membres m on m.id = e.contributeur_id join campagnes c on c.id = e.campagne_id
+        where c.espace_id = $1 and ($2 or e.contributeur_id = $3) order by e.cree_le`, [moi.espaceId, moi.role !== 'contributeur', moi.id, moi.role]),
+      chef ? base.query(`select m.id, m.nom, a.role, u.email as courriel from membres m join appartenances a on a.membre_id = m.id join auth_user u on u.id = m.id
+        where a.espace_id = $1 and m.desactive_le is null order by m.cree_le`, [moi.espaceId]) : null,
+      chef ? base.query(`select code, role, places, utilisees, expire_le as "expireLe" from invitations
+        where espace_id = $1 and expire_le > now() and utilisees < places order by cree_le desc`, [moi.espaceId]) : null,
+    ]);
+    return { revision, copieDeSecours: Boolean(copies), campagnes: campagnes.rows, accords: accords.rows, elements: elements.rows, membres: membres?.rows ?? [], invitations: invitations?.rows ?? [] };
+  });
+
+  // ---------- Campagnes et accords ----------
+  app.post<{ Body: { titre: string; langue: string; prix: string; phrases: string; textesRelus: boolean; accordTexte: string } }>('/api/campagnes', {
+    schema: { body: corps({ titre: texte(100, 0), langue: texte(40, 0), prix: texte(20, 0), phrases: texte(200_000, 0), textesRelus: { type: 'boolean' }, accordTexte: texte(5000, 0) }) },
+  }, async (req, rep) => {
+    const moi = await exiger(req, 'responsable');
+    const c = M.creerCampagne({ ...req.body, accordTexte: M.verifierTexteAccord(req.body.accordTexte) }, { id: randomUUID(), maintenant: new Date().toISOString() });
+    await ecrire((t) => t.query(`insert into campagnes (id, espace_id, titre, langue, prix, devise, textes_relus, taches, accord_texte, cree_par)
+      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+    [c.id, moi.espaceId, c.titre, c.langue, c.prix, c.devise, c.textesRelus, JSON.stringify(c.taches), c.accordTexte, moi.id]));
+    return rep.code(201).send({ id: c.id });
+  });
+
+  app.post<{ Params: { id: string } }>('/api/campagnes/:id/accord', { schema: { params: avecId } }, async (req, rep) => {
+    const moi = await exiger(req, 'contributeur');
+    await ecrire(async (c) => {
+      // Le texte enregistré vient de la campagne, pas du navigateur.
+      const { rows } = await c.query('select accord_texte from campagnes where id = $1 and espace_id = $2', [req.params.id, moi.espaceId]);
+      if (!rows[0]) throw new Refus(404, 'Cette campagne n\'existe pas.');
+      const version = createHash('sha256').update(rows[0].accord_texte).digest('hex').slice(0, 12);
+      await c.query(`insert into accords (campagne_id, contributeur_id, version, texte) values ($1, $2, $3, $4)
+        on conflict (campagne_id, contributeur_id) where retire_le is null do nothing`, [req.params.id, moi.id, version, rows[0].accord_texte]);
+    });
+    return rep.code(201).send({ ok: true });
+  });
+
+  // Retrait : plus d'écoute ni d'export, et les fichiers sont effacés. Ce qui a déjà été accepté reste dû.
+  app.delete<{ Params: { id: string } }>('/api/campagnes/:id/accord', { schema: { params: avecId } }, async (req) => {
+    const moi = await exiger(req, 'contributeur');
+    await ecrire(async (c) => {
+      const { rowCount } = await c.query('update accords set retire_le = now() where campagne_id = $1 and contributeur_id = $2 and retire_le is null', [req.params.id, moi.id]);
+      if (!rowCount) throw new Refus(404, 'Vous n\'avez pas d\'accord actif pour cette campagne.');
+      await c.query('update elements set retire_le = now() where campagne_id = $1 and contributeur_id = $2 and retire_le is null', [req.params.id, moi.id]);
+    });
+    await effacerVoixRetirees({ base, voix, copies }).catch((e) => req.log.error(e)); // sera repris au prochain passage
+    return { ok: true };
+  });
+
+  // ---------- Enregistrements ----------
+  app.addContentTypeParser(/^audio\//, { parseAs: 'buffer', bodyLimit: TAILLE_MAX }, (_req, octets, fini) => fini(null, octets));
+  app.put<{ Params: { id: string }; Querystring: { campagne: string; tache: string; dureeMs: number; cretes: string }; Body: Buffer }>('/api/elements/:id', {
+    bodyLimit: TAILLE_MAX,
+    schema: { params: avecId, querystring: { type: 'object', required: ['campagne', 'tache', 'dureeMs', 'cretes'],
+      properties: { campagne: UUID, tache: texte(10), dureeMs: { type: 'integer', minimum: M.DUREE_MIN_MS, maximum: M.DUREE_MAX_MS + 1000 }, cretes: { type: 'string', pattern: '^([01](\\.[0-9]{1,2})?(,[01](\\.[0-9]{1,2})?){0,39})?$' } } } },
+  }, async (req, rep) => {
+    const moi = await exiger(req, 'contributeur');
+    const { campagne, tache, dureeMs, cretes } = req.query;
+    const format = Buffer.isBuffer(req.body) && formatAudio(req.body);
+    if (!format) throw new Refus(415, 'Ce format audio n\'est pas accepté.');
+    const deja = await base.query('select contributeur_id from elements where id = $1', [req.params.id]);
+    if (deja.rowCount) { // le premier envoi était passé, seule la réponse s'est perdue
+      if (deja.rows[0].contributeur_id === moi.id) return { ok: true };
+      throw new Refus(409, 'Cet enregistrement existe déjà.');
+    }
+    const fichier = `${randomUUID()}.${format.ext}`;
+    await voix.ecrire(fichier, req.body);
+    try {
+      await ecrire(async (c) => {
+        const { rows: [camp] } = await c.query('select prix, devise, taches from campagnes where id = $1 and espace_id = $2', [campagne, moi.espaceId]);
+        if (!camp?.taches.some((t: { id: string }) => t.id === tache)) throw new Refus(400, 'Cette phrase ne fait pas partie de la campagne.');
+        // Le verrou empêche un retrait de l'accord pendant l'envoi.
+        const { rows: [accord] } = await c.query('select id from accords where campagne_id = $1 and contributeur_id = $2 and retire_le is null for update', [campagne, moi.id]);
+        if (!accord) throw new Refus(403, 'Votre accord est obligatoire avant tout envoi.');
+        await c.query(`insert into elements (id, campagne_id, tache_id, contributeur_id, accord_id, prix, devise, mime, duree_ms, octets, sha256, cretes, fichier)
+          values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+        [req.params.id, campagne, tache, moi.id, accord.id, camp.prix, camp.devise, format.mime, dureeMs, req.body.length,
+          createHash('sha256').update(req.body).digest('hex'), JSON.stringify(cretes ? cretes.split(',').map(Number) : []), fichier]);
+      });
+    } catch (e) { await voix.supprimer(fichier); throw e; }
+    return rep.code(201).send({ ok: true });
+  });
+
+  app.get<{ Params: { id: string } }>('/api/elements/:id/audio', { schema: { params: avecId } }, async (req, rep) => {
+    const moi = await exiger(req);
+    const { rows: [e] } = await base.query(`select e.fichier, e.mime, e.contributeur_id from elements e join campagnes c on c.id = e.campagne_id
+      where e.id = $1 and c.espace_id = $2 and e.retire_le is null`, [req.params.id, moi.espaceId]);
+    if (!e || (moi.role === 'contributeur' && e.contributeur_id !== moi.id)) throw new Refus(404, 'Cet enregistrement n\'est pas disponible.');
+    return rep.type(e.mime).send(await voix.lire(e.fichier));
+  });
+
+  /** Relit l'enregistrement en le verrouillant : deux reviewers ne peuvent pas décider en même temps. */
+  async function verrouiller(c: Client, id: string, moi: Membre) {
+    const { rows: [e] } = await c.query(`select e.id, e.statut, e.contributeur_id from elements e join campagnes c on c.id = e.campagne_id
+      where e.id = $1 and c.espace_id = $2 and e.retire_le is null for update of e`, [id, moi.espaceId]);
+    if (!e) throw new Refus(404, 'Cet enregistrement n\'est plus disponible.');
+    if (e.contributeur_id === moi.id) throw new Refus(403, 'Vous ne pouvez pas vérifier votre propre voix.');
+    return e;
+  }
+  app.post<{ Params: { id: string }; Body: { accepte: boolean; motif: string } }>('/api/elements/:id/decision', {
+    schema: { params: avecId, body: corps({ accepte: { type: 'boolean' }, motif: texte(200, 0) }) },
+  }, async (req) => {
+    const moi = await exiger(req, ...EQUIPE);
+    await ecrire(async (c) => {
+      const e = await verrouiller(c, req.params.id, moi);
+      const { statut, decision } = M.decider(e, { accepte: req.body.accepte, motif: req.body.motif.trim() }, new Date().toISOString());
+      await c.query('update elements set statut = $2, motif = $3, decide_le = $4 where id = $1', [e.id, statut, decision.motif || null, decision.le]);
+      await c.query('insert into decisions (element_id, auteur_id, resultat, motif) values ($1, $2, $3, $4)', [e.id, moi.id, statut, decision.motif || null]);
+    });
+    return { ok: true };
+  });
+  app.delete<{ Params: { id: string } }>('/api/elements/:id/decision', { schema: { params: avecId } }, async (req) => {
+    const moi = await exiger(req, ...EQUIPE);
+    await ecrire(async (c) => {
+      const e = await verrouiller(c, req.params.id, moi);
+      if (e.statut === 'envoye') throw new Refus(409, 'Il n\'y a pas de décision à annuler.');
+      const { rows: [derniere] } = await c.query('select auteur_id from decisions where element_id = $1 order by id desc limit 1', [e.id]);
+      if (derniere.auteur_id !== moi.id && moi.role !== 'responsable') throw new Refus(403, 'Seul l\'auteur de la décision ou un responsable peut l\'annuler.');
+      await c.query("update elements set statut = 'envoye', motif = null, decide_le = null where id = $1", [e.id]);
+      await c.query("insert into decisions (element_id, auteur_id, resultat) values ($1, $2, 'annule')", [e.id, moi.id]);
+    });
+    return { ok: true };
+  });
+
+  return app;
+}

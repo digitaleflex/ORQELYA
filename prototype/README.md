@@ -1,6 +1,6 @@
 # Prototype : collecte vocale
 
-Ce prototype sert à montrer ORQELYA Data à un premier client. Il couvre un seul parcours, avec des données fictives. **Ne l'utilisez pas pour collecter de vraies voix.**
+Ce prototype sert à montrer ORQELYA Data à un premier client. Il couvre un seul parcours, avec des données fictives. **N'utilisez pas la démonstration pour collecter de vraies voix.** Pour de vraies personnes, la même interface fonctionne avec le [serveur](../serveur/README.md), qui ajoute les comptes, les droits et le retrait de l'accord.
 
 ## Le parcours
 
@@ -33,7 +33,7 @@ Elles permettent de montrer le parcours et ne ferment aucune issue.
 - **Somme due** ([#6](https://github.com/digitaleflex/ORQELYA/issues/6)) : elle est calculée à partir des enregistrements acceptés, au prix figé à l'envoi. Il n'y a ni lot ni paiement.
 - **Personne concernée** ([#5](https://github.com/digitaleflex/ORQELYA/issues/5)) : le contributeur est supposé être la personne qui parle.
 
-## Limites
+## Limites de la démonstration
 
 - Il n'y a ni compte ni contrôle des rôles : chacun peut ouvrir les trois écrans et revoir ses propres enregistrements.
 - Le texte de l'accord n'a pas été relu par un juriste. Le retrait individuel d'une voix n'existe pas, seul l'effacement complet est possible.

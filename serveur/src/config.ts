@@ -1,0 +1,49 @@
+// Toute la configuration vient de variables d'environnement. Le démarrage échoue si une valeur manque.
+export type Config = {
+  urlPublique: string;
+  baseDeDonnees: string;
+  secretSession: string;
+  dossierVoix: string;
+  port: number;
+  /** Nombre de relais HTTPS devant l'application (Caddy, ou celui de l'hébergeur). */
+  relais: number;
+  /** Code à usage unique du premier responsable. Ignoré dès qu'un responsable existe. */
+  codeInstallation: string | null;
+  /** Refuse de démarrer si les voix seraient perdues à la prochaine mise à jour. */
+  volumeObligatoire: boolean;
+  /** Copie chiffrée des voix hors du serveur. Facultative. */
+  copie: { url: string; region: string; cleId: string; cleSecrete: string; motDeChiffrement: string } | null;
+};
+
+export function lireConfig(env = process.env): Config {
+  const lire = (nom: string) => {
+    const valeur = env[nom];
+    if (!valeur) throw new Error(`Variable d'environnement manquante : ${nom}`);
+    return valeur;
+  };
+  const longue = (nom: string, minimum: number) => {
+    const valeur = lire(nom);
+    if (valeur.length < minimum) throw new Error(`${nom} doit contenir au moins ${minimum} caractères.`);
+    return valeur;
+  };
+  const secretSession = longue('SECRET_SESSION', 32);
+  const codeInstallation = env.CODE_INSTALLATION ? longue('CODE_INSTALLATION', 24) : null;
+  if (codeInstallation && !/^[\w-]{24,64}$/.test(codeInstallation)) throw new Error('CODE_INSTALLATION accepte de 24 à 64 lettres, chiffres, tirets.');
+  return {
+    urlPublique: new URL(lire('URL_PUBLIQUE')).origin,
+    baseDeDonnees: lire('DATABASE_URL'),
+    secretSession,
+    dossierVoix: lire('DOSSIER_VOIX'),
+    port: Number(env.PORT || 3000),
+    relais: Number(env.RELAIS || 1),
+    codeInstallation,
+    volumeObligatoire: env.VOLUME_OBLIGATOIRE === '1',
+    copie: env.COPIE_S3_URL ? {
+      url: lire('COPIE_S3_URL').replace(/\/+$/, ''),
+      region: env.COPIE_S3_REGION || 'auto',
+      cleId: lire('COPIE_S3_CLE_ID'),
+      cleSecrete: lire('COPIE_S3_CLE_SECRETE'),
+      motDeChiffrement: longue('COPIE_MOT_DE_CHIFFREMENT', 32),
+    } : null,
+  };
+}
