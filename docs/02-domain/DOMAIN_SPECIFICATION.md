@@ -1,6 +1,6 @@
 # ORQELYA — Spécification fonctionnelle du domaine
 
-**Version :** 1.4 — décisions #3 à #9 et #11 intégrées  
+**Version :** 1.5 — décisions #3 à #11 intégrées  
 **Statut :** spécification Data du premier MVP  
 **Vision de plateforme :** voir [Vision stratégique](../STRATEGIC_VISION.md) et [Blueprint fonctionnel](../PROJECT_BLUEPRINT.md).  
 **Schémas :** voir l'[Atlas des schémas métier](DOMAIN_DIAGRAMS.md).  
@@ -171,6 +171,24 @@ Un consentement peut couvrir un ou plusieurs items ou révisions via des liens e
 \`ValidationRuleSetVersion\`, \`ValidationRun\`, \`ValidationResult\`, \`ReviewAssignment\`, \`Review\`, \`ReviewDecision\`, \`Appeal\`, \`ConflictOfInterestDeclaration\`.  
 Les contrôles automatiques détectent les erreurs et produisent des preuves. Ils ne remplacent pas la décision finale du reviewer habilité.
 
+#### 5.4.1 Revue humaine, indépendance, conflits et recours (#10)
+
+**Politique de revue versionnée.** Le nombre de reviewers requis, les qualifications et les exclusions sont définis dans la politique de revue portée par la version de `CampaignRuleVersion` applicable à la contribution (§5.2.2). Par défaut, **un reviewer** suffit ; la politique peut exiger **deux reviewers indépendants** (double revue) pour certaines catégories, tâches ou niveaux de risque. Les règles de double revue sont paramétrables par catégorie sans changer le modèle.
+
+**Habilitation et affectation.** Un reviewer doit disposer d'une `ReviewerEligibility` active (périmètre, qualifications, période, statut) et d'une `ReviewAssignment` explicite liant le reviewer, la `ContributionRevision` exacte, la politique de revue applicable et le tour de revue (`initial`, `second_reviewer`, `tie_breaker`, `appeal`). Chaque `Review` et chaque `ReviewDecision` sont reliés à cette affectation et à la révision précise.
+
+**Indépendance et exclusions.** Ne peuvent pas être affectés comme reviewer d'un item : l'auteur ou le contributeur de la révision, le gestionnaire de campagne actif de cette campagne (`CampaignManagerAssignment`), un sponsor ou financeur de cette campagne, et toute personne ayant contribué à la révision ou ayant un conflit déclaré non résolu. Le gestionnaire de campagne peut être reviewer dans une autre campagne s'il est habilité et sans conflit. Un reviewer ne peut jamais examiner son propre recours ni un recours dirigé contre une décision qu'il a rendue.
+
+**Double revue.** Lorsque deux reviewers sont requis, les deux affectations et décisions sont indépendantes et conservées. Si les décisions concordent, la décision est acquise. En cas de désaccord, un troisième reviewer indépendant (`tie_breaker`) tranche par une décision motivée ; les avis divergents restent tracés.
+
+**Conflits d'intérêts.** Toute personne affectée déclare ses liens (`ConflictOfInterestDeclaration` : nature, portée, relation, date). Le conflit est qualifié par le workspace responsable ou un responsable de revue indépendant. Un conflit avéré ou non résolu entraîne la récusation, la réaffectation à un autre reviewer éligible et la conservation de l'affectation initiale et de la déclaration. Un conflit découvert après décision peut fonder un recours et une nouvelle revue ; la décision initiale n'est jamais effacée.
+
+**Recours.** Un recours (`Appeal`) est ouvert au contributeur ou à son représentant autorisé contre une `ReviewDecision` finale, dans le délai défini par la politique (par défaut 14 jours à compter de la notification, extensible jusqu'à 30 jours ; point de départ à la découverte pour un conflit non déclaré ou un élément nouveau, plafonné à 60 jours). Motifs recevables : erreur de fait, mauvaise application des règles ou de leur version, irrégularité de procédure, conflit d'intérêts non traité, élément nouveau et pertinent. Un recours est motivé et limité à **un par décision**. Il est examiné par un reviewer indépendant et habilité, non impliqué dans la décision initiale, désigné par le workspace responsable ou l'autorité de revue indépendante ; ce reviewer crée un nouveau tour d'affectation et une nouvelle `ReviewDecision` (`confirmed`, `overturned`, `remanded`). La décision initiale et ses preuves restent conservées intactes ; une décision annulée est marquée comme remplacée par la décision d'appel, sans suppression.
+
+**Effet suspensif et réintégration.** Un recours recevable suspend l'intégration dataset et la rémunération de l'item concerné jusqu'à la décision d'appel. Si l'item a déjà été intégré ou payé, la décision d'appel déclenche les corrections prévues : nouvelle version de dataset sans l'item ou avec remplacement autorisé (§5.6.3), et, si un paiement a été exécuté, un `PaymentReversal` éventuel (§5.5.1) ; aucun historique n'est effacé.
+
+**Traçabilité.** Toute affectation, déclaration de conflit, review, décision, récusation, réaffectation, recours et décision d'appel est motivée, datée et auditée.
+
 ### 5.5 Rémunération
 `CompensationRuleVersion`, `Payable`, `LedgerEntry`, `PaymentBatch`, `PaymentBatchItem`, `PaymentAttempt`, `Settlement`, `PaymentReconciliation`, `PaymentReversal`.  
 La somme due est distincte du paiement exécuté. Les reprises doivent être idempotentes et les échecs historisés.
@@ -285,7 +303,10 @@ Toute distribution est liée à une version précise et aux droits qui l'autoris
 - Le contributeur et la personne concernée sont des références distinctes ; l'identité de la personne concernée est minimisée et séparée du contenu.
 - Tout traitement de données personnelles s'appuie sur une base juridique documentée ; un retrait ou une expiration bloque les usages futurs.
 - Les contrôles automatiques ne prennent pas la décision finale.
-- Un reviewer ne peut pas approuver sa propre contribution.
+- Un reviewer ne peut pas approuver sa propre contribution ; il doit être habilité et affecté explicitement à la révision exacte.
+- Un reviewer ne peut pas examiner une contribution de la campagne qu'il gère, qu'il finance ou dans laquelle il a un conflit non résolu ; un conflit déclaré entraîne récusation et réaffectation.
+- Toute revue est reliée à une `ReviewAssignment` et à une `ContributionRevision` précises ; toute décision est motivée et historisée.
+- Un recours crée un nouveau tour de revue indépendant sans effacer la décision initiale.
 - Une somme due n'est créée que selon les règles de campagne applicables.
 - Un payable n'est jamais fractionné entre plusieurs lots et n'appartient qu'à un seul lot actif à la fois.
 - Un paiement ne peut pas être exécuté deux fois à cause d'une reprise technique ; un item de lot n'a qu'un seul `Settlement` confirmé.
@@ -313,6 +334,9 @@ Toute distribution est liée à une version précise et aux droits qui l'autoris
 - **Version :** \`draft → validated → archived\` ; une version validée est figée et immuable. La publication est portée par la release.
 - **Release :** \`draft → published → suspended ↔ published → withdrawn | superseded\`.
 - **Règle de campagne / validation / rémunération :** \`draft → pending_approval → approved → active → superseded\`.
+
+- **ReviewAssignment :** `assigned → in_progress → submitted → completed`, avec états complémentaires `recused`, `reassigned`, `cancelled`.
+- **Appeal :** `submitted → under_review → decided`, avec état `inadmissible` ; une décision d'appel est `confirmed`, `overturned` ou `remanded`.
 
 Les transitions exactes, préconditions et permissions doivent être détaillées dans les scénarios de test.
 
@@ -343,6 +367,8 @@ Les transitions exactes, préconditions et permissions doivent être détaillée
 14. Les droits d'exploitation sont évalués par enregistrement avant export ; un droit manquant, un conflit ou un retrait bloque l'export en bloc.
 15. Toute règle utilisée est versionnée et non rétroactive ; chaque validation et chaque payable conservent la version exacte appliquée.
 16. Chaque version de dataset possède un manifeste figé reproductible ; une release peut être suspendue ou retirée sans supprimer la version.
+17. Chaque revue est liée à une affectation et à une révision précise ; les habilitations, exclusions, conflits et récusations sont contrôlables ; l'auteur, le gestionnaire de la campagne, un sponsor ou une personne en conflit ne peut pas reviewer.
+18. Un recours motivé et recevable crée un nouveau tour de revue indépendant et une nouvelle décision motivée sans effacer la décision initiale.
 
 ## 11. Hors périmètre du MVP Data
 

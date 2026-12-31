@@ -10,7 +10,7 @@ Ce répertoire rassemble la documentation stratégique, produit, métier, archit
 - [Structure du projet](PROJECT_STRUCTURE.md) — organisation du dépôt, frontières des modules et principes architecturaux.
 - [Spécification fonctionnelle du domaine](02-domain/DOMAIN_SPECIFICATION.md) — acteurs, processus métier, états, invariants et périmètre du MVP Data.
 - [Atlas des schémas métier](02-domain/DOMAIN_DIAGRAMS.md) — vues conceptuelles, MCD, workflows, rémunération, datasets, droits et traçabilité.
-- [Dictionnaire conceptuel du domaine Data](02-domain/DATA_DICTIONARY.md) — entités, attributs conceptuels et cardinalités (décisions #3 à #9 et #11).
+- [Dictionnaire conceptuel du domaine Data](02-domain/DATA_DICTIONARY.md) — entités, attributs conceptuels et cardinalités (décisions #3 à #11).
 
 ## Domaines documentaires
 

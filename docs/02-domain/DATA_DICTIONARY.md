@@ -1,10 +1,10 @@
 # ORQELYA — Dictionnaire conceptuel du domaine Data
 
-**Version :** 0.4 — extrait issu des décisions #3 à #9 et #11  
+**Version :** 0.5 — extrait issu des décisions #3 à #11  
 **Statut :** dictionnaire conceptuel ; aucun type physique, clé technique ou schéma SQL n'est défini ici  
 **Références :** [Spécification fonctionnelle du domaine](DOMAIN_SPECIFICATION.md) · [Atlas des schémas métier](DOMAIN_DIAGRAMS.md)
 
-Ce dictionnaire fixe le vocabulaire des entités touchées par les décisions sur l'unité de travail, la personne concernée, la provenance des enregistrements, le paiement par lots, les droits, les rôles de campagne, le versionnement des règles et les versions/releases de datasets. Les types sont conceptuels (`ID`, `texte`, `date`, `booléen`, `montant`, `référence`). Les contraintes définitives seront précisées avant le schéma relationnel.
+Ce dictionnaire fixe le vocabulaire des entités touchées par les décisions sur l'unité de travail, la personne concernée, la provenance des enregistrements, le paiement par lots, les droits, les rôles de campagne, le versionnement des règles, les versions/releases de datasets et la revue humaine. Les types sont conceptuels (`ID`, `texte`, `date`, `booléen`, `montant`, `référence`). Les contraintes définitives seront précisées avant le schéma relationnel.
 
 ## 1. Unité de travail, contributions et révisions (#3)
 
@@ -89,8 +89,9 @@ Référence d'un fichier ou binaire attaché à une révision.
 |---|---|---|
 | `ValidationRun` | `id`, `contributionRevisionId`, `validationRuleSetVersionId`, `status`, `startedAt`, `finishedAt`, `resultSummary` | Une révision d'item. |
 | `ValidationResult` | `id`, `validationRunId`, `ruleCode`, `severity`, `passed`, `evidence` | Résultat d'une règle pour un run. |
-| `ReviewAssignment` | `id`, `contributionRevisionId`, `reviewerUserId`, `assignedBy`, `assignedAt`, `status` | Une révision d'item. |
-| `ReviewDecision` | `id`, `contributionRevisionId`, `reviewAssignmentId`, `reviewerUserId`, `decision`, `motivation`, `decidedAt` | Une révision d'item ; une décision par item. |
+| `ReviewAssignment` | `id`, `contributionRevisionId`, `reviewerUserId`, `reviewRound`, `assignedBy`, `assignedAt`, `status` | Affectation d'un reviewer à une révision précise (§9). |
+| `Review` | `id`, `reviewAssignmentId`, `reviewerUserId`, `contributionRevisionId`, `findings`, `recommendation`, `submittedAt` | Revue produite dans le cadre d'une affectation (§9). |
+| `ReviewDecision` | `id`, `contributionRevisionId`, `reviewAssignmentId`, `reviewerUserId`, `reviewRound`, `decision`, `motivation`, `decidedAt`, `status`, `appealId` (optionnel) | Décision motivée d'un tour de revue ; l'historique des décisions et recours est conservé (§9). |
 
 ### 1.7 `Payable`
 
@@ -395,7 +396,7 @@ Toute règle utilisée est une version immuable ; une modification crée une nou
 
 | Entité | Champs conceptuels principaux | Rôle |
 |---|---|---|
-| `CampaignRuleVersion` | `id`, `campaignId`, `taskId` (optionnel), `versionNumber`, `rulesDefinition`, `status`, `authorId`, `reason`, `effectiveFrom`, `approvedBy`, `approvedAt`, `supersedesId`, `createdAt` | Version des règles de campagne (politique, tâches, critères). |
+| `CampaignRuleVersion` | `id`, `campaignId`, `taskId` (optionnel), `versionNumber`, `rulesDefinition`, `reviewPolicy`, `status`, `authorId`, `reason`, `effectiveFrom`, `approvedBy`, `approvedAt`, `supersedesId`, `createdAt` | Version des règles de campagne (politique, tâches, critères, nombre de reviewers requis par catégorie/risque). |
 | `ValidationRuleSetVersion` | `id`, `campaignId`, `taskId` (optionnel), `versionNumber`, `rulesDefinition`, `status`, `authorId`, `reason`, `effectiveFrom`, `approvedBy`, `approvedAt`, `supersedesId`, `createdAt` | Version d'un jeu de contrôles et règles de validation. |
 | `CompensationRuleVersion` | `id`, `campaignId`, `taskId` (optionnel), `versionNumber`, `currency`, `unit`, `rateDefinition`, `status`, `authorId`, `reason`, `effectiveFrom`, `approvedBy`, `approvedAt`, `supersedesId`, `createdAt` | Version d'un barème de rémunération. |
 
@@ -445,7 +446,88 @@ Une réexécution avec une autre version crée un nouveau `ValidationRun`. Une n
 
 Une release ne supprime jamais la version. Une correction crée une nouvelle version et une nouvelle release.
 
-## 9. Cardinalités de référence
+## 9. Revue, habilitations, conflits d'intérêts et recours (#10)
+
+### 9.1 `ReviewerEligibility`
+
+Habilitation d'un utilisateur à reviewer dans un périmètre donné.
+
+| Champ | Type conceptuel | Description |
+|---|---|---|
+| `id` | ID | Identifiant de l'habilitation. |
+| `userId` | référence | Reviewer habilité. |
+| `scopeType` | énumération | `platform`, `workspace`, `campaign`, `task` ou `category`. |
+| `scopeId` | référence | Périmètre d'habilitation. |
+| `qualifications` | liste | Qualifications, catégories ou compétences reconnues. |
+| `validFrom` / `validTo` | dates | Période de validité. |
+| `status` | énumération | `active`, `suspended`, `revoked`, `expired`. |
+| `grantedBy` / `grantedAt` | référence / date | Octroi initial. |
+| `revokedAt` / `revocationReason` | date / texte | Retrait éventuel. |
+| `restrictions` | texte / liste | Restrictions d'exercice (campagnes exclues, etc.). |
+
+### 9.2 `ReviewAssignment`
+
+Affectation explicite d'un reviewer à une révision, pour un tour de revue.
+
+| Champ | Type conceptuel | Description |
+|---|---|---|
+| `id` | ID | Identifiant de l'affectation. |
+| `contributionRevisionId` | référence | Révision exacte à examiner. |
+| `reviewerUserId` | référence | Reviewer affecté. |
+| `reviewRound` | énumération | `initial`, `second_reviewer`, `tie_breaker`, `appeal`. |
+| `campaignRuleVersionId` | référence | Version de la politique de revue applicable. |
+| `assignedBy` / `assignedAt` | référence / date | Affectation. |
+| `dueAt` | date (optionnelle) | Échéance de revue. |
+| `status` | énumération | `assigned`, `in_progress`, `submitted`, `completed`, `recused`, `reassigned`, `cancelled`. |
+| `reassignmentOfId` | référence (optionnelle) | Affectation précédente récusée ou remplacée. |
+| `appealId` | référence (optionnelle) | Recours à l'origine de ce tour. |
+
+### 9.3 `Review` et `ReviewDecision`
+
+| Entité | Champs conceptuels principaux | Rôle |
+|---|---|---|
+| `Review` | `id`, `reviewAssignmentId`, `reviewerUserId`, `contributionRevisionId`, `checklist`, `findings`, `recommendation` (`accept`, `reject`, `changes_requested`), `submittedAt`, `evidenceRef` | Analyse produite par le reviewer dans le cadre de son affectation. |
+| `ReviewDecision` | `id`, `contributionRevisionId`, `reviewAssignmentId`, `reviewerUserId`, `reviewRound`, `decision` (`accepted`, `rejected`, `changes_requested`, `confirmed`, `overturned`, `remanded`), `motivation`, `decidedAt`, `status` (`effective`, `superseded_by_appeal`), `appealId` (optionnel), `supersedesDecisionId` (optionnel) | Décision motivée et historisée d'un tour de revue ; une décision d'appel ne supprime jamais la décision initiale. |
+
+### 9.4 `ConflictOfInterestDeclaration`
+
+Déclaration et traitement d'un lien pouvant affecter l'indépendance d'un reviewer.
+
+| Champ | Type conceptuel | Description |
+|---|---|---|
+| `id` | ID | Identifiant de la déclaration. |
+| `reviewerUserId` | référence | Personne concernée. |
+| `campaignId` | référence | Campagne concernée. |
+| `reviewAssignmentId` | référence (optionnelle) | Affectation concernée. |
+| `contributionRevisionId` | référence (optionnelle) | Révision concernée. |
+| `relationshipType` | énumération | `personal`, `financial`, `employment`, `competitive`, `other`. |
+| `description` | texte | Nature du lien et éléments utiles. |
+| `declaredAt` / `declaredBy` | date / référence | Déclaration. |
+| `status` | énumération | `declared`, `under_assessment`, `recused`, `cleared`. |
+| `assessedBy` / `assessedAt` / `assessment` | référence / date / texte | Qualification du conflit. |
+| `mitigation` | énumération | `recusal`, `reassignment`, `none`. |
+
+### 9.5 `Appeal`
+
+Recours motivé contre une décision finale de revue ; crée un nouveau tour sans effacer la décision initiale.
+
+| Champ | Type conceptuel | Description |
+|---|---|---|
+| `id` | ID | Identifiant du recours. |
+| `reviewDecisionId` | référence | Décision contestée. |
+| `contributionRevisionId` | référence | Révision concernée. |
+| `appellantUserId` | référence | Contributeur ou représentant autorisé. |
+| `groundType` | énumération | `fact_error`, `rule_misapplication`, `procedural_irregularity`, `conflict_of_interest`, `new_evidence`, `other`. |
+| `motivation` | texte | Motivation du recours. |
+| `submittedAt` / `deadlineAt` | dates | Dépôt et limite applicable. |
+| `status` | énumération | `submitted`, `under_review`, `decided`, `inadmissible`. |
+| `admissibilityReason` | texte (optionnel) | Motif d'irrecevabilité ou de recevabilité. |
+| `appealReviewAssignmentId` | référence (optionnelle) | Nouvelle affectation indépendante créée pour le recours. |
+| `appealDecision` | énumération (optionnelle) | `confirmed`, `overturned`, `remanded`. |
+| `decidedBy` / `decidedAt` | référence / date | Décision du recours. |
+| `decisionMotivation` | texte | Motivation de la décision d'appel. |
+
+## 10. Cardinalités de référence
 
 | Relation | Cardinalité |
 |---|---|
@@ -501,7 +583,15 @@ Une release ne supprime jamais la version. Une correction crée une nouvelle ver
 | `DatasetVersion` — `DatasetRelease` | 1 — 0..N |
 | `DatasetRelease` — `DatasetLicense` | N — 1 |
 | `DatasetVersionRecord` — `DatasetVersionRecordStatusEvent` | 1 — 0..N |
+| `User` — `ReviewerEligibility` | 1 — 0..N |
+| `ReviewAssignment` — `User` (reviewer) | N — 1 |
+| `ReviewAssignment` — `CampaignRuleVersion` | N — 1 |
+| `ReviewAssignment` — `Review` / `ReviewDecision` | 1 — 0..N |
+| `ReviewDecision` — `Appeal` | 1 — 0..1 |
+| `Appeal` — `ReviewAssignment` (nouveau tour) | 1 — 1..N |
+| `User` — `ConflictOfInterestDeclaration` | 1 — 0..N |
+| `ConflictOfInterestDeclaration` — `ReviewAssignment` | 0..N — 0..1 |
 
-## 10. Hors périmètre de cet extrait
+## 11. Hors périmètre de cet extrait
 
-- L'affectation des reviewers, les conflits d'intérêts et les recours relèvent de l'issue #10.
+- Les cardinalités définitives, contraintes d'intégrité et le schéma physique restent à préciser avant l'implémentation.

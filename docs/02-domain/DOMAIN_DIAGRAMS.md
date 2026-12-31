@@ -1,6 +1,6 @@
 # ORQELYA — Atlas des schémas métier et du domaine
 
-**Version :** 1.4 — décisions #3 à #9 et #11 intégrées  
+**Version :** 1.5 — décisions #3 à #11 intégrées  
 **Statut :** schémas conceptuels à analyser, non destinés à être implémentés directement  
 **Référence :** [Spécification fonctionnelle du domaine](DOMAIN_SPECIFICATION.md)
 
@@ -146,11 +146,20 @@ flowchart TB
     VRULE -->|"0:N exécutées"| RUN
     ASSIGN["ReviewAssignment"]
     REVIEW["Review / ReviewDecision"]
+    ELIG["ReviewerEligibility"]
+    COI["ConflictOfInterestDeclaration"]
+    APPEAL["Appeal"]
     REV -->|"1:N"| RUN
     RUN -->|"1:N"| RESULT
     REV -->|"1:N"| ASSIGN
     ASSIGN -->|"1:N tentatives"| REVIEW
     U -->|"1:N reviewer"| REVIEW
+    U -->|"0:N"| ELIG
+    ELIG -->|"0:N"| ASSIGN
+    U -->|"0:N déclarations"| COI
+    COI -->|"0:N récusations"| ASSIGN
+    REVIEW -->|"0:N recours"| APPEAL
+    APPEAL -->|"0:N nouveaux tours"| ASSIGN
   end
   subgraph FIN["Rémunération"]
     PAYABLE["Payable"]
@@ -256,7 +265,7 @@ flowchart TB
   class U,W,M,ROLE,SUBJ identity
   class C,SP,CS,CT,CMA,CAG,CRV,VRULE,COMPV campaign
   class CO,CITEM,REV,ASSET,PROV,CONS,COV,CW,DSR,LB contribution
-  class RUN,RESULT,ASSIGN,REVIEW quality
+  class RUN,RESULT,ASSIGN,REVIEW,ELIG,COI,APPEAL quality
   class PAYABLE,LEDGER,BATCH,BITEM,ATTEMPT,SETTLE,RECON,REVERSAL money
   class DS,SOURCE,DRS,TRANS,TV,TRUN,PSE,DV,DVM,DR,DVR,DVRS,LIC,RGRANT,UREST,REVID,REVAL,VRS dataset
   class REL,REQ,REC,GRANT,USAGE,EXPORT distribution
@@ -279,6 +288,7 @@ flowchart TB
 12. **Décidé (#8) :** une campagne a un workspace responsable unique, un créateur et un initiateur distincts, 0..N sponsors ; gestionnaires et accès aux résultats sont explicites (CampaignManagerAssignment, CampaignAccessGrant) ; le financement ne confère aucun droit.
 13. **Décidé (#9) :** les règles existent en versions immuables (CampaignRuleVersion, ValidationRuleSetVersion, CompensationRuleVersion) ; une nouvelle version est non rétroactive et ne s'applique qu'aux contributions créées après sa date d'effet ; chaque ValidationRun et chaque Payable conservent la version exacte appliquée.
 14. **Décidé (#11) :** DatasetVersion est un snapshot complet doté d'un DatasetVersionManifest unique ; une version validée est immuable ; DatasetRelease est distincte (version exacte + licence + conditions) et peut être suspendue ou retirée sans supprimer la version ; DatasetVersionRecordStatusEvent signale les restrictions sur une version passée ; une correction crée une nouvelle version et une nouvelle release.
+15. **Décidé (#10) :** chaque revue est liée à une ReviewAssignment et à une ContributionRevision précise ; ReviewerEligibility contrôle les habilitations ; l'auteur, le gestionnaire de la campagne, un sponsor et toute personne en conflit sont exclus ; 1 reviewer par défaut, 2 si la politique versionnée l'exige, avec tie-breaker en cas de désaccord ; ConflictOfInterestDeclaration entraîne récusation et réaffectation ; Appeal crée un nouveau tour indépendant sans effacer la décision initiale.
 
 ## 3. Cycle de vie d'une campagne
 
@@ -338,7 +348,38 @@ flowchart TD
   class E,K,M risk
 ~~~
 
-**Invariants :** la décision finale est humaine ; le reviewer est habilité et ne peut pas approuver sa propre contribution ; chaque décision s'applique à un item et référence la révision exacte et son motif ; une correction crée une nouvelle révision ; les résultats automatiques sont conservés.
+**Invariants :** la décision finale est humaine ; le reviewer est habilité, affecté et sans conflit, et ne peut pas approuver sa propre contribution ; chaque décision s'applique à un item et référence la révision exacte et son motif ; un recours crée un nouveau tour sans effacer la décision initiale ; une correction crée une nouvelle révision ; les résultats automatiques sont conservés.
+
+### 4.1 Revue humaine, conflits d'intérêts et recours
+
+~~~mermaid
+flowchart TD
+  A["Révision à examiner"] --> B["Lire la politique de revue versionnée : 1 ou 2 reviewers selon catégorie/risque"]
+  B --> C["Sélectionner un reviewer éligible (ReviewerEligibility)"]
+  C --> D{"Exclusion ou conflit d'intérêts ?"}
+  D -->|"Oui"| E["Déclarer ConflictOfInterestDeclaration, récuser et réaffecter"]
+  E --> C
+  D -->|"Non"| F["ReviewAssignment + Review sur la révision exacte"]
+  F --> G{"Nombre de reviewers requis atteint ?"}
+  G -->|"Non"| C
+  G -->|"Oui"| H{"Décisions concordantes ?"}
+  H -->|"Non (double revue)"| I["Tie-breaker indépendant"]
+  H -->|"Oui"| J["ReviewDecision motivée"]
+  I --> J
+  J --> K{"Recours motivé dans le délai ?"}
+  K -->|"Non"| L["Décision définitive"]
+  K -->|"Oui"| M["Appeal + nouveau ReviewAssignment indépendant"]
+  M --> N["Nouvelle ReviewDecision ; décision initiale conservée"]
+  classDef contribution fill:#FCE7F3,stroke:#DB2777,color:#831843,stroke-width:1.5px
+  classDef quality fill:#FEF3C7,stroke:#D97706,color:#78350F,stroke-width:1.5px
+  classDef success fill:#DCFCE7,stroke:#16A34A,color:#14532D,stroke-width:1.5px
+  classDef risk fill:#FEE2E2,stroke:#DC2626,color:#7F1D1D,stroke-width:1.5px
+  class A,F contribution
+  class B,C,D,E,G,H,I,J,K,M quality
+  class L,N success
+~~~
+
+**Garde-fous :** un reviewer doit être habilité et affecté explicitement à la révision exacte ; il ne peut être l'auteur, le gestionnaire de la campagne, un sponsor ou une personne en conflit ; un conflit déclaré entraîne récusation et réaffectation ; un recours motivé crée un nouveau tour indépendant sans effacer la décision initiale.
 
 ## 5. Cycle de rémunération par lots
 
