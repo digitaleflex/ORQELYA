@@ -40,6 +40,11 @@ stateDiagram-v2
 | Personne ne juge sa propre voix | API |
 | Deux reviewers ne décident pas en même temps | Verrou dans la base |
 | Un rejet a un motif | Règles du parcours |
+| Une campagne suit `draft → configured → open → paused → completed`, plus `cancelled` et `archived` | Règles du parcours, API et base |
+| Aucun accord ni envoi tant que la campagne n'est pas ouverte | Règles du parcours et API |
+| La pause ou la fin bloque les nouvelles voix, pas la revue ni l'export | API et règles du parcours |
+| Une campagne se modifie seulement avant son ouverture | API |
+| L'historique des états d'une campagne ne se modifie pas | Déclencheur dans la base |
 | L'historique des décisions ne se modifie pas | Déclencheur dans la base |
 | Une somme n'est comptée qu'une fois | Calcul à partir des voix acceptées |
 | L'export exclut les voix rejetées ou retirées, et les noms | Règles du parcours |
@@ -52,7 +57,6 @@ L'écran bloque aussi la décision avant la fin de l'écoute. C'est une aide au 
 | Sujet | Aujourd'hui | Attendu | Issue |
 |---|---|---|---|
 | Contribution | Un enregistrement seul | Contribution, éléments et révisions, avec « à corriger » (#3) | [#19](https://github.com/digitaleflex/ORQELYA/issues/19) |
-| Campagne | Ouverte dès la création, sans fin | Brouillon, ouverte, en pause, terminée | [#20](https://github.com/digitaleflex/ORQELYA/issues/20) |
 | Règles | Fixes après la création | Versions immuables et non rétroactives (#9) | [#21](https://github.com/digitaleflex/ORQELYA/issues/21) |
 | Revue | Tous les reviewers voient tout, et le responsable peut décider dans sa campagne | Affectation, et exclusion du gestionnaire (#10) | [#22](https://github.com/digitaleflex/ORQELYA/issues/22) |
 | Personne concernée | Toujours le contributeur | Personne, base juridique et consentement séparés (#5) | [#23](https://github.com/digitaleflex/ORQELYA/issues/23) |

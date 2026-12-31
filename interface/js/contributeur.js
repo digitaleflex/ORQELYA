@@ -9,26 +9,29 @@ const dansCampagne = (d, moi, c) => d.elements.filter((e) => e.campagneId === c.
 const quelJour = (date) => { const j = joursDepuis(date); return j <= 0 ? 'aujourd\'hui' : j === 1 ? 'hier' : jour(date); };
 
 export function campagnes({ donnees, moi }) {
-  if (!donnees.campagnes.length) return affiche('soleil', 'soleil', 'Bientôt des phrases à lire', 'Aucune campagne n\'est ouverte pour l\'instant. Revenez un peu plus tard.');
-  const suivis = [...donnees.campagnes].reverse().map((c) => {
+  const visibles = donnees.campagnes.filter((c) => !['draft', 'configured'].includes(c.etat));
+  if (!visibles.length) return affiche('soleil', 'soleil', 'Bientôt des phrases à lire', 'Aucune campagne n\'est ouverte pour l\'instant. Revenez un peu plus tard.');
+  const suivis = [...visibles].reverse().map((c) => {
     const restantes = M.tachesRestantes(c, donnees.elements, moi.id);
     return { c, restantes, accord: M.accordActif(donnees.accords, c.id, moi.id), dernier: dansCampagne(donnees, moi, c).sort(recentes)[0]?.creeLe || '' };
   });
-  const reprise = suivis.filter((s) => s.accord && s.restantes.length).sort((a, b) => (a.dernier < b.dernier ? 1 : -1))[0];
+  const reprise = suivis.filter((s) => M.campagneOuverte(s.c.etat) && s.accord && s.restantes.length).sort((a, b) => (a.dernier < b.dernier ? 1 : -1))[0];
   const autres = suivis.filter((s) => s !== reprise);
   return [h('h1', {}, `Bonjour ${moi.nom}`),
     reprise && h('section', { className: 'reprise f-cobalt' }, h('div', {}, h('p', {}, `${reprise.c.titre}, ${reprise.restantes.length === 1 ? 'dernière phrase' : `${reprise.restantes.length} phrases à lire`}`),
       h('p', { className: 'phrase' }, fon(reprise.c, reprise.restantes[0].texte)), h('p', {}, reprise.restantes[0].traduction)),
     bouton('Reprendre', { href: `#studio/${reprise.c.id}`, genre: 'orange grand', i: 'voix' })),
-    autres.length > 0 && h('h2', {}, reprise ? 'Autres campagnes' : 'Campagnes ouvertes'),
+    autres.length > 0 && h('h2', {}, reprise ? 'Autres campagnes' : 'Campagnes'),
     h('div', { className: 'grille' }, autres.map(({ c, restantes, accord }) => {
       const total = c.taches.length;
       const faites = total - restantes.length;
       const couleur = couleurDe(donnees.campagnes, c.id);
+      const action = !M.campagneOuverte(c.etat) ? h('p', { className: 'fort' }, M.libelleEtatCampagne(c.etat))
+        : !accord ? bouton('Découvrir', { href: `#campagnes/${c.id}`, genre: 'encre large', apres: 'fleche' })
+          : restantes.length ? bouton('Continuer', { href: `#studio/${c.id}`, genre: 'encre large', apres: 'fleche' }) : bouton('Voir mes voix', { href: '#mes-voix', genre: 'encre large', i: 'oui' });
       return h('article', { className: `campagne f-${couleur}` }, motif(couleur), h('h3', {}, c.titre), c.description && h('p', {}, c.description), h('div', { className: 'bas' }, pointsPhrases(total, faites),
         h('p', { className: 'fort' }, faites ? `${pluriel(faites, 'phrase')} envoyée${faites > 1 ? 's' : ''} sur ${total}, ${fcfa(c.prix)} chacune` : `${pluriel(total, 'phrase')} à lire, ${fcfa(c.prix)} chacune`),
-        !accord ? bouton('Découvrir', { href: `#campagnes/${c.id}`, genre: 'encre large', apres: 'fleche' })
-          : restantes.length ? bouton('Continuer', { href: `#studio/${c.id}`, genre: 'encre large', apres: 'fleche' }) : bouton('Voir mes voix', { href: '#mes-voix', genre: 'encre large', i: 'oui' })));
+        action));
     }))];
 }
 
@@ -36,6 +39,10 @@ export function accord({ donnees, moi, api, args, aller }) {
   const c = M.campagneDe(donnees, args[0]);
   if (!c) return null;
   if (M.accordActif(donnees.accords, c.id, moi.id)) { aller(`studio/${c.id}`); return []; }
+  if (!M.campagneOuverte(c.etat)) {
+    return [h('a', { className: 'retour', href: '#campagnes' }, icone('retour'), 'Campagnes'),
+      affiche('soleil', 'soleil', M.libelleEtatCampagne(c.etat), M.messageCampagneNonOuverte(c.etat), bouton('Voir mes voix', { href: '#mes-voix', genre: 'encre grand' }))];
+  }
   const couleur = couleurDe(donnees.campagnes, c.id);
   const ancien = donnees.accords.findLast((a) => a.campagneId === c.id && a.contributeurId === moi.id && a.retireLe);
   const du = ancien ? M.compter(donnees.elements.filter((e) => e.campagneId === c.id && e.contributeurId === moi.id)).du : 0;
@@ -75,6 +82,7 @@ export function studio(ctx) {
   const c = M.campagneDe(donnees, args[0]);
   if (!c) return null;
   if (prise && prise.campagneId !== c.id && !['reseau', 'envoi'].includes(prise.etat)) prise = null;
+  if (!M.campagneOuverte(c.etat)) return campagneArretee(c);
   if (prise?.etat === 'reseau') return horsLigne();
   if (!prise && !M.accordActif(donnees.accords, c.id, moi.id)) { aller(`campagnes/${c.id}`); return []; }
   const restantes = M.tachesRestantes(c, donnees.elements, moi.id);
@@ -114,6 +122,15 @@ function fini({ donnees, moi }, c) {
 }
 const horsLigne = () => affiche('ciel', 'hibiscus', 'Pas de connexion', 'Votre dernière prise est gardée sur ce téléphone. Laissez cette page ouverte : elle partira dès que le réseau revient.',
   bouton('Réessayer maintenant', { id: 'reessayer', genre: 'encre grand', i: 'refaire', clic: envoyer }));
+
+function campagneArretee(c) {
+  const message = M.messageCampagneNonOuverte(c.etat);
+  const gardee = Boolean(prise?.audio && prise.campagneId === c.id);
+  return affiche('soleil', 'soleil', M.libelleEtatCampagne(c.etat),
+    gardee ? `${message} Votre enregistrement reste gardé sur ce téléphone : il ne peut plus être envoyé.` : message,
+    gardee && bouton('Effacer cet enregistrement', { id: 'effacer-prise', genre: 'contour', clic: () => { prise = null; rafraichir(); } }),
+    bouton('Retour aux campagnes', { href: '#campagnes', genre: 'encre grand' }));
+}
 
 async function demarrer(c, tache) {
   arreterLecture();

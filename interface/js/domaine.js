@@ -11,6 +11,49 @@ export const DUREE_MIN_MS = 700;
 export const DUREE_MAX_MS = 20000;
 export const MOTIFS = ['Bruit de fond', 'Voix trop faible', 'Phrase incomplète', 'Mauvaise phrase', 'Mauvaise prononciation'];
 
+// ---------- États d'une campagne ----------
+export const ETATS_CAMPAGNE = ['draft', 'configured', 'open', 'paused', 'completed', 'cancelled', 'archived'];
+export const LIBELLES_ETATS_CAMPAGNE = {
+  draft: 'Brouillon', configured: 'Configurée', open: 'Ouverte', paused: 'En pause',
+  completed: 'Terminée', cancelled: 'Annulée', archived: 'Archivée',
+};
+export const libelleEtatCampagne = (etat) => LIBELLES_ETATS_CAMPAGNE[etat] || etat;
+
+/** Transitions permises entre les états d'une campagne. */
+export const TRANSITIONS_CAMPAGNE = {
+  draft: ['configured', 'cancelled'],
+  configured: ['open', 'cancelled'],
+  open: ['paused', 'completed', 'cancelled'],
+  paused: ['open', 'completed', 'cancelled'],
+  completed: ['archived'],
+  cancelled: ['archived'],
+  archived: [],
+};
+export const transitionCampagnePermise = (de, vers) => Boolean(TRANSITIONS_CAMPAGNE[de]?.includes(vers));
+export function verifierTransitionCampagne(de, vers) {
+  if (!transitionCampagnePermise(de, vers)) {
+    throw new ErreurMetier(`Une campagne ${libelleEtatCampagne(de).toLowerCase()} ne peut pas passer à « ${libelleEtatCampagne(vers)} ».`);
+  }
+  return vers;
+}
+
+/** Une campagne se modifie tant qu'elle n'a pas été ouverte. */
+export const campagneModifiable = (etat) => etat === 'draft' || etat === 'configured';
+export const campagneOuverte = (etat) => etat === 'open';
+
+/** Message montré à la personne quand la campagne n'accepte plus d'accord ni de voix. */
+export function messageCampagneNonOuverte(etat) {
+  if (etat === 'paused') return 'Cette campagne est en pause. Aucune nouvelle voix n\'est acceptée pour le moment.';
+  if (etat === 'completed') return 'Cette campagne est terminée. Aucune nouvelle voix n\'est acceptée.';
+  if (etat === 'cancelled') return 'Cette campagne est annulée. Aucune nouvelle voix n\'est acceptée.';
+  if (etat === 'archived') return 'Cette campagne est archivée. Aucune nouvelle voix n\'est acceptée.';
+  return 'Cette campagne n\'est pas encore ouverte.';
+}
+
+export function exigerCampagneOuverte(campagne) {
+  if (!campagneOuverte(campagne?.etat)) throw new ErreurMetier(messageCampagneNonOuverte(campagne?.etat));
+}
+
 export const MODELE_ACCORD = "J'accepte que [nom de l'organisation] enregistre ma voix pour cette campagne. "
   + "Mes enregistrements seront écoutés par un reviewer. S'ils sont acceptés, ils pourront être transmis dans un jeu de données "
   + "avec la phrase lue et un identifiant à la place de mon nom, pour [usage prévu]. "
@@ -57,7 +100,7 @@ export function creerCampagne({ titre, langue, prix, phrases, textesRelus, accor
   if (taches.length > 200) throw new ErreurMetier('Une campagne accepte 200 phrases au maximum.');
   return {
     id, titre: titre.trim(), langue: langue.trim(), prix: montant, devise: 'XOF',
-    textesRelus: Boolean(textesRelus), taches, creeLe: maintenant,
+    textesRelus: Boolean(textesRelus), taches, etat: 'draft', creeLe: maintenant,
     ...(accordTexte && { accordTexte }),
   };
 }
@@ -65,6 +108,7 @@ export function creerCampagne({ titre, langue, prix, phrases, textesRelus, accor
 export const idAccord = (campagneId, contributeurId) => `${campagneId}~${contributeurId}`;
 
 export function creerAccord(campagne, contributeur, maintenant) {
+  exigerCampagneOuverte(campagne);
   return {
     id: idAccord(campagne.id, contributeur.id), campagneId: campagne.id,
     contributeurId: contributeur.id, contributeurNom: contributeur.nom,
@@ -74,6 +118,7 @@ export function creerAccord(campagne, contributeur, maintenant) {
 
 /** L'accord est obligatoire et le prix est figé au moment de l'envoi. */
 export function creerElement({ campagne, tacheId, contributeur, accord, audio }, { id, maintenant }) {
+  exigerCampagneOuverte(campagne);
   if (!accord || accord.retireLe || accord.campagneId !== campagne.id || accord.contributeurId !== contributeur.id) {
     throw new ErreurMetier('L\'accord du contributeur est obligatoire avant tout envoi.');
   }

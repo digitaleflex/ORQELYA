@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import * as M from '../js/domaine.js';
 
 const T = '2026-12-31T09:00:00.000Z';
-const campagne = M.creerCampagne({ titre: 'Essai', langue: 'fon', prix: '100', phrases: 'un | one\ndeux', textesRelus: false }, { id: 'k1', maintenant: T });
+const brouillon = M.creerCampagne({ titre: 'Essai', langue: 'fon', prix: '100', phrases: 'un | one\ndeux', textesRelus: false }, { id: 'k1', maintenant: T });
+const campagne = { ...brouillon, etat: 'open' };
 const ada = { id: 'c-1', nom: 'Ada' };
 const accord = M.creerAccord(campagne, ada, T);
 const audio = { source: 'microphone', mime: 'audio/webm;codecs=opus', dureeMs: 1500, octets: 3, sha256: 'x', cretes: [0.5] };
@@ -77,4 +78,52 @@ test('une voix retirée sort de l\'export, mais la somme acceptée reste due', (
   assert.equal(M.compter([{ ...element('c'), retireLe: T }]).envoye, 0);
   assert.equal(M.accordActif([{ ...accord, retireLe: T }], 'k1', 'c-1'), undefined);
   assert.throws(() => M.creerElement({ campagne, tacheId: 't1', contributeur: ada, accord: { ...accord, retireLe: T }, audio }, { id: 'x', maintenant: T }), /obligatoire/);
+});
+
+test('une campagne est créée en brouillon et n\'accepte rien avant d\'être ouverte', () => {
+  assert.equal(brouillon.etat, 'draft');
+  assert.equal(M.campagneModifiable('draft'), true);
+  assert.equal(M.campagneModifiable('configured'), true);
+  for (const etat of ['open', 'paused', 'completed', 'cancelled', 'archived']) assert.equal(M.campagneModifiable(etat), false, etat);
+  assert.match(M.messageCampagneNonOuverte('draft'), /pas encore ouverte/);
+  assert.throws(() => M.creerAccord(brouillon, ada, T), /pas encore ouverte/);
+  assert.throws(() => M.creerElement({ campagne: brouillon, tacheId: 't1', contributeur: ada, accord, audio }, { id: 'e', maintenant: T }), /pas encore ouverte/);
+  assert.throws(() => M.creerAccord({ ...brouillon, etat: 'configured' }, ada, T), /pas encore ouverte/);
+});
+
+test('la matrice des transitions de campagne refuse les changements interdits', () => {
+  const permises = {
+    draft: ['configured', 'cancelled'],
+    configured: ['open', 'cancelled'],
+    open: ['paused', 'completed', 'cancelled'],
+    paused: ['open', 'completed', 'cancelled'],
+    completed: ['archived'],
+    cancelled: ['archived'],
+    archived: [],
+  };
+  assert.deepEqual([...M.ETATS_CAMPAGNE].sort(), Object.keys(permises).sort());
+  for (const de of M.ETATS_CAMPAGNE) {
+    for (const vers of M.ETATS_CAMPAGNE) {
+      const permise = permises[de].includes(vers);
+      assert.equal(M.transitionCampagnePermise(de, vers), permise, `${de} -> ${vers}`);
+      if (permise) assert.equal(M.verifierTransitionCampagne(de, vers), vers);
+      else assert.throws(() => M.verifierTransitionCampagne(de, vers), /ne peut pas passer/, `${de} -> ${vers}`);
+    }
+  }
+});
+
+test('en pause ou terminée, aucune nouvelle voix ni accord, mais la revue et l\'export continuent', async () => {
+  for (const etat of ['paused', 'completed']) {
+    const fermee = { ...campagne, etat };
+    const message = etat === 'paused' ? /en pause/ : /terminée/;
+    assert.match(M.messageCampagneNonOuverte(etat), message);
+    assert.throws(() => M.creerAccord(fermee, ada, T), message);
+    assert.throws(() => M.creerElement({ campagne: fermee, tacheId: 't1', contributeur: ada, accord, audio }, { id: 'x', maintenant: T }), message);
+    const accepte = oui(element('a'));
+    assert.deepEqual(M.exportables(fermee, [accepte]).map((e) => e.id), ['a']);
+    const fichiers = await M.preparerExport({ campagne: fermee, elements: [accepte], accords: [accord] }, async () => new Uint8Array([1, 2, 3]), T);
+    assert.deepEqual(fichiers.map((f) => f.nom), ['manifeste.json', 'metadonnees.csv', 'audio/a.webm']);
+  }
+  assert.match(M.messageCampagneNonOuverte('cancelled'), /annulée/);
+  assert.match(M.messageCampagneNonOuverte('archived'), /archivée/);
 });

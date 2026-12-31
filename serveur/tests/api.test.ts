@@ -52,6 +52,16 @@ const webm = (n = 1) => Buffer.concat([Buffer.from('1a45dfa3', 'hex'), Buffer.al
 const envoyer = (p: Personne, tache: string, id: string = randomUUID(), corps = webm(), camp = campagne) => appeler(p, 'PUT',
   `elements/${id}?campagne=${camp}&tache=${tache}&dureeMs=1500&cretes=0.1,0.5`, corps, { 'content-type': 'audio/webm' }).then((r) => ({ ...r, id }));
 const donnees = async (p: Personne) => (await appeler(p, 'GET', 'donnees')).corps;
+const changerEtat = (id: string, etat: string, p: Personne = chef) => appeler(p, 'POST', `campagnes/${id}/etat`, { etat });
+const ouvrir = async (id: string) => {
+  assert.equal((await changerEtat(id, 'configured')).code, 200);
+  assert.equal((await changerEtat(id, 'open')).code, 200);
+};
+const creerCampagne = async (titre: string, phrases = 'Un\nDeux\nTrois') => {
+  const r = await appeler(chef, 'POST', 'campagnes', { titre, description: 'Pour essayer', langue: 'fon', prix: '150', phrases, textesRelus: false, accordTexte: ACCORD });
+  assert.equal(r.code, 201, JSON.stringify(r.corps));
+  return r.corps.id;
+};
 
 let chef: Personne; let juge: Personne; let ada: Personne; let kofi: Personne; let campagne: string;
 
@@ -67,7 +77,7 @@ before(async () => {
     COPIE_S3_URL: `http://127.0.0.1:${(s3.address() as any).port}/seau`, COPIE_S3_CLE_ID: 'id', COPIE_S3_CLE_SECRETE: 'secret', COPIE_MOT_DE_CHIFFREMENT: 'c'.repeat(40),
   });
   base = ouvrirBase(config.baseDeDonnees);
-  assert.equal((await migrer(base)).length, 4);
+  assert.equal((await migrer(base)).length, 5);
   assert.equal((await migrer(base)).length, 0, 'une migration ne se joue qu\'une fois');
   outils = { config, base, comptes: creerComptes(base, config), voix: await voixSurDisque(dossier), copies: creerCopies(config) };
   app = await creerApi(outils, { limite: 1000 });
@@ -77,7 +87,8 @@ before(async () => {
   const lien = await inviter('contributeur', 2);
   ada = await inscrire(lien, 'ada');
   kofi = await inscrire(lien, 'kofi');
-  campagne = (await appeler(chef, 'POST', 'campagnes', { titre: 'Essai', description: 'Pour essayer', langue: 'fon', prix: '150', phrases: 'Un\nDeux\nTrois', textesRelus: false, accordTexte: ACCORD })).corps.id;
+  campagne = await creerCampagne('Essai');
+  await ouvrir(campagne);
 });
 after(async () => {
   await app?.close(); await base?.end(); s3.close();
@@ -297,4 +308,128 @@ test('le serveur refuse un dossier qui ne survivrait pas à une mise à jour', a
   const racine = (await import('node:fs')).statSync('/').dev;
   if ((await import('node:fs')).statSync(dossier).dev === racine) await assert.rejects(preparerDossier(dossier, true), /volume persistant/);
   assert.throws(() => lireConfig({}), /SECRET_SESSION/);
+});
+
+test('campagne : brouillon invisible, modifiable, puis transitions tracées et interdits refusés', async () => {
+  const id = await creerCampagne('Brouillon', 'Un\nDeux');
+  const dChef = await donnees(chef);
+  const brouillon = dChef.campagnes.find((c: any) => c.id === id);
+  assert.equal(brouillon.etat, 'draft');
+  assert.deepEqual(brouillon.historique.map((h: any) => [h.precedent, h.etat, h.auteurNom]), [[null, 'draft', 'chef']]);
+  assert.ok(brouillon.historique[0].le && brouillon.historique[0].auteurId, 'qui et quand');
+  assert.ok(!(await donnees(ada)).campagnes.some((c: any) => c.id === id), 'invisible pour les contributeurs');
+  assert.ok(!(await donnees(juge)).campagnes.some((c: any) => c.id === id), 'invisible pour les reviewers');
+
+  // Ni accord ni envoi tant que le brouillon n'est pas ouvert.
+  assert.equal((await appeler(ada, 'POST', `campagnes/${id}/accord`)).code, 404);
+  assert.equal((await envoyer(ada, 't1', randomUUID(), webm(), id)).code, 404);
+
+  // Modifiable tant qu'elle n'est pas ouverte.
+  const modif = { titre: 'Brouillon modifié', description: 'Prête', langue: 'fon', prix: '250', phrases: 'Un\nDeux\nTrois', textesRelus: true, accordTexte: ACCORD };
+  assert.equal((await appeler(chef, 'PATCH', `campagnes/${id}`, modif)).code, 200);
+  const apresModif = (await donnees(chef)).campagnes.find((c: any) => c.id === id);
+  assert.equal(apresModif.titre, 'Brouillon modifié');
+  assert.equal(apresModif.prix, 250);
+  assert.equal(apresModif.taches.length, 3);
+  assert.equal((await appeler(chef, 'PATCH', `campagnes/${id}`, { ...modif, accordTexte: 'trop court' })).code, 400);
+
+  // draft -> open directement est interdit ; une campagne configurée reste invisible et fermée.
+  assert.equal((await changerEtat(id, 'open')).code, 400);
+  assert.equal((await changerEtat(id, 'configured')).code, 200);
+  assert.equal((await changerEtat(id, 'paused')).code, 400);
+  assert.equal((await changerEtat(id, 'configured')).code, 400, 'aucun retour en arrière');
+  assert.ok(!(await donnees(ada)).campagnes.some((c: any) => c.id === id), 'configurée invisible');
+  assert.equal((await appeler(ada, 'POST', `campagnes/${id}/accord`)).code, 409, 'configurée mais pas ouverte');
+  assert.equal((await envoyer(ada, 't1', randomUUID(), webm(), id)).code, 409);
+
+  assert.equal((await changerEtat(id, 'open')).code, 200);
+  assert.equal((await appeler(chef, 'PATCH', `campagnes/${id}`, modif)).code, 409, 'plus modifiable une fois ouverte');
+  const ouverte = (await donnees(ada)).campagnes.find((c: any) => c.id === id);
+  assert.equal(ouverte.etat, 'open');
+  assert.deepEqual(ouverte.historique.map((h: any) => [h.precedent, h.etat, h.auteurNom]), [
+    [null, 'draft', 'chef'], ['draft', 'configured', 'chef'], ['configured', 'open', 'chef'],
+  ]);
+  assert.equal((await changerEtat(id, 'paused', ada)).code, 403, 'un contributeur ne change pas l\'état');
+  assert.equal((await appeler(juge, 'POST', `campagnes/${id}/etat`, { etat: 'paused' })).code, 403);
+  await assert.rejects(base.query('delete from campagne_etats'), /ajout seul/);
+});
+
+test('pause et fin bloquent accord et envoi, la revue et l\'export continuent', async () => {
+  const id = await creerCampagne('Avec pause');
+  await ouvrir(id);
+  assert.equal((await appeler(ada, 'POST', `campagnes/${id}/accord`)).code, 201);
+  const voix = await envoyer(ada, 't1', randomUUID(), webm(), id);
+  assert.equal(voix.code, 201);
+
+  // En pause : plus d'accord ni de voix, mais la voix déjà reçue reste consultable et modifiable.
+  assert.equal((await changerEtat(id, 'paused')).code, 200);
+  const nina = await inscrire(await inviter('contributeur'), 'nina');
+  assert.equal((await appeler(nina, 'POST', `campagnes/${id}/accord`)).code, 409);
+  const fichiersAvant = (await readdir(dossier)).length;
+  const refusePause = await envoyer(ada, 't2', randomUUID(), webm(), id);
+  assert.equal(refusePause.code, 409);
+  assert.match(refusePause.corps.message, /en pause/);
+  assert.equal((await readdir(dossier)).length, fichiersAvant, 'un envoi refusé ne laisse pas de fichier');
+  assert.equal((await appeler(juge, 'GET', `elements/${voix.id}/audio`)).code, 200);
+  assert.equal((await appeler(juge, 'POST', `elements/${voix.id}/decision`, { accepte: true, motif: '' })).code, 200);
+  const dChef = await donnees(chef);
+  assert.ok(dChef.accords.some((a: any) => a.campagneId === id));
+  assert.ok(dChef.elements.some((e: any) => e.campagneId === id && e.statut === 'accepte'), 'export toujours possible');
+
+  // Reprendre rouvre les accords et les envois.
+  assert.equal((await changerEtat(id, 'open')).code, 200);
+  assert.equal((await envoyer(ada, 't2', randomUUID(), webm(), id)).code, 201);
+
+  // Terminée : plus de voix, la revue continue, et on ne rouvre pas.
+  assert.equal((await changerEtat(id, 'completed')).code, 200);
+  const refuseFin = await envoyer(ada, 't3', randomUUID(), webm(), id);
+  assert.equal(refuseFin.code, 409);
+  assert.match(refuseFin.corps.message, /terminée/);
+  assert.equal((await appeler(nina, 'POST', `campagnes/${id}/accord`)).code, 409);
+  assert.equal((await changerEtat(id, 'open')).code, 400, 'une campagne terminée ne se rouvre pas');
+  assert.equal((await changerEtat(id, 'paused')).code, 400);
+  const d2 = await donnees(juge);
+  const deuxieme = d2.elements.find((e: any) => e.campagneId === id && e.tacheId === 't2');
+  assert.equal((await appeler(juge, 'POST', `elements/${deuxieme.id}/decision`, { accepte: true, motif: '' })).code, 200);
+
+  // Archivée : état terminal.
+  assert.equal((await changerEtat(id, 'archived')).code, 200);
+  assert.equal((await changerEtat(id, 'open')).code, 400);
+  assert.equal((await envoyer(ada, 't3', randomUUID(), webm(), id)).code, 409);
+  const historique = (await donnees(chef)).campagnes.find((c: any) => c.id === id).historique.map((h: any) => h.etat);
+  assert.deepEqual(historique, ['draft', 'configured', 'open', 'paused', 'open', 'completed', 'archived']);
+});
+
+test('la migration transforme les campagnes existantes en campagnes ouvertes', async () => {
+  const nom = `${NOM}_migration`;
+  await admin.query(`create database ${nom}`);
+  const url = new URL(ADRESSE);
+  url.pathname = `/${nom}`;
+  const client = new pg.Client(url.href);
+  await client.connect();
+  try {
+    const dossierMigrations = new URL('../migrations/', import.meta.url);
+    await client.query('create table migrations (nom text primary key, jouee_le timestamptz not null default now())');
+    for (const fichier of ['001_comptes.sql', '002_collecte.sql', '003_revue_courte.sql', '004_pages.sql']) {
+      await client.query(await readFile(new URL(fichier, dossierMigrations), 'utf8'));
+      await client.query('insert into migrations (nom) values ($1)', [fichier]);
+    }
+    await client.query(`insert into auth_user (id, name, email, "emailVerified", "createdAt", "updatedAt") values ('u1', 'Ancien', 'ancien@exemple.test', false, now(), now())`);
+    await client.query(`insert into membres (id, nom) values ('u1', 'Ancien')`);
+    await client.query(`insert into appartenances (membre_id, espace_id, role) select 'u1', id, 'responsable' from espaces limit 1`);
+    await client.query(`insert into campagnes (id, espace_id, titre, langue, prix, devise, textes_relus, taches, accord_texte, cree_par)
+      select '00000000-0000-0000-0000-000000000001', id, 'Ancienne campagne', 'fon', 100, 'XOF', false,
+      '[{"id":"t1","texte":"Un","traduction":""}]'::jsonb, $1, 'u1' from espaces limit 1`, [ACCORD]);
+  } finally { await client.end(); }
+  const pool = ouvrirBase(url.href);
+  try {
+    assert.deepEqual(await migrer(pool), ['005_etats_campagnes.sql']);
+    const { rows: [camp] } = await pool.query(`select etat from campagnes where id = '00000000-0000-0000-0000-000000000001'`);
+    assert.equal(camp.etat, 'open');
+    const { rows: hist } = await pool.query(`select precedent, etat, auteur_id from campagne_etats where campagne_id = '00000000-0000-0000-0000-000000000001'`);
+    assert.deepEqual(hist, [{ precedent: null, etat: 'open', auteur_id: null }]);
+  } finally {
+    await pool.end();
+    await admin.query(`drop database if exists ${nom} with (force)`);
+  }
 });

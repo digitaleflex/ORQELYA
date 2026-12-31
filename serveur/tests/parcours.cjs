@@ -89,6 +89,10 @@ const MOT_DE_PASSE = 'mot-de-passe-de-test';
     await chef.fill('#fAccord', accord.replace('[nom de l\'organisation]', 'l\'association Exemple').replace('[usage prévu]', 'des essais').replace('[contact]', 'essai@exemple.test'));
     await creer.click();
     await chef.getByRole('heading', { name: 'Essai réel' }).waitFor();
+    // La campagne est créée en brouillon : la configurer puis l'ouvrir.
+    await chef.getByRole('button', { name: 'Marquer comme configurée' }).click();
+    await chef.getByRole('button', { name: 'Ouvrir la campagne' }).click();
+    await chef.locator('#etatCampagne', { hasText: 'Ouverte' }).waitFor();
 
     // Invitations.
     await aller(chef, 'Équipe');

@@ -267,9 +267,13 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
     const revision = `${moi.role}-${(await base.query('select last_value from revision')).rows[0].last_value}`;
     if (req.query.depuis === revision) return rep.code(204).send();
     const chef = moi.role === 'responsable';
-    const [campagnes, accords, elements, membres, invitations] = await Promise.all([
-      base.query(`select id, titre, description, langue, prix, devise, textes_relus as "textesRelus", taches, accord_texte as "accordTexte", cree_le as "creeLe"
-        from campagnes where espace_id = $1 order by cree_le`, [moi.espaceId]),
+    const [campagnes, etatsCampagnes, accords, elements, membres, invitations] = await Promise.all([
+      // Un brouillon ou une campagne seulement configurée reste invisible aux autres rôles.
+      base.query(`select id, titre, description, langue, prix, devise, textes_relus as "textesRelus", taches, accord_texte as "accordTexte", etat, cree_le as "creeLe"
+        from campagnes where espace_id = $1 and ($2 or etat not in ('draft', 'configured')) order by cree_le`, [moi.espaceId, chef]),
+      base.query(`select e.campagne_id as "campagneId", e.etat, e.precedent, e.le, e.auteur_id as "auteurId", m.nom as "auteurNom"
+        from campagne_etats e join campagnes c on c.id = e.campagne_id left join membres m on m.id = e.auteur_id
+        where c.espace_id = $1 and ($2 or c.etat not in ('draft', 'configured')) order by e.id`, [moi.espaceId, chef]),
       base.query(`select a.id, a.campagne_id as "campagneId", a.contributeur_id as "contributeurId", m.nom as "contributeurNom", a.version, a.texte,
           a.donne_le as "donneLe", a.retire_le as "retireLe"
         from accords a join membres m on m.id = a.contributeur_id join campagnes c on c.id = a.campagne_id
@@ -288,7 +292,13 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
       chef ? base.query(`select code, role, places, utilisees, expire_le as "expireLe" from invitations
         where espace_id = $1 and expire_le > now() and utilisees < places order by cree_le desc`, [moi.espaceId]) : null,
     ]);
-    return { revision, copieDeSecours: Boolean(copies), conserverVoix: config.conserverVoix, campagnes: campagnes.rows, accords: accords.rows, elements: elements.rows, membres: membres?.rows ?? [], invitations: invitations?.rows ?? [] };
+    const historique = new Map<string, any[]>();
+    for (const { campagneId, ...evenement } of etatsCampagnes.rows) {
+      if (!historique.has(campagneId)) historique.set(campagneId, []);
+      historique.get(campagneId)!.push(evenement);
+    }
+    const campagnesAvecHistorique = campagnes.rows.map((c: any) => ({ ...c, historique: historique.get(c.id) ?? [] }));
+    return { revision, copieDeSecours: Boolean(copies), conserverVoix: config.conserverVoix, campagnes: campagnesAvecHistorique, accords: accords.rows, elements: elements.rows, membres: membres?.rows ?? [], invitations: invitations?.rows ?? [] };
   });
 
   // ---------- Campagnes et accords ----------
@@ -297,18 +307,53 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
   }, async (req, rep) => {
     const moi = await exiger(req, 'responsable');
     const c = M.creerCampagne({ ...req.body, accordTexte: M.verifierTexteAccord(req.body.accordTexte) }, { id: randomUUID(), maintenant: new Date().toISOString() });
-    await ecrire((t) => t.query(`insert into campagnes (id, espace_id, titre, langue, prix, devise, textes_relus, taches, accord_texte, cree_par, description)
-      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-    [c.id, moi.espaceId, c.titre, c.langue, c.prix, c.devise, c.textesRelus, JSON.stringify(c.taches), c.accordTexte, moi.id, req.body.description.trim()]));
+    await ecrire(async (t) => {
+      await t.query(`insert into campagnes (id, espace_id, titre, langue, prix, devise, textes_relus, taches, accord_texte, cree_par, description, etat)
+        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+      [c.id, moi.espaceId, c.titre, c.langue, c.prix, c.devise, c.textesRelus, JSON.stringify(c.taches), c.accordTexte, moi.id, req.body.description.trim(), c.etat]);
+      await t.query('insert into campagne_etats (campagne_id, etat, auteur_id) values ($1, $2, $3)', [c.id, c.etat, moi.id]);
+    });
     return rep.code(201).send({ id: c.id });
+  });
+
+  app.patch<{ Params: { id: string }; Body: { titre: string; description: string; langue: string; prix: string; phrases: string; textesRelus: boolean; accordTexte: string } }>('/api/campagnes/:id', {
+    schema: { params: avecId, body: corps({ titre: texte(100, 0), description: texte(160, 0), langue: texte(40, 0), prix: texte(20, 0), phrases: texte(200_000, 0), textesRelus: { type: 'boolean' }, accordTexte: texte(5000, 0) }) },
+  }, async (req) => {
+    const moi = await exiger(req, 'responsable');
+    const c = M.creerCampagne({ ...req.body, accordTexte: M.verifierTexteAccord(req.body.accordTexte) }, { id: req.params.id, maintenant: new Date().toISOString() });
+    await ecrire(async (t) => {
+      const { rows: [camp] } = await t.query('select etat from campagnes where id = $1 and espace_id = $2 for update', [req.params.id, moi.espaceId]);
+      if (!camp) throw new Refus(404, 'Cette campagne n\'existe pas.');
+      if (!M.campagneModifiable(camp.etat)) throw new Refus(409, 'Une campagne ne se modifie plus une fois ouverte.');
+      await t.query(`update campagnes set titre = $3, langue = $4, prix = $5, devise = $6, textes_relus = $7, taches = $8, accord_texte = $9, description = $10
+        where id = $1 and espace_id = $2`,
+      [req.params.id, moi.espaceId, c.titre, c.langue, c.prix, c.devise, c.textesRelus, JSON.stringify(c.taches), c.accordTexte, req.body.description.trim()]);
+    });
+    return { ok: true };
+  });
+
+  app.post<{ Params: { id: string }; Body: { etat: string } }>('/api/campagnes/:id/etat', {
+    schema: { params: avecId, body: corps({ etat: { enum: M.ETATS_CAMPAGNE } }) },
+  }, async (req) => {
+    const moi = await exiger(req, 'responsable');
+    await ecrire(async (t) => {
+      const { rows: [camp] } = await t.query('select etat from campagnes where id = $1 and espace_id = $2 for update', [req.params.id, moi.espaceId]);
+      if (!camp) throw new Refus(404, 'Cette campagne n\'existe pas.');
+      const vers = M.verifierTransitionCampagne(camp.etat, req.body.etat);
+      await t.query('update campagnes set etat = $2 where id = $1 and espace_id = $3', [req.params.id, vers, moi.espaceId]);
+      await t.query('insert into campagne_etats (campagne_id, precedent, etat, auteur_id) values ($1, $2, $3, $4)', [req.params.id, camp.etat, vers, moi.id]);
+    });
+    return { ok: true, etat: req.body.etat };
   });
 
   app.post<{ Params: { id: string } }>('/api/campagnes/:id/accord', { schema: { params: avecId } }, async (req, rep) => {
     const moi = await exiger(req, 'contributeur');
     await ecrire(async (c) => {
       // Le texte enregistré vient de la campagne, pas du navigateur.
-      const { rows } = await c.query('select accord_texte from campagnes where id = $1 and espace_id = $2', [req.params.id, moi.espaceId]);
+      const { rows } = await c.query('select accord_texte, etat from campagnes where id = $1 and espace_id = $2 for share', [req.params.id, moi.espaceId]);
       if (!rows[0]) throw new Refus(404, 'Cette campagne n\'existe pas.');
+      if (rows[0].etat === 'draft') throw new Refus(404, 'Cette campagne n\'existe pas.');
+      if (!M.campagneOuverte(rows[0].etat)) throw new Refus(409, M.messageCampagneNonOuverte(rows[0].etat));
       const version = createHash('sha256').update(rows[0].accord_texte).digest('hex').slice(0, 12);
       await c.query(`insert into accords (campagne_id, contributeur_id, version, texte) values ($1, $2, $3, $4)
         on conflict (campagne_id, contributeur_id) where retire_le is null do nothing`, [req.params.id, moi.id, version, rows[0].accord_texte]);
@@ -348,8 +393,11 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
     await voix.ecrire(fichier, req.body);
     try {
       await ecrire(async (c) => {
-        const { rows: [camp] } = await c.query('select prix, devise, taches from campagnes where id = $1 and espace_id = $2', [campagne, moi.espaceId]);
-        if (!camp?.taches.some((t: { id: string }) => t.id === tache)) throw new Refus(400, 'Cette phrase ne fait pas partie de la campagne.');
+        const { rows: [camp] } = await c.query('select prix, devise, taches, etat from campagnes where id = $1 and espace_id = $2 for share', [campagne, moi.espaceId]);
+        if (!camp) throw new Refus(404, 'Cette campagne n\'existe pas.');
+        if (camp.etat === 'draft') throw new Refus(404, 'Cette campagne n\'existe pas.');
+        if (!M.campagneOuverte(camp.etat)) throw new Refus(409, M.messageCampagneNonOuverte(camp.etat));
+        if (!camp.taches.some((t: { id: string }) => t.id === tache)) throw new Refus(400, 'Cette phrase ne fait pas partie de la campagne.');
         // Le verrou empêche un retrait de l'accord pendant l'envoi.
         const { rows: [accord] } = await c.query('select id from accords where campagne_id = $1 and contributeur_id = $2 and retire_le is null for update', [campagne, moi.id]);
         if (!accord) throw new Refus(403, 'Votre accord est obligatoire avant tout envoi.');

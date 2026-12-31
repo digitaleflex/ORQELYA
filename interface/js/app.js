@@ -21,7 +21,7 @@ const PAGES = {
   },
   reviewer: { 'a-verifier': file, 'ecoute/': ecoute, decisions, compte: monCompte },
   responsable: {
-    apercu: { vue: R.apercu, titre: 'Vue d\'ensemble' }, campagnes: { vue: R.campagnes, titre: 'Campagnes' }, 'campagnes/nouvelle': { vue: R.creation, titre: 'Nouvelle campagne', fixe: true }, 'campagnes/': { vue: R.campagne, titre: 'Campagne' }, sommes: { vue: R.sommes, titre: 'Sommes dues' }, equipe: { vue: R.equipe, titre: 'Équipe' }, compte: monCompte,
+    apercu: { vue: R.apercu, titre: 'Vue d\'ensemble' }, campagnes: { vue: R.campagnes, titre: 'Campagnes' }, 'campagnes/nouvelle': { vue: R.creation, titre: 'Nouvelle campagne', fixe: true }, 'campagnes/modifier/': { vue: R.modification, titre: 'Modifier la campagne', fixe: true }, 'campagnes/': { vue: R.campagne, titre: 'Campagne' }, sommes: { vue: R.sommes, titre: 'Sommes dues' }, equipe: { vue: R.equipe, titre: 'Équipe' }, compte: monCompte,
     'a-verifier': file, 'ecoute/': ecoute, decisions,
   },
 };
@@ -43,8 +43,12 @@ const aller = (adresse) => { if (location.hash === `#${adresse}`) afficher(); el
 function trouver(role, adresse) {
   const pages = PAGES[role];
   if (pages[adresse]) return { page: pages[adresse], args: [] };
-  const [debut, ...args] = adresse.split('/');
-  return pages[`${debut}/`] && args[0] ? { page: pages[`${debut}/`], args } : null;
+  const morceaux = adresse.split('/');
+  for (let n = morceaux.length - 1; n >= 1; n -= 1) {
+    const page = pages[`${morceaux.slice(0, n).join('/')}/`];
+    if (page) return { page, args: morceaux.slice(n) };
+  }
+  return null;
 }
 
 function dessinerCoque(role, adresse) {

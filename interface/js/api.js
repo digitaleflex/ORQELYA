@@ -22,7 +22,9 @@ async function demander(methode, chemin, corps) {
 export function ouvrirApi() {
   let revision = '';
   let relire = async () => {};
-  const ecrire = async (...demande) => { const r = await demander(...demande); await relire(); return r; };
+  const ecrire = async (...demande) => {
+    try { return await demander(...demande); } finally { await relire().catch(() => {}); } // même en cas de refus, l'écran relit l'état réel
+  };
   return {
     observer(surDonnees, surErreur) {
       let recu = false;
@@ -45,6 +47,8 @@ export function ouvrirApi() {
       document.addEventListener('visibilitychange', () => { if (!document.hidden) relire(); });
     },
     creerCampagne: async (champs) => (await ecrire('POST', 'campagnes', champs)).id,
+    modifierCampagne: (id, champs) => ecrire('PATCH', `campagnes/${id}`, champs),
+    changerEtatCampagne: (id, etat) => ecrire('POST', `campagnes/${id}/etat`, { etat }),
     donnerAccord: (campagne) => ecrire('POST', `campagnes/${campagne.id}/accord`),
     retirerAccord: (campagneId) => ecrire('DELETE', `campagnes/${campagneId}/accord`),
     envoyer: ({ id, campagne, tacheId, audio }) => ecrire('PUT', `elements/${id}?${new URLSearchParams({
