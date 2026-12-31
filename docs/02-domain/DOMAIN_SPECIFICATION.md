@@ -1,9 +1,10 @@
 # ORQELYA — Spécification fonctionnelle du domaine
 
-**Version :** 1.0 — proposition de référence  
+**Version :** 1.1 — décisions #3 et #5 intégrées  
 **Statut :** spécification Data du premier MVP  
 **Vision de plateforme :** voir [Vision stratégique](../STRATEGIC_VISION.md) et [Blueprint fonctionnel](../PROJECT_BLUEPRINT.md).  
-**Schémas :** voir l'[Atlas des schémas métier](DOMAIN_DIAGRAMS.md).
+**Schémas :** voir l'[Atlas des schémas métier](DOMAIN_DIAGRAMS.md).  
+**Dictionnaire conceptuel :** voir le [Dictionnaire conceptuel du domaine Data](DATA_DICTIONARY.md).
 
 ## 1. Objectif et périmètre
 
@@ -61,8 +62,78 @@ Un utilisateur peut appartenir à plusieurs workspaces, avec des rôles différe
 Chaque campagne a un workspace responsable et distingue son créateur, son initiateur, ses commanditaires et son gestionnaire.
 
 ### 5.3 Contributions et provenance
-\`Contribution\`, \`ContributionItem\`, \`ContributionRevision\`, \`ContributionAsset\`, \`ProvenanceRecord\`, \`ConsentRecord\`, \`DataSubject\`, \`LegalBasis\`.  
+`CampaignTask`, `Contribution`, `ContributionItem`, `ContributionRevision`, `ContributionAsset`, `ProvenanceRecord`, `DataSubject`, `LegalBasis`, `ConsentRecord`, `ConsentCoverage`, `ConsentWithdrawal`, `DataSubjectRequest`.  
 Les révisions sont immuables. Les fichiers binaires sont stockés dans un système adapté ; la base conserve leurs références, empreintes et métadonnées.
+
+#### 5.3.1 Unité de travail et granularité des contributions
+
+Décision structurante (#3) : la **tâche** porte le travail demandé, la **contribution** est l'enveloppe de soumission, l'**élément de contribution** est l'unité élémentaire contrôlée, acceptée, intégrée et rémunérée, et la **révision d'élément** est la version immuable examinée.
+
+| Question | Décision |
+|---|---|
+| Tâche couverte | Une contribution satisfait **une seule `CampaignTask`**. Un contributeur qui répond à plusieurs tâches crée une contribution par tâche. |
+| Contenu | Une contribution contient **1..N `ContributionItem`**. Un fichier n'est pas nécessairement un item : la tâche définit l'unité élémentaire (par exemple un fichier audio, une annotation JSON par image, un lot d'annotations). |
+| Révision | Chaque item possède **1..N `ContributionRevision`** immuables. Une révision est soit courante, soit historique. Une correction crée une nouvelle révision de l'item concerné, sans réécrire les précédentes. Un `ContributionAsset` est rattaché à la révision qui le référence. |
+| Statut d'acceptation | Le statut de traitement et la décision sont portés par **l'item et sa révision** (`submitted → automated_check → awaiting_review → accepted \| rejected \| changes_requested`). Le statut de la contribution est dérivé (par exemple `partially_accepted`) et n'est pas une source de décision. |
+| Validation | Les contrôles automatiques et la revue humaine portent sur une **`ContributionRevision` d'un item** ; chaque `ValidationRun`, chaque `ReviewAssignment` et chaque `ReviewDecision` référence cette révision exacte. Une revue portant sur plusieurs items produit une décision par item. |
+| Intégration dataset | L'unité d'intégration est **l'item accepté, à une révision précise** ; un item peut être intégré ou exclu indépendamment des autres items de la même contribution. Le détail des sources multiples relève de la provenance (#4). |
+| Rémunération | L'unité de rémunération est **l'item accepté et éligible**. Le barème de la tâche peut valoriser une quantité mesurée portée par l'item (durée, nombre d'annotations, etc.). Un item accepté crée au plus **un `Payable` actif** ; une contribution peut donc générer 0..N payables. |
+
+**Cardinalités de référence.**
+
+- `Campaign` 1 — 0..N `CampaignTask`
+- `CampaignTask` 1 — 0..N `Contribution`
+- `Contribution` N — 1 `CampaignTask` ; `Contribution` 1 — 1..N `ContributionItem`
+- `ContributionItem` 1 — 1..N `ContributionRevision` (une seule révision courante)
+- `ContributionRevision` 1 — 0..N `ContributionAsset`
+- `ContributionItem` 1 — 0..N `ValidationRun` / `ReviewAssignment` / `ReviewDecision` (chacun via une révision précise)
+- `ContributionItem` 1 — 0..1 `Payable`
+- `ContributionItem` (révision acceptée) 1 — 0..N intégrations en `DatasetRecord` (traçées par la provenance, #4)
+
+**Soumission partiellement acceptée.** Chaque item suit sa propre décision. La contribution conserve tous les items et toutes les révisions ; seuls les items acceptés deviennent éligibles à l'intégration dataset et à la rémunération. Les items rejetés ou à corriger restent tracés et ne sont ni intégrés ni payés tant qu'une nouvelle révision n'a pas été acceptée. La contribution expose un état agrégé dérivé (`partially_accepted`, `accepted`, `rejected`, etc.) sans porter de décision propre.
+
+**Exemples multimodaux.**
+
+1. *Collecte audio multi-participants* — Tâche : « enregistrer 3 entretiens de 10 minutes ». Un contributeur soumet une contribution avec 3 items audio (un par entretien). Les items 1 et 2 sont acceptés ; l'item 3 reçoit une demande de correction (métadonnées de consentement manquantes). La contribution est `partially_accepted` ; seuls les items 1 et 2 sont payés et intégrables (payable calculé sur la durée mesurée). La correction de l'item 3 crée une nouvelle révision, évaluée séparément.
+2. *Annotation d'images multi-fichiers* — Tâche : « annoter 100 images ». La tâche définit l'unité élémentaire comme un fichier JSON d'annotation par image. Un contributeur soumet une contribution de 4 items (4 fichiers JSON). Le reviewer accepte 2 fichiers, en rejette 1 (hors consigne) et demande une correction sur le dernier (labels erronés). La contribution est `partially_accepted` : 2 payables sont créés, 1 item est rejeté sans intégration ni paiement, et l'item à corriger attend une nouvelle révision.
+
+**Conséquences sur les entités.** `Contribution` ne porte plus directement les décisions, la provenance fine ni les payables ; `ContributionItem` devient l'entité pivot reliée à `Contribution`, `ContributionRevision`, `ValidationRun`, `ReviewDecision`, `Payable` et la provenance dataset. `ContributionRevision` est rattachée à un `ContributionItem`, pas à la contribution en bloc.
+
+#### 5.3.2 Contributeur, personne concernée, base juridique et consentement
+
+**Séparation des acteurs (#5).** Le contributeur est le compte (`User`) qui crée la contribution. La personne concernée (`DataSubject`) est la personne à laquelle se rapportent les données. Ce sont deux références distinctes : un `User` peut être contributeur sans être la personne concernée (par exemple un contributeur qui enregistre un tiers), et une personne concernée peut ne pas avoir de compte ORQELYA. La qualité de contributeur est portée par la relation `Contribution → User` ; `DataSubject` est une entité séparée. En cas d'auto-soumission, les deux références coexistent et ne sont liées explicitement que si cela est nécessaire et autorisé.
+
+**Minimisation et identité.** `DataSubject` est référencée en exploitation par un identifiant pseudonymisé (par exemple un UUID) ; aucune donnée d'identité directe n'est requise dans le contenu des datasets. Les données d'identité (nom, contact, etc.) sont conservées, lorsque c'est nécessaire, dans un espace restreint séparé du contenu ou restent chez le collecteur ; elles ne sont pas exportées par défaut avec les enregistrements. La correspondance identité ↔ identifiant pseudonymisé est chiffrée, à accès restreint et auditée, uniquement lorsque la finalité (vérification du consentement, gestion d'un retrait) l'exige.
+
+**Base juridique.** Chaque traitement de données à caractère personnel référence une ou plusieurs `LegalBasis` (consentement, contrat, obligation légale, intérêt légitime, mission d'intérêt public, etc.) avec portée, finalité, juridiction, preuve ou référence et période de validité. Le consentement est un fondement parmi d'autres : le modèle ne suppose pas qu'il soit l'unique base possible. `ConsentRecord` est le détail probatoire lorsque la base est le consentement ; les autres bases sont documentées dans `LegalBasis` sans être assimilées à un consentement.
+
+**Consentement.** Un `ConsentRecord` porte :
+
+- la personne concernée (`DataSubject`) et, si applicable, la `LegalBasis` associée ;
+- la preuve (`evidenceRef`) : formulaire signé, enregistrement, horodatage, canal de recueil ;
+- la portée (`scope`) : finalités, catégories de données, usages, territoire ;
+- les versions et langues de la notice et du consentement ;
+- les dates de recueil, de début et de fin de validité ;
+- le statut (`active`, `withdrawn`, `expired`, `refused`, `superseded`).
+
+Un consentement peut couvrir un ou plusieurs items ou révisions via des liens explicites (`ConsentCoverage`) ; les enregistrements de dataset sont reliés au consentement par la chaîne de provenance.
+
+**Retrait, expiration, refus, absence.**
+
+- Un `ConsentWithdrawal` est créé sur demande ou constat (date, canal, preuve, portée totale ou partielle, statut de traitement). Il ne supprime pas le `ConsentRecord` : il le passe à `withdrawn` (ou `superseded`) et déclenche le workflow ci-dessous.
+- L'expiration (date de fin), le refus exprès ou l'absence de tout fondement applicable bloquent toute nouvelle intégration, distribution ou réutilisation pour la portée concernée.
+- Un `DataSubjectRequest` (accès, rectification, effacement, limitation, portabilité, retrait) est enregistré, vérifié, qualifié et suivi jusqu'à résolution.
+
+**Workflow de retrait et effets sur les versions publiées.**
+
+1. Réception et vérification de la demande (`DataSubjectRequest` ou `ConsentWithdrawal`).
+2. Localisation des items, révisions, `DatasetRecord` et `DatasetVersion` concernés via la provenance.
+3. Pose d'une restriction (`UsageRestriction` ou statut « restreint ») et suspension des distributions futures pour les enregistrements concernés.
+4. Une version publiée n'est jamais modifiée. Si l'enregistrement est déjà dans une version publiée, une nouvelle version est produite pour l'exclure ou le remplacer ; la release concernée peut être suspendue, retirée ou signalée comme restreinte, sans supprimer la version source.
+5. Les exemplaires déjà distribués sont traités selon les obligations contractuelles et légales applicables (notification, rappel, ouverture d'un incident si nécessaire).
+6. Toute la chaîne de décision est auditée.
+
+**Garde-fou.** Une revue juridique et, si nécessaire, éthique est identifiée et documentée avant toute collecte de données personnelles sensibles. Le présent modèle ne vaut pas avis juridique ; la conformité d'une campagne s'apprécie au regard des juridictions et contrats applicables.
 
 ### 5.4 Contrôle qualité et revue
 \`ValidationRuleSetVersion\`, \`ValidationRun\`, \`ValidationResult\`, \`ReviewAssignment\`, \`Review\`, \`ReviewDecision\`, \`Appeal\`, \`ConflictOfInterestDeclaration\`.  
@@ -98,9 +169,12 @@ Toute distribution est liée à une version précise et aux droits qui l'autoris
 ## 7. Invariants essentiels
 
 - Chaque campagne possède un workspace responsable.
-- Chaque contribution est liée à une campagne et à une tâche ou un contexte de tâche explicite.
-- Chaque élément de contribution conserve ses révisions.
-- Toute décision référence la révision exacte examinée.
+- Chaque contribution est liée à une campagne et à exactement une tâche de cette campagne.
+- Chaque contribution contient au moins un élément ; chaque élément conserve ses révisions immuables.
+- Chaque élément, et non la contribution en bloc, porte la décision d'acceptation, l'éligibilité dataset et la rémunération.
+- Toute décision référence la révision exacte de l'élément examinée.
+- Le contributeur et la personne concernée sont des références distinctes ; l'identité de la personne concernée est minimisée et séparée du contenu.
+- Tout traitement de données personnelles s'appuie sur une base juridique documentée ; un retrait ou une expiration bloque les usages futurs.
 - Les contrôles automatiques ne prennent pas la décision finale.
 - Un reviewer ne peut pas approuver sa propre contribution.
 - Une somme due n'est créée que selon les règles de campagne applicables.
@@ -114,7 +188,8 @@ Toute distribution est liée à une version précise et aux droits qui l'autoris
 ## 8. États fonctionnels de référence
 
 - **Campagne :** \`draft → configured → open → paused → completed\`, avec états complémentaires \`cancelled\` et \`archived\`.
-- **Contribution/item :** \`submitted → automated_check → awaiting_review → accepted | rejected | changes_requested\`.
+- **ContributionItem / révision :** \`submitted → automated_check → awaiting_review → accepted | rejected | changes_requested\` ; une correction crée une nouvelle révision.
+- **Contribution :** état agrégé dérivé (par exemple \`partially_accepted\`), sans décision propre.
 - **Payable :** \`pending → eligible → batched → settled\`, avec états de suspension, annulation ou ajustement.
 - **PaymentAttempt :** \`queued → processing → succeeded | failed\`.
 - **Dataset :** \`draft → active → archived\`.
@@ -152,9 +227,7 @@ Registre de modèles IA, entraînement et inférence hébergés, orchestration G
 
 ## 12. Questions à résoudre avant le schéma physique
 
-- Unité exacte de contribution, validation, intégration et rémunération.
 - Gestion des sources multiples et transformations d'un enregistrement.
-- Portée et modèle d'identité des personnes concernées.
 - Règles de paiement partiel, lots, tentatives et rapprochement.
 - Combinaison des licences et restrictions incompatibles.
 - Retrait, correction et takedown des enregistrements déjà publiés.

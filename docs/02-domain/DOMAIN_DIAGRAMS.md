@@ -1,6 +1,6 @@
 # ORQELYA — Atlas des schémas métier et du domaine
 
-**Version :** 1.0 — proposition pour revue collaborative  
+**Version :** 1.1 — décisions #3 et #5 intégrées  
 **Statut :** schémas conceptuels à analyser, non destinés à être implémentés directement  
 **Référence :** [Spécification fonctionnelle du domaine](DOMAIN_SPECIFICATION.md)
 
@@ -97,18 +97,31 @@ flowchart TB
     C -->|"1:N"| CS
     SP -->|"1:N"| CS
   end
-  subgraph CON["Contributions et preuves"]
+  subgraph CON["Contributions, preuves et personnes"]
     CO["Contribution"]
+    CITEM["ContributionItem"]
     REV["ContributionRevision"]
     ASSET["ContributionAsset"]
     PROV["ProvenanceRecord"]
+    SUBJ["DataSubject"]
+    LB["LegalBasis"]
     CONS["ConsentRecord"]
+    COV["ConsentCoverage"]
+    CW["ConsentWithdrawal"]
+    DSR["DataSubjectRequest"]
     U -->|"1:N auteur"| CO
-    C -->|"1:N reçoit"| CO
-    CO -->|"1:N"| REV
-    CO -->|"1:N"| ASSET
-    CO -->|"1:N"| PROV
-    CO -->|"0:N si requis"| CONS
+    CT -->|"1:N"| CO
+    CO -->|"1:N"| CITEM
+    CITEM -->|"1:N"| REV
+    REV -->|"0:N"| ASSET
+    CITEM -->|"0:N"| PROV
+    SUBJ -->|"1:N"| LB
+    SUBJ -->|"1:N"| CONS
+    CONS -->|"0:1"| LB
+    CONS -->|"1:N"| COV
+    COV -->|"0:N"| CITEM
+    CONS -->|"0:N"| CW
+    SUBJ -->|"1:N"| DSR
   end
   subgraph QUA["Qualité et revue"]
     RUN["ValidationRun"]
@@ -117,7 +130,7 @@ flowchart TB
     REVIEW["Review / ReviewDecision"]
     REV -->|"1:N"| RUN
     RUN -->|"1:N"| RESULT
-    CO -->|"1:N"| ASSIGN
+    REV -->|"1:N"| ASSIGN
     ASSIGN -->|"1:N tentatives"| REVIEW
     U -->|"1:N reviewer"| REVIEW
   end
@@ -127,7 +140,7 @@ flowchart TB
     BATCH["PaymentBatch"]
     ITEM["PaymentBatchItem"]
     PAYMENT["Payment"]
-    CO -->|"0:1 au MVP"| PAYABLE
+    CITEM -->|"0:1 si accepté"| PAYABLE
     U -->|"1:N bénéficiaire"| PAYABLE
     PAYABLE -->|"1:N"| LEDGER
     BATCH -->|"1:N"| ITEM
@@ -137,7 +150,7 @@ flowchart TB
   subgraph DATA["Datasets et versions"]
     DS["Dataset"]
     SOURCE["DatasetSource"]
-    LINK["DatasetContribution"]
+    LINK["DatasetItemLink"]
     DV["DatasetVersion"]
     DR["DatasetRecord"]
     DVR["DatasetVersionRecord"]
@@ -147,7 +160,7 @@ flowchart TB
     DS -->|"1:N"| SOURCE
     C -->|"1:N"| SOURCE
     DS -->|"1:N"| LINK
-    CO -->|"1:N"| LINK
+    CITEM -->|"0:N"| LINK
     DS -->|"1:N"| DV
     DS -->|"1:N"| DR
     DV -->|"N:N via"| DVR
@@ -180,9 +193,9 @@ flowchart TB
   classDef dataset fill:#CCFBF1,stroke:#0F766E,color:#134E4A,stroke-width:1.5px
   classDef distribution fill:#FFEDD5,stroke:#EA580C,color:#7C2D12,stroke-width:1.5px
   classDef governance fill:#E2E8F0,stroke:#64748B,color:#1E293B,stroke-width:1.5px
-  class U,W,M,ROLE identity
+  class U,W,M,ROLE,SUBJ identity
   class C,SP,CS,CT campaign
-  class CO,REV,ASSET,PROV,CONS contribution
+  class CO,CITEM,REV,ASSET,PROV,CONS,COV,CW,DSR,LB contribution
   class RUN,RESULT,ASSIGN,REVIEW quality
   class PAYABLE,LEDGER,BATCH,ITEM,PAYMENT money
   class DS,SOURCE,LINK,DV,DR,DVR,LIC dataset
@@ -190,13 +203,16 @@ flowchart TB
   class AUDIT governance
 ~~~
 
-### Hypothèses de modélisation à valider
+### Décisions et hypothèses de modélisation
 
-1. CampaignSponsor, DatasetSource, DatasetContribution, PaymentBatchItem et DatasetVersionRecord sont des entités associatives explicites.
+1. CampaignSponsor, DatasetSource, DatasetItemLink, PaymentBatchItem et DatasetVersionRecord sont des entités associatives explicites.
 2. Un seul workspace responsable administre un dataset au MVP ; plusieurs campagnes peuvent l'alimenter.
 3. DatasetVersionRecord fige les enregistrements présents dans une version donnée.
 4. PaymentBatchItem relie une somme due à un lot et permet de tracer les tentatives.
-5. La relation Contribution → Payable est proposée en 0..1 au MVP. Les paiements partiels ou plusieurs rémunérations par contribution demanderaient une évolution du modèle.
+5. **Décidé (#3) :** une Contribution appartient à une seule CampaignTask et contient 1..N ContributionItem ; l'item porte les révisions, les décisions, l'intégration dataset et la rémunération.
+6. **Décidé (#3) :** un Payable actif au plus par ContributionItem accepté et éligible (0..1) ; plusieurs payables sont donc possibles par contribution.
+7. **Décidé (#5) :** User (contributeur), DataSubject et les preuves de base juridique/consentement sont des entités distinctes ; ConsentCoverage relie un consentement à un ou plusieurs items.
+8. **Décidé (#5) :** ConsentRecord et ConsentWithdrawal ne suppriment pas l'historique ; une version publiée contenant un enregistrement retiré n'est jamais réécrite, une nouvelle version est produite.
 
 ## 3. Cycle de vie d'une campagne
 
@@ -230,7 +246,7 @@ flowchart LR
 
 ~~~mermaid
 flowchart TD
-  A["Soumission reçue"] --> B["Créer une révision immuable"]
+  A["Soumission reçue"] --> B["Créer les items et une révision immuable par item"]
   B --> C["Contrôles automatiques"]
   C --> D{"Résultat des contrôles"}
   D -->|"Échec bloquant"| E["Correction demandée"]
@@ -239,7 +255,7 @@ flowchart TD
   F --> H["Reviewer habilité"]
   G --> H
   H --> I{"Décision humaine"}
-  I -->|"Accepter"| J["Contribution acceptée"]
+  I -->|"Accepter"| J["Item / révision accepté"]
   I -->|"Rejeter"| K["Rejet motivé"]
   I -->|"Corriger"| E
   E --> L["Nouvelle révision"]
@@ -256,13 +272,13 @@ flowchart TD
   class E,K,M risk
 ~~~
 
-**Invariants :** la décision finale est humaine ; le reviewer est habilité et ne peut pas approuver sa propre contribution ; chaque décision référence la révision et son motif ; les résultats automatiques sont conservés.
+**Invariants :** la décision finale est humaine ; le reviewer est habilité et ne peut pas approuver sa propre contribution ; chaque décision s'applique à un item et référence la révision exacte et son motif ; une correction crée une nouvelle révision ; les résultats automatiques sont conservés.
 
 ## 5. Cycle de rémunération par lots
 
 ~~~mermaid
 flowchart LR
-  A["Contribution acceptée"] --> B["Vérifier l'éligibilité"]
+  A["Élément accepté"] --> B["Vérifier l'éligibilité"]
   B --> C["Calcul selon le barème applicable"]
   C --> D["Créer Payable"]
   D --> E["Somme due éligible"]
@@ -298,9 +314,9 @@ flowchart TB
   S1 --> DS["Dataset administré par un workspace"]
   S2 --> DS
   S3 --> DS
-  CO1["Contributions acceptées A"] --> L1["DatasetContribution"]
-  CO2["Contributions acceptées B"] --> L2["DatasetContribution"]
-  CO3["Contributions acceptées C"] --> L3["DatasetContribution"]
+  CO1["Éléments acceptés A"] --> L1["DatasetItemLink"]
+  CO2["Éléments acceptés B"] --> L2["DatasetItemLink"]
+  CO3["Éléments acceptés C"] --> L3["DatasetItemLink"]
   L1 --> DS
   L2 --> DS
   L3 --> DS
@@ -419,7 +435,34 @@ flowchart LR
 
 Cette chaîne doit être vérifiable pour chaque enregistrement livré, dans les limites des obligations de confidentialité et de protection des personnes.
 
-## 10. Questions de revue pour les collaborateurs
+## 10. Retrait et demandes des personnes concernées
+
+~~~mermaid
+flowchart TD
+  A["Demande ou retrait de consentement"] --> B["Créer DataSubjectRequest / ConsentWithdrawal"]
+  B --> C["Vérifier l'identité et qualifier la demande"]
+  C --> D["Localiser items, révisions, records et versions via la provenance"]
+  D --> E{"La donnée est-elle dans une version publiée ?"}
+  E -->|"Non"| F["Marquer l'item / record restreint et bloquer les usages futurs"]
+  E -->|"Oui"| G["Suspendre les distributions futures et signaler la release"]
+  G --> H["Créer une nouvelle version sans l'enregistrement ou avec remplacement autorisé"]
+  F --> I["Mettre à jour ConsentRecord / LegalBasis et auditer"]
+  H --> I
+  I --> J["Traiter les exemplaires déjà distribués selon les obligations applicables"]
+  J --> K["Clôturer la demande avec preuve de résolution"]
+  classDef contribution fill:#FCE7F3,stroke:#DB2777,color:#831843,stroke-width:1.5px
+  classDef governance fill:#E2E8F0,stroke:#64748B,color:#1E293B,stroke-width:1.5px
+  classDef dataset fill:#CCFBF1,stroke:#0F766E,color:#134E4A,stroke-width:1.5px
+  classDef risk fill:#FEE2E2,stroke:#DC2626,color:#7F1D1D,stroke-width:1.5px
+  class A,B contribution
+  class C,D,E,I governance
+  class F,G,H dataset
+  class J,K risk
+~~~
+
+**Règles :** une version publiée n'est jamais réécrite ; la correction passe par une nouvelle version et une release éventuellement suspendue ou retirée. Le `ConsentRecord` et l'historique sont conservés, le retrait est daté et la demande est tracée jusqu'à sa clôture.
+
+## 11. Questions de revue pour les collaborateurs
 
 Merci de commenter directement la PR en faisant référence aux identifiants suivants.
 
@@ -438,7 +481,7 @@ Merci de commenter directement la PR en faisant référence aux identifiants sui
 | REV-11 | Multi-workspace | L'administration partagée doit-elle rester hors MVP ? |
 | REV-12 | Audit | Quels événements doivent être inaltérables et combien de temps les conserver ? |
 
-## 11. Limites et suite
+## 12. Limites et suite
 
 - Aucun schéma physique de base de données n'est défini.
 - Aucune technologie, ORM, file de messages ou solution de stockage n'est choisie.
