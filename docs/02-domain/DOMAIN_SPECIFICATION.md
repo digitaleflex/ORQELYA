@@ -1,6 +1,6 @@
 # ORQELYA — Spécification fonctionnelle du domaine
 
-**Version :** 1.3 — décisions #3 à #8 intégrées  
+**Version :** 1.4 — décisions #3 à #9 et #11 intégrées  
 **Statut :** spécification Data du premier MVP  
 **Vision de plateforme :** voir [Vision stratégique](../STRATEGIC_VISION.md) et [Blueprint fonctionnel](../PROJECT_BLUEPRINT.md).  
 **Schémas :** voir l'[Atlas des schémas métier](DOMAIN_DIAGRAMS.md).  
@@ -61,7 +61,7 @@ Un utilisateur peut appartenir à plusieurs workspaces, avec des rôles différe
 Les permissions d'administration d'un workspace ne confèrent aucun droit d'exploitation ou de distribution des données ; ces droits relèvent du modèle de droits (§5.6.2).
 
 ### 5.2 Campagnes et tâches
-`Campaign`, `Sponsor`, `CampaignSponsor`, `CampaignBudget`, `CampaignRule`, `CampaignTask`, `CampaignTarget`, `CampaignManagerAssignment`, `CampaignAccessGrant`.  
+`Campaign`, `Sponsor`, `CampaignSponsor`, `CampaignBudget`, `CampaignRule`, `CampaignRuleVersion`, `CampaignTask`, `CampaignTarget`, `CampaignManagerAssignment`, `CampaignAccessGrant`.  
 Chaque campagne a un workspace responsable unique et distingue son créateur, son initiateur, ses commanditaires et son gestionnaire.
 
 #### 5.2.1 Rôles de campagne et autorisations (#8)
@@ -78,6 +78,20 @@ Chaque campagne a un workspace responsable unique et distingue son créateur, so
 
 1. *Campagne initiée par ORQELYA* — l'initiateur est la plateforme ORQELYA ; un workspace responsable (ORQELYA ou partenaire) est désigné ; un compte utilisateur crée la campagne ; un ou plusieurs gestionnaires sont mandatés ; des sponsors externes peuvent cofinancer ; leurs accès sont accordés explicitement. Le créateur et l'initiateur restent enregistrés distinctement s'ils diffèrent.
 2. *Campagne initiée par une université ou une entreprise* — l'initiateur est le représentant de l'université ou de l'entreprise (éventuellement aussi sponsor) ; le workspace responsable unique est identifié et administre la campagne ; le créateur technique peut être un autre utilisateur ; plusieurs sponsors peuvent être liés ; l'accès aux résultats est régi par `CampaignAccessGrant`, sans transfert automatique de droits du fait du financement.
+
+#### 5.2.2 Versionnement des règles de campagne (#9)
+
+Toute règle métier utilisée par une campagne existe sous forme de **versions immuables** : `CampaignRuleVersion`, `ValidationRuleSetVersion`, `CompensationRuleVersion`. Une version utilisée n'est jamais écrasée, supprimée ni réécrite ; une modification produit une nouvelle version.
+
+| Question | Décision |
+|---|---|
+| Entrée en vigueur et traçabilité | Une version porte `effectiveFrom`, `authorId`, `reason`, `approvedBy`, `approvedAt` et un statut (`draft`, `pending_approval`, `approved`, `active`, `superseded`). Les règles sont versionnées par campagne et, si besoin, par tâche. |
+| Soumissions existantes | **Non-rétroactif** : une nouvelle version ne s'applique qu'aux `Contribution` créées après sa date d'effet. Une contribution déjà soumise conserve les versions qui lui ont été affectées à sa création, pour toutes ses révisions et ses items ; les validations, décisions et payables déjà produits ne changent pas. |
+| Campagne ouverte | Une campagne ouverte peut changer de barème ou de règles via une nouvelle version à date d'effet future ; les contributions existantes restent soumises à l'ancienne version. |
+| Approbation | Le gestionnaire de campagne ou un auteur autorisé prépare la version (`draft`), puis l'approbation est donnée par le Workspace Owner ou un membre disposant de la permission explicite d'approbation des règles, **distinct de l'auteur** ; la version devient `active` à `effectiveFrom`. |
+| Rétroactivité | **Interdite** : pas de `effectiveFrom` antérieure à l'approbation ni de réapplication à des contributions, validations, décisions ou payables passés. Une correction passe par une nouvelle version. |
+| Validation exécutée | Chaque `ValidationRun` conserve `validationRuleSetVersionId` et ses `ValidationResult` ; une réexécution avec une version différente crée un nouveau run, sans écraser l'ancien. |
+| Références | Chaque `Contribution` (et ses items) référence les versions de règles applicables ; chaque `Payable` conserve le `compensationRuleVersionId` utilisé. |
 
 ### 5.3 Contributions et provenance
 `CampaignTask`, `Contribution`, `ContributionItem`, `ContributionRevision`, `ContributionAsset`, `ProvenanceRecord`, `DataSubject`, `LegalBasis`, `ConsentRecord`, `ConsentCoverage`, `ConsentWithdrawal`, `DataSubjectRequest`.  
@@ -181,7 +195,7 @@ La somme due est distincte du paiement exécuté. Les reprises doivent être ide
 **Exemple — lot de 100 paiements, 95 succès, 5 échecs.** Un `PaymentBatch` contient 100 `PaymentBatchItem` (un par payable, chacun avec sa tentative et sa clé d'idempotence). 95 tentatives réussissent et donnent 95 `Settlement` rapprochés ; 5 échouent définitivement et restent `failed` dans l'historique. Le lot est `partially_completed`. Les 5 payables en échec peuvent être replacés dans un nouveau lot avec de nouvelles tentatives ; les 95 payables réglés ne peuvent plus être réglés une seconde fois.
 
 ### 5.6 Datasets et versions
-`Dataset`, `DatasetRecord`, `DatasetRecordSource`, `Transformation`, `TransformationVersion`, `TransformationRun`, `ProvenanceStatusEvent`, `DatasetVersion`, `DatasetVersionRecord`, `DatasetRelease`, `DatasetLicense`, `RightsGrant`, `UsageRestriction`, `RightsEvidence`, `RightsEvaluation`, `VersionRightsSnapshot`.  
+`Dataset`, `DatasetRecord`, `DatasetRecordSource`, `Transformation`, `TransformationVersion`, `TransformationRun`, `ProvenanceStatusEvent`, `DatasetVersion`, `DatasetVersionManifest`, `DatasetVersionRecord`, `DatasetVersionRecordStatusEvent`, `DatasetRelease`, `DatasetLicense`, `RightsGrant`, `UsageRestriction`, `RightsEvidence`, `RightsEvaluation`, `VersionRightsSnapshot`.  
 Un dataset a un workspace responsable unique dans le MVP, mais peut agréger des enregistrements issus de plusieurs campagnes. Chaque enregistrement conserve sa provenance et ses restrictions.
 
 #### 5.6.1 Provenance au niveau de l'enregistrement (#4)
@@ -227,6 +241,20 @@ Les droits d'exploitation des données sont distincts des droits d'administratio
 
 **Évaluation et blocage avant export.** `RightsEvaluation` trace une évaluation pour un ensemble d'actions demandées, une finalité, un territoire et un destinataire (le cas échéant). Pour un export de version, l'évaluation est effectuée pour **chaque `DatasetRecord`** de la version ; si **un seul** enregistrement échoue (droit manquant, restrictif, expiré, révoqué, conflit, preuve absente ou consentement retiré), l'export est **refusé en bloc** avec un rapport listant les enregistrements et motifs. Aucun enregistrement n'est omis silencieusement : une version filtrée doit être composée et publiée comme nouvelle version. `DatasetExport` ne référence qu'une `RightsEvaluation` réussie. La `VersionRightsSnapshot` associée à la version fige les autorisations appliquées lors de la publication.
 
+#### 5.6.3 Versionnement, manifeste et releases (#11)
+
+**Version = snapshot complet.** Une `DatasetVersion` est un **snapshot complet et logique** de l'ensemble des `DatasetRecord` retenus : la liste des `DatasetVersionRecord` est la source de vérité de sa composition. Les deltas par rapport à une version précédente peuvent être calculés pour l'affichage ou les notes de version, mais ne remplacent jamais le snapshot. Une nouvelle composition (ajout, retrait, correction) produit une **nouvelle version** ; une version `validated` est figée et immuable.
+
+**Manifeste et reproductibilité.** Chaque version possède un `DatasetVersionManifest` unique : liste ordonnée et déterministe des `DatasetVersionRecord` (identifiant du record, empreinte de contenu `recordFingerprint`, référence au snapshot immuable du contenu, position), avec `manifestHash`, nombre d'enregistrements, date et acteur de construction, références de versions de transformation et `VersionRightsSnapshot`. Un export historique se reproduit en : (1) résolvant l'identifiant de version et le `manifestHash` ; (2) chargeant le manifeste et les snapshots immuables référencés ; (3) vérifiant le hash du manifeste et les empreintes de chaque enregistrement ; (4) générant l'export selon les paramètres documentés de la version, en incluant version, manifestHash, licence et résultats de droits. Les données de travail peuvent évoluer sans modifier les versions passées ; la reproductibilité n'autorise pas à contourner une restriction ou un retrait courant.
+
+**Cycle de vie.** `DatasetVersion` : `draft` (composition modifiable) `→ validated` (manifeste et `VersionRightsSnapshot` figés, version immuable) `→ archived`. La publication est portée par `DatasetRelease`, entité distincte : `draft → published → suspended ↔ published → withdrawn | superseded`.
+
+**Release.** Une `DatasetRelease` référence **une version exacte**, une `DatasetLicense`, des conditions de distribution (canal, mode, finalités, territoires, destinataires éventuels) et la `RightsEvaluation` applicable. Plusieurs releases (canaux ou conditions différents) peuvent référencer la même version. Une release peut être suspendue ou retirée sans supprimer ni modifier la version source ; une nouvelle release peut republier la même version. Une release ne peut pas accorder plus de droits que la version et ses enregistrements.
+
+**Signalement d'une restriction sur une version passée.** La version et son manifeste ne sont jamais réécrits. Un `DatasetVersionRecordStatusEvent` append-only (`restricted`, `withdrawn`, `takedown`, `reinstated`), motivé et daté (référence `UsageRestriction`, `ConsentWithdrawal`, `DataSubjectRequest`, décision ou incident), est attaché au `DatasetVersionRecord` concerné. Le statut courant est dérivé du dernier événement ; toute nouvelle distribution ou export est bloqué pour ce record (règle #7), la release concernée peut être suspendue ou retirée et la page ou l'export signale la restriction. Le manifeste et les données historiques restent intacts pour l'audit.
+
+**Correction d'une erreur dans une version publiée.** La version publiée n'est jamais modifiée. Une correction crée une nouvelle `DatasetVersion` (même dataset, nouvelle version), avec un manifeste et une `VersionRightsSnapshot` propres ; elle est publiée via une nouvelle `DatasetRelease`. L'ancienne release peut être suspendue, retirée ou marquée `superseded` selon la gravité, sans supprimer l'ancienne version ; les événements de statut signalent les enregistrements affectés et les notes de version documentent le changement.
+
 ### 5.7 Distribution et audit
 `DistributionRequest`, `Recipient`, `AccessGrant`, `UsageGrant`, `DatasetExport`, `AuditEvent`, `SecurityEvent`, `AccessLog`.  
 Toute distribution est liée à une version précise et aux droits qui l'autorisent.
@@ -265,6 +293,9 @@ Toute distribution est liée à une version précise et aux droits qui l'autoris
 - Chaque enregistrement est relié à au moins une source de provenance pointant vers une révision précise ; la provenance est append-only.
 - Les droits effectifs d'un enregistrement sont l'intersection des droits de ses sources et des restrictions applicables ; un droit manquant ou un conflit bloque l'intégration et l'export.
 - Les droits et restrictions sont contrôlés avant intégration et distribution ; une version publiée fige la photographie des autorisations appliquées.
+- Toute règle utilisée est une version immuable ; une version utilisée n'est jamais écrasée. Les nouvelles versions sont non rétroactives et chaque modification a un auteur, un motif, une date d'effet et une approbation distincte de l'auteur.
+- Chaque `ValidationRun` conserve la version exacte du jeu de règles exécuté et chaque `Payable` la version exacte du barème appliqué.
+- Chaque version de dataset possède un manifeste figé et reproductible ; une version validée ne peut plus être modifiée. Une release peut être suspendue ou retirée sans supprimer la version source.
 - Une version publiée est immuable.
 - Toute action sensible est auditée.
 
@@ -279,7 +310,9 @@ Toute distribution est liée à une version précise et aux droits qui l'autoris
 - **PaymentAttempt :** \`queued → processing → succeeded | failed | unknown\` ; un état \`unknown\` exige un rapprochement avant toute nouvelle tentative.
 - **Settlement :** \`confirmed → reconciled\` ; un règlement confirmé ne peut pas être supprimé.
 - **Dataset :** \`draft → active → archived\`.
-- **Version :** \`draft → validated → released\` ; une version publiée est immuable.
+- **Version :** \`draft → validated → archived\` ; une version validée est figée et immuable. La publication est portée par la release.
+- **Release :** \`draft → published → suspended ↔ published → withdrawn | superseded\`.
+- **Règle de campagne / validation / rémunération :** \`draft → pending_approval → approved → active → superseded\`.
 
 Les transitions exactes, préconditions et permissions doivent être détaillées dans les scénarios de test.
 
@@ -308,6 +341,8 @@ Les transitions exactes, préconditions et permissions doivent être détaillée
 12. Les actions sensibles sont consultables dans l'audit.
 13. Une campagne conserve séparément initiateur, créateur, workspace responsable unique, sponsors et gestionnaires ; un sponsor n'accède aux résultats que par autorisation explicite.
 14. Les droits d'exploitation sont évalués par enregistrement avant export ; un droit manquant, un conflit ou un retrait bloque l'export en bloc.
+15. Toute règle utilisée est versionnée et non rétroactive ; chaque validation et chaque payable conservent la version exacte appliquée.
+16. Chaque version de dataset possède un manifeste figé reproductible ; une release peut être suspendue ou retirée sans supprimer la version.
 
 ## 11. Hors périmètre du MVP Data
 
@@ -315,7 +350,6 @@ Registre de modèles IA, entraînement et inférence hébergés, orchestration G
 
 ## 12. Questions à résoudre avant le schéma physique
 
-- Retrait, correction et takedown des enregistrements déjà publiés.
 - Cardinalités définitives et contraintes d'intégrité.
 
 Les décisions doivent être documentées avant de produire le schéma relationnel et le code applicatif.

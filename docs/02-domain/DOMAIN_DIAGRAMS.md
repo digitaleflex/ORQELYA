@@ -1,6 +1,6 @@
 # ORQELYA — Atlas des schémas métier et du domaine
 
-**Version :** 1.3 — décisions #3 à #8 intégrées  
+**Version :** 1.4 — décisions #3 à #9 et #11 intégrées  
 **Statut :** schémas conceptuels à analyser, non destinés à être implémentés directement  
 **Référence :** [Spécification fonctionnelle du domaine](DOMAIN_SPECIFICATION.md)
 
@@ -94,6 +94,9 @@ flowchart TB
     CT["CampaignTask"]
     CMA["CampaignManagerAssignment"]
     CAG["CampaignAccessGrant"]
+    CRV["CampaignRuleVersion"]
+    VRULE["ValidationRuleSetVersion"]
+    COMPV["CompensationRuleVersion"]
     U -->|"1:N créateur"| C
     W -->|"0:N initiateur"| C
     U -->|"0:N initiateur"| C
@@ -104,6 +107,11 @@ flowchart TB
     C -->|"1:N"| CMA
     U -->|"0:N gestionnaire"| CMA
     C -->|"1:N"| CAG
+    C -->|"1:N"| CRV
+    C -->|"1:N"| VRULE
+    C -->|"1:N"| COMPV
+    CT -->|"0:N"| VRULE
+    CT -->|"0:N"| COMPV
   end
   subgraph CON["Contributions, preuves et personnes"]
     CO["Contribution"]
@@ -119,6 +127,7 @@ flowchart TB
     DSR["DataSubjectRequest"]
     U -->|"1:N auteur"| CO
     CT -->|"1:N"| CO
+    CO -->|"0:N versions"| CRV
     CO -->|"1:N"| CITEM
     CITEM -->|"1:N"| REV
     REV -->|"0:N"| ASSET
@@ -134,6 +143,7 @@ flowchart TB
   subgraph QUA["Qualité et revue"]
     RUN["ValidationRun"]
     RESULT["ValidationResult"]
+    VRULE -->|"0:N exécutées"| RUN
     ASSIGN["ReviewAssignment"]
     REVIEW["Review / ReviewDecision"]
     REV -->|"1:N"| RUN
@@ -153,6 +163,7 @@ flowchart TB
     REVERSAL["PaymentReversal"]
     CITEM -->|"0:1 si accepté"| PAYABLE
     U -->|"1:N bénéficiaire"| PAYABLE
+    COMPV -->|"0:N appliquées"| PAYABLE
     PAYABLE -->|"1:N"| LEDGER
     BATCH -->|"1:N"| BITEM
     PAYABLE -->|"0:N historique"| BITEM
@@ -171,8 +182,10 @@ flowchart TB
     TRUN["TransformationRun"]
     PSE["ProvenanceStatusEvent"]
     DV["DatasetVersion"]
+    DVM["DatasetVersionManifest"]
     DR["DatasetRecord"]
     DVR["DatasetVersionRecord"]
+    DVRS["DatasetVersionRecordStatusEvent"]
     LIC["DatasetLicense"]
     RGRANT["RightsGrant"]
     UREST["UsageRestriction"]
@@ -193,8 +206,10 @@ flowchart TB
     TV -->|"1:N"| TRUN
     TRUN -->|"0:N"| DRS
     DRS -->|"0:N"| PSE
-    DV -->|"N:N via"| DVR
-    DR -->|"N:N via"| DVR
+    DV -->|"1:1"| DVM
+    DVM -->|"1:N"| DVR
+    DVR -->|"N:1"| DR
+    DVR -->|"0:N"| DVRS
     DS -->|"1:N"| LIC
     DS -->|"0:N"| RGRANT
     DS -->|"0:N"| UREST
@@ -210,6 +225,7 @@ flowchart TB
     VRS -->|"1:N"| REVAL
     REVAL -->|"0:N"| DR
     DV -->|"1:N"| REL
+    REL -->|"N:1"| LIC
   end
   subgraph DIST["Distribution"]
     REQ["DistributionRequest"]
@@ -238,11 +254,11 @@ flowchart TB
   classDef distribution fill:#FFEDD5,stroke:#EA580C,color:#7C2D12,stroke-width:1.5px
   classDef governance fill:#E2E8F0,stroke:#64748B,color:#1E293B,stroke-width:1.5px
   class U,W,M,ROLE,SUBJ identity
-  class C,SP,CS,CT,CMA,CAG campaign
+  class C,SP,CS,CT,CMA,CAG,CRV,VRULE,COMPV campaign
   class CO,CITEM,REV,ASSET,PROV,CONS,COV,CW,DSR,LB contribution
   class RUN,RESULT,ASSIGN,REVIEW quality
   class PAYABLE,LEDGER,BATCH,BITEM,ATTEMPT,SETTLE,RECON,REVERSAL money
-  class DS,SOURCE,DRS,TRANS,TV,TRUN,PSE,DV,DR,DVR,LIC,RGRANT,UREST,REVID,REVAL,VRS dataset
+  class DS,SOURCE,DRS,TRANS,TV,TRUN,PSE,DV,DVM,DR,DVR,DVRS,LIC,RGRANT,UREST,REVID,REVAL,VRS dataset
   class REL,REQ,REC,GRANT,USAGE,EXPORT distribution
   class AUDIT governance
 ~~~
@@ -261,6 +277,8 @@ flowchart TB
 10. **Décidé (#6) :** un Payable appartient à un seul lot actif, sans fractionnement ; une PaymentAttempt cible un seul PaymentBatchItem ; un Settlement confirmé unique par item garantit l'idempotence.
 11. **Décidé (#7) :** les droits portent sur access/processing/redistribution/commercial_exploitation ; l'autorisation effective est l'intersection des droits des sources et restrictions ; VersionRightsSnapshot fige les autorisations par version ; RightsEvaluation bloque l'export si un seul record échoue.
 12. **Décidé (#8) :** une campagne a un workspace responsable unique, un créateur et un initiateur distincts, 0..N sponsors ; gestionnaires et accès aux résultats sont explicites (CampaignManagerAssignment, CampaignAccessGrant) ; le financement ne confère aucun droit.
+13. **Décidé (#9) :** les règles existent en versions immuables (CampaignRuleVersion, ValidationRuleSetVersion, CompensationRuleVersion) ; une nouvelle version est non rétroactive et ne s'applique qu'aux contributions créées après sa date d'effet ; chaque ValidationRun et chaque Payable conservent la version exacte appliquée.
+14. **Décidé (#11) :** DatasetVersion est un snapshot complet doté d'un DatasetVersionManifest unique ; une version validée est immuable ; DatasetRelease est distincte (version exacte + licence + conditions) et peut être suspendue ou retirée sans supprimer la version ; DatasetVersionRecordStatusEvent signale les restrictions sur une version passée ; une correction crée une nouvelle version et une nouvelle release.
 
 ## 3. Cycle de vie d'une campagne
 
@@ -371,11 +389,11 @@ flowchart TB
   L2 --> DS
   L3 --> DS
   DS --> RECORDS["DatasetRecord avec provenance et droits"]
-  RECORDS --> SNAP["Sélection figée"]
-  SNAP --> V1["Version 1.0"]
-  SNAP --> V2["Version 1.1"]
-  V1 --> R1["Publication 1.0"]
-  V2 --> R2["Publication 1.1"]
+  RECORDS --> SNAP["Composition et manifeste figés"]
+  SNAP --> V1["Version 1.0 + manifeste + VersionRightsSnapshot"]
+  SNAP --> V2["Version 1.1 + manifeste + VersionRightsSnapshot"]
+  V1 --> R1["Release 1.0"]
+  V2 --> R2["Release 1.1"]
   classDef campaign fill:#EDE9FE,stroke:#7C3AED,color:#4C1D95,stroke-width:1.5px
   classDef contribution fill:#FCE7F3,stroke:#DB2777,color:#831843,stroke-width:1.5px
   classDef dataset fill:#CCFBF1,stroke:#0F766E,color:#134E4A,stroke-width:1.5px
@@ -386,7 +404,7 @@ flowchart TB
   class V1,V2,R1,R2 distribution
 ~~~
 
-**Règles :** un workspace responsable unique au MVP ; provenance par enregistrement ; contrôle des droits avant intégration ; version publiée immuable ; toute évolution crée une nouvelle version.
+**Règles :** un workspace responsable unique au MVP ; provenance par enregistrement ; contrôle des droits avant intégration ; version validée immuable et munie d'un manifeste reproductible ; toute évolution crée une nouvelle version ; la publication est portée par une release distincte.
 
 ### 6.1 Chaîne de provenance d'un enregistrement
 
@@ -410,13 +428,36 @@ flowchart LR
 
 Chaque source est immuable et rattachée à l'item, la révision et l'asset exacts. Une transformation combine plusieurs sources via un même `TransformationRun` et une `TransformationVersion` identifiée ; les événements de restriction ou d'invalidation sont ajoutés sans supprimer les sources.
 
+### 6.2 Cycle de vie d'une version et d'une release
+
+~~~mermaid
+flowchart LR
+  VD["Version brouillon"] --> VV["Version validée — figée et immuable"]
+  VV --> VA["Version archivée"]
+  VV --> RD["Release brouillon"]
+  RD --> RP["Release publiée"]
+  RP --> RS["Release suspendue"]
+  RS --> RP
+  RS --> RW["Release retirée"]
+  RP --> RW
+  RP --> RSUP["Release superseded"]
+  classDef dataset fill:#CCFBF1,stroke:#0F766E,color:#134E4A,stroke-width:1.5px
+  classDef distribution fill:#FFEDD5,stroke:#EA580C,color:#7C2D12,stroke-width:1.5px
+  classDef risk fill:#FEE2E2,stroke:#DC2626,color:#7F1D1D,stroke-width:1.5px
+  class VD,VV,VA dataset
+  class RD,RP distribution
+  class RS,RW,RSUP risk
+~~~
+
+**Règles :** une version validée n'est jamais réécrite ; une release référence une version exacte, une licence et des conditions de distribution ; suspendre ou retirer une release ne supprime pas la version. Une restriction ultérieure est signalée par un `DatasetVersionRecordStatusEvent` append-only ; une correction crée une nouvelle version et une nouvelle release.
+
 ## 7. Distribution et contrôle des droits
 
 ~~~mermaid
 flowchart TD
-  A["Demande de distribution"] --> B["Identifier dataset et version"]
-  B --> C["Identifier destinataire, finalité, territoire et actions demandées"]
-  C --> D["Évaluer chaque enregistrement : RightsGrant, UsageRestriction, RightsEvidence, consentement"]
+  A["Demande de distribution"] --> B["Identifier release, version exacte et manifeste"]
+  B --> C["Vérifier le manifeste et identifier destinataire, finalité, territoire et actions demandées"]
+  C --> D["Évaluer chaque enregistrement : RightsGrant, UsageRestriction, RightsEvidence, DatasetVersionRecordStatusEvent, consentement"]
   D --> E{"Tous les enregistrements sont-ils autorisés ?"}
   E -->|"Non (même un seul)"| F["Bloquer l'export et lister les motifs — aucune exclusion silencieuse"]
   E -->|"Oui"| G{"Mode de distribution"}
@@ -516,7 +557,7 @@ flowchart TD
   C --> D["Localiser items, révisions, records et versions via la provenance"]
   D --> E{"La donnée est-elle dans une version publiée ?"}
   E -->|"Non"| F["Marquer l'item / record restreint et bloquer les usages futurs"]
-  E -->|"Oui"| G["Suspendre les distributions futures et signaler la release"]
+  E -->|"Oui"| G["Suspendre les distributions futures et signaler la release + DatasetVersionRecordStatusEvent"]
   G --> H["Créer une nouvelle version sans l'enregistrement ou avec remplacement autorisé"]
   F --> I["Mettre à jour ConsentRecord / LegalBasis et auditer"]
   H --> I

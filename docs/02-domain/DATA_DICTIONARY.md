@@ -1,10 +1,10 @@
 # ORQELYA — Dictionnaire conceptuel du domaine Data
 
-**Version :** 0.3 — extrait issu des décisions #3 à #8  
+**Version :** 0.4 — extrait issu des décisions #3 à #9 et #11  
 **Statut :** dictionnaire conceptuel ; aucun type physique, clé technique ou schéma SQL n'est défini ici  
 **Références :** [Spécification fonctionnelle du domaine](DOMAIN_SPECIFICATION.md) · [Atlas des schémas métier](DOMAIN_DIAGRAMS.md)
 
-Ce dictionnaire fixe le vocabulaire des entités touchées par les décisions sur l'unité de travail, la personne concernée, la provenance des enregistrements, le paiement par lots, les droits et les rôles de campagne. Les types sont conceptuels (`ID`, `texte`, `date`, `booléen`, `montant`, `référence`). Les contraintes définitives seront précisées avant le schéma relationnel.
+Ce dictionnaire fixe le vocabulaire des entités touchées par les décisions sur l'unité de travail, la personne concernée, la provenance des enregistrements, le paiement par lots, les droits, les rôles de campagne, le versionnement des règles et les versions/releases de datasets. Les types sont conceptuels (`ID`, `texte`, `date`, `booléen`, `montant`, `référence`). Les contraintes définitives seront précisées avant le schéma relationnel.
 
 ## 1. Unité de travail, contributions et révisions (#3)
 
@@ -33,6 +33,9 @@ Enveloppe de soumission créée par un contributeur pour **une seule** `Campaign
 | `campaignId` | référence | Campagne de la tâche (dérivé, conservé pour lecture). |
 | `contributorUserId` | référence | Compte `User` auteur de la soumission. |
 | `submittedAt` | date | Date de soumission. |
+| `campaignRuleVersionId` | référence | Version des règles de campagne figée à la soumission. |
+| `validationRuleSetVersionId` | référence | Version du jeu de règles de validation figée à la soumission. |
+| `compensationRuleVersionId` | référence | Version du barème de rémunération figée à la soumission. |
 | `aggregateStatus` | énumération dérivée | État agrégé calculé depuis les items (`partially_accepted`, `accepted`, `rejected`, etc.), non source de décision. |
 
 ### 1.3 `ContributionItem`
@@ -384,7 +387,65 @@ Mandat explicite et révocable de gestion de campagne.
 | `CampaignSponsor` | `id`, `campaignId`, `sponsorId`, `sponsorRole` (`funder`, `need_holder`, `both`), `committedAmount`, `currency`, `conditionsRef` | Association de 0..N sponsors à une campagne. |
 | `CampaignAccessGrant` | `id`, `campaignId`, `beneficiaryType`, `beneficiaryId`, `permissions`, `scope`, `grantedBy`, `grantedAt`, `expiresAt`, `revokedAt`, `reason` | Autorisation explicite d'accès aux soumissions, résultats ou exports ; jamais déduite du financement. |
 
-## 7. Cardinalités de référence
+## 7. Versionnement des règles (#9)
+
+Toute règle utilisée est une version immuable ; une modification crée une nouvelle version. Les versions sont non rétroactives et portent auteur, motif, date d'effet et approbation.
+
+### 7.1 `CampaignRuleVersion`, `ValidationRuleSetVersion`, `CompensationRuleVersion`
+
+| Entité | Champs conceptuels principaux | Rôle |
+|---|---|---|
+| `CampaignRuleVersion` | `id`, `campaignId`, `taskId` (optionnel), `versionNumber`, `rulesDefinition`, `status`, `authorId`, `reason`, `effectiveFrom`, `approvedBy`, `approvedAt`, `supersedesId`, `createdAt` | Version des règles de campagne (politique, tâches, critères). |
+| `ValidationRuleSetVersion` | `id`, `campaignId`, `taskId` (optionnel), `versionNumber`, `rulesDefinition`, `status`, `authorId`, `reason`, `effectiveFrom`, `approvedBy`, `approvedAt`, `supersedesId`, `createdAt` | Version d'un jeu de contrôles et règles de validation. |
+| `CompensationRuleVersion` | `id`, `campaignId`, `taskId` (optionnel), `versionNumber`, `currency`, `unit`, `rateDefinition`, `status`, `authorId`, `reason`, `effectiveFrom`, `approvedBy`, `approvedAt`, `supersedesId`, `createdAt` | Version d'un barème de rémunération. |
+
+`status` : `draft`, `pending_approval`, `approved`, `active`, `superseded`. L'approbateur doit être le Workspace Owner ou un membre disposant d'une permission explicite d'approbation et différer de l'auteur. Une version utilisée n'est jamais supprimée.
+
+### 7.2 Références de version dans les traitements
+
+| Entité | Référence conservée |
+|---|---|
+| `Contribution` | `campaignRuleVersionId`, `validationRuleSetVersionId`, `compensationRuleVersionId` figées à la soumission. |
+| `ValidationRun` | `validationRuleSetVersionId` exécutée, avec ses `ValidationResult`. |
+| `Payable` | `compensationRuleVersionId` appliquée au calcul. |
+
+Une réexécution avec une autre version crée un nouveau `ValidationRun`. Une nouvelle version ne s'applique qu'aux contributions créées après sa date d'effet.
+
+## 8. Versions, manifestes et releases (#11)
+
+### 8.1 `DatasetVersion` et `DatasetVersionManifest`
+
+| Entité | Champs conceptuels principaux | Rôle |
+|---|---|---|
+| `DatasetVersion` | `id`, `datasetId`, `versionNumber`, `status`, `basedOnVersionId` (optionnel), `manifestId`, `rightsSnapshotId`, `createdAt`, `createdBy`, `validatedAt`, `validatedBy` | Snapshot complet et logique d'un dataset ; statuts `draft`, `validated`, `archived`. Une version `validated` est figée et immuable. |
+| `DatasetVersionManifest` | `id`, `datasetVersionId`, `manifestHash`, `recordCount`, `entries`, `builtAt`, `builtBy` | Manifeste unique et déterministe : liste ordonnée des `DatasetVersionRecord`, empreintes et références des snapshots. |
+
+### 8.2 `DatasetVersionRecord` et `DatasetVersionRecordStatusEvent`
+
+| Entité | Champs conceptuels principaux | Rôle |
+|---|---|---|
+| `DatasetVersionRecord` | `id`, `datasetVersionId`, `datasetRecordId`, `recordFingerprint`, `contentRef`, `position`, `rightsEvaluationId` (optionnel) | Appartenance figée d'un enregistrement à une version, avec empreinte et référence au contenu immuable. |
+| `DatasetVersionRecordStatusEvent` | `id`, `datasetVersionRecordId`, `eventType` (`restricted`, `withdrawn`, `takedown`, `reinstated`), `reason`, `sourceRef`, `actor`, `occurredAt`, `evidenceRef` | Événement append-only signalant une restriction ou un retrait sur un enregistrement d'une version passée, sans réécrire la version. |
+
+### 8.3 `DatasetRelease`
+
+| Champ | Type conceptuel | Description |
+|---|---|---|
+| `id` | ID | Identifiant de la release. |
+| `datasetId` | référence | Dataset concerné. |
+| `datasetVersionId` | référence | Version exacte publiée. |
+| `datasetLicenseId` | référence | Licence de distribution applicable. |
+| `distributionConditions` | structure / texte | Conditions de distribution (canal, mode, finalités, territoires, destinataires éventuels). |
+| `rightsEvaluationId` | référence | Évaluation des droits applicable. |
+| `status` | énumération | `draft`, `published`, `suspended`, `withdrawn`, `superseded`. |
+| `publishedAt` / `publishedBy` | date / référence | Publication. |
+| `suspendedAt` / `suspensionReason` | date / texte | Suspension éventuelle. |
+| `withdrawnAt` / `withdrawalReason` | date / texte | Retrait ou takedown. |
+| `supersedesReleaseId` | référence (optionnelle) | Release remplacée par celle-ci. |
+
+Une release ne supprime jamais la version. Une correction crée une nouvelle version et une nouvelle release.
+
+## 9. Cardinalités de référence
 
 | Relation | Cardinalité |
 |---|---|
@@ -426,9 +487,21 @@ Mandat explicite et révocable de gestion de campagne.
 | `VersionRightsSnapshot` — `RightsEvaluation` | 1 — 1..N |
 | `RightsGrant` — `RightsEvidence` | 0..N — 1..N |
 | `UsageRestriction` — `RightsEvidence` | 0..N — 0..N |
+| `Campaign` — `CampaignRuleVersion` | 1 — 0..N |
+| `Campaign` — `ValidationRuleSetVersion` | 1 — 0..N |
+| `Campaign` — `CompensationRuleVersion` | 1 — 0..N |
+| `Contribution` — `CampaignRuleVersion` | N — 1 |
+| `Contribution` — `ValidationRuleSetVersion` | N — 1 |
+| `Contribution` — `CompensationRuleVersion` | N — 1 |
+| `ValidationRun` — `ValidationRuleSetVersion` | N — 1 |
+| `Payable` — `CompensationRuleVersion` | N — 1 |
+| `DatasetVersion` — `DatasetVersionManifest` | 1 — 1 |
+| `DatasetVersionManifest` — `DatasetVersionRecord` | 1 — 1..N |
+| `DatasetVersionRecord` — `DatasetRecord` | N — 1 |
+| `DatasetVersion` — `DatasetRelease` | 1 — 0..N |
+| `DatasetRelease` — `DatasetLicense` | N — 1 |
+| `DatasetVersionRecord` — `DatasetVersionRecordStatusEvent` | 1 — 0..N |
 
-## 8. Hors périmètre de cet extrait
+## 10. Hors périmètre de cet extrait
 
-- Le versionnement des règles de campagne, validation et rémunération relève de l'issue #9.
 - L'affectation des reviewers, les conflits d'intérêts et les recours relèvent de l'issue #10.
-- La sémantique des versions et releases de datasets relève de l'issue #11.
