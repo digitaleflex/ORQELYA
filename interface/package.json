@@ -1,0 +1,10 @@
+{
+  "name": "orqelya-interface",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Pages d'ORQELYA et règles du parcours. HTML, CSS et modules JavaScript, sans dépendance ni compilation.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": { "test": "node --test tests/domaine.test.js" }
+}

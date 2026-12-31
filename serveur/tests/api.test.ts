@@ -67,7 +67,7 @@ before(async () => {
     COPIE_S3_URL: `http://127.0.0.1:${(s3.address() as any).port}/seau`, COPIE_S3_CLE_ID: 'id', COPIE_S3_CLE_SECRETE: 'secret', COPIE_MOT_DE_CHIFFREMENT: 'c'.repeat(40),
   });
   base = ouvrirBase(config.baseDeDonnees);
-  assert.equal((await migrer(base)).length, 3);
+  assert.equal((await migrer(base)).length, 4);
   assert.equal((await migrer(base)).length, 0, 'une migration ne se joue qu\'une fois');
   outils = { config, base, comptes: creerComptes(base, config), voix: await voixSurDisque(dossier), copies: creerCopies(config) };
   app = await creerApi(outils, { limite: 1000 });
@@ -77,7 +77,7 @@ before(async () => {
   const lien = await inviter('contributeur', 2);
   ada = await inscrire(lien, 'ada');
   kofi = await inscrire(lien, 'kofi');
-  campagne = (await appeler(chef, 'POST', 'campagnes', { titre: 'Essai', langue: 'fon', prix: '150', phrases: 'Un\nDeux\nTrois', textesRelus: false, accordTexte: ACCORD })).corps.id;
+  campagne = (await appeler(chef, 'POST', 'campagnes', { titre: 'Essai', description: 'Pour essayer', langue: 'fon', prix: '150', phrases: 'Un\nDeux\nTrois', textesRelus: false, accordTexte: ACCORD })).corps.id;
 });
 after(async () => {
   await app?.close(); await base?.end(); s3.close();
@@ -85,9 +85,9 @@ after(async () => {
   if (dossier) await rm(dossier, { recursive: true });
 });
 
-test('la page servie est en mode réel et le reste du dépôt n\'est pas exposé', async () => {
+test('la page est servie avec sa protection, et le reste du dépôt n\'est pas exposé', async () => {
   const page = await app.inject('/');
-  assert.match(page.body, /content="api"/);
+  assert.match(page.body, /js\/app\.js/);
   assert.match(String(page.headers['content-security-policy']), /default-src 'self'/);
   for (const f of ['/tests/parcours.cjs', '/package.json', '/js/../serve.js', '/.env']) assert.equal((await app.inject(f)).statusCode, 404, f);
   assert.equal((await app.inject('/api/sante')).statusCode, 200);
@@ -122,12 +122,12 @@ test('un autre site ne peut pas agir avec la session', async () => {
 test('chaque rôle est limité à ses actions', async () => {
   for (const p of [ada, juge]) {
     assert.equal((await appeler(p, 'POST', 'invitations', { role: 'responsable', places: 1 })).code, 403);
-    assert.equal((await appeler(p, 'POST', 'campagnes', { titre: 'x', langue: 'x', prix: '1', phrases: 'x', textesRelus: true, accordTexte: ACCORD })).code, 403);
+    assert.equal((await appeler(p, 'POST', 'campagnes', { titre: 'x', description: 'x', langue: 'x', prix: '1', phrases: 'x', textesRelus: true, accordTexte: ACCORD })).code, 403);
   }
   assert.equal((await appeler(ada, 'POST', `elements/${randomUUID()}/decision`, { accepte: true, motif: '' })).code, 403);
   assert.equal((await appeler(juge, 'POST', `campagnes/${campagne}/accord`)).code, 403);
   for (const u of ['donnees', 'moi', `elements/${randomUUID()}/audio`]) assert.equal((await appeler(null, 'GET', u)).code, 401);
-  const incomplet = await appeler(chef, 'POST', 'campagnes', { titre: 'x', langue: 'x', prix: '1', phrases: 'x', textesRelus: true, accordTexte: `${ACCORD} [contact]` });
+  const incomplet = await appeler(chef, 'POST', 'campagnes', { titre: 'x', description: 'x', langue: 'x', prix: '1', phrases: 'x', textesRelus: true, accordTexte: `${ACCORD} [contact]` });
   assert.equal(incomplet.code, 400);
 });
 
@@ -236,6 +236,24 @@ test('chacun change son mot de passe, et les autres sessions se ferment', async 
   assert.equal((await appeler(telephone, 'GET', 'moi')).code, 401);
   assert.equal((await entrer('motdepasse-test')).code, 401);
   assert.equal((await entrer('nouveau-mot-de-passe')).code, 200);
+});
+
+test('chacun modifie son profil ; changer d\'adresse demande le mot de passe', async () => {
+  const zoe = await inscrire(await inviter('contributeur'), 'zoe');
+  const modifier = (corps: object) => appeler(zoe, 'PATCH', 'moi', corps);
+  assert.equal((await modifier({ nom: 'Zoé', courriel: 'zoe@exemple.test' })).code, 200);
+  assert.equal((await modifier({ nom: 'Zoé', courriel: 'autre@exemple.test' })).code, 400);
+  assert.equal((await modifier({ nom: 'Zoé', courriel: 'autre@exemple.test', motDePasse: 'faux-mot-de-passe' })).code, 400);
+  assert.equal((await modifier({ nom: 'Zoé', courriel: 'ada@exemple.test', motDePasse: 'motdepasse-test' })).code, 400, 'adresse déjà prise');
+  assert.equal((await modifier({ nom: 'Zoé', courriel: 'autre@exemple.test', motDePasse: 'motdepasse-test' })).code, 200);
+  const { nom, courriel } = (await appeler(zoe, 'GET', 'moi')).corps;
+  assert.deepEqual({ nom, courriel }, { nom: 'Zoé', courriel: 'autre@exemple.test' });
+  assert.equal((await appeler(null, 'POST', 'session', { courriel: 'autre@exemple.test', motDePasse: 'motdepasse-test' })).code, 200);
+  assert.equal((await appeler(null, 'PATCH', 'moi', { nom: 'x', courriel: 'x@x.test' })).code, 401);
+});
+
+test('une invitation dit qui invite et pour quel rôle', async () => {
+  assert.deepEqual((await appeler(null, 'POST', 'invitation', { code: await inviter('reviewer') })).corps, { role: 'reviewer', de: 'chef' });
 });
 
 test('inscription libre : fermée par défaut, et contributeur seulement', async () => {

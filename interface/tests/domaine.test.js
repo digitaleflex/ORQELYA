@@ -62,11 +62,11 @@ test('le CSV neutralise les formules et protège les guillemets', () => {
 test('le texte de l\'accord doit être complété', () => {
   assert.throws(() => M.verifierTexteAccord('Oui'), /Écrivez/);
   assert.throws(() => M.verifierTexteAccord(M.MODELE_ACCORD), /crochets/);
-  assert.equal(M.texteAccord({ ...campagne, accordTexte: 'Mon texte' }), 'Mon texte');
+  assert.equal(M.creerAccord({ ...campagne, accordTexte: 'Mon texte' }, ada, T).texte, 'Mon texte');
 });
 test('une voix effacée après la revue garde sa ligne dans l\'export, sans fichier', async () => {
   const effacee = { ...oui(element('a')), effaceLe: T };
-  const fichiers = await M.preparerExport({ campagne, elements: [effacee], accords: [accord], demo: false }, () => assert.fail('aucun son à lire'), T);
+  const fichiers = await M.preparerExport({ campagne, elements: [effacee], accords: [accord] }, () => assert.fail('aucun son à lire'), T);
   assert.deepEqual(fichiers.map((f) => f.nom), ['manifeste.json', 'metadonnees.csv']);
   assert.match(new TextDecoder().decode(fichiers[0].octets), /effacées après la revue/);
 });

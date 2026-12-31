@@ -1,0 +1,129 @@
+// Démarrage, adresses des pages et navigation.
+import { $, affiche, avatar, bouton, h, icone, logo } from './dom.js';
+import { ouvrirApi } from './api.js';
+import { arreterLecture, peindre } from './lecteur.js';
+import * as P from './publiques.js';
+import * as C from './contributeur.js';
+import * as V from './reviewer.js';
+import * as R from './responsable.js';
+import { compte } from './compte.js';
+
+// Chaque adresse a sa page. `fixe` : la page contient un formulaire, une mise à jour des données ne la redessine pas.
+// `pleine` : la page prend tout l'écran, sans navigation.
+const file = { vue: V.file, titre: 'À vérifier' };
+const ecoute = { vue: V.poste, titre: 'Écoute', pleine: true };
+const decisions = { vue: V.decisions, titre: 'Mes décisions' };
+const monCompte = { vue: compte, titre: 'Mon compte', fixe: true };
+const PAGES = {
+  public: { accueil: { vue: P.accueil, titre: 'Donnez votre voix au fon' }, inscription: { vue: P.inscription, titre: 'Créer un compte' }, connexion: { vue: P.connexion, titre: 'Connexion' }, oublie: { vue: P.oublie, titre: 'Mot de passe oublié' }, invitation: { vue: P.invitation, titre: 'Invitation' } },
+  contributeur: {
+    campagnes: { vue: C.campagnes, titre: 'Campagnes' }, 'campagnes/': { vue: C.accord, titre: 'Votre accord', fixe: true }, 'studio/': { vue: C.studio, titre: 'Studio', pleine: true }, 'mes-voix': { vue: C.mesVoix, titre: 'Mes voix' }, gains: { vue: C.gains, titre: 'Mes gains' }, compte: monCompte,
+  },
+  reviewer: { 'a-verifier': file, 'ecoute/': ecoute, decisions, compte: monCompte },
+  responsable: {
+    apercu: { vue: R.apercu, titre: 'Vue d\'ensemble' }, campagnes: { vue: R.campagnes, titre: 'Campagnes' }, 'campagnes/nouvelle': { vue: R.creation, titre: 'Nouvelle campagne', fixe: true }, 'campagnes/': { vue: R.campagne, titre: 'Campagne' }, sommes: { vue: R.sommes, titre: 'Sommes dues' }, equipe: { vue: R.equipe, titre: 'Équipe' }, compte: monCompte,
+    'a-verifier': file, 'ecoute/': ecoute, decisions,
+  },
+};
+// adresse, texte sur ordinateur, texte sur téléphone, icône
+const NAV = {
+  contributeur: [['campagnes', 'Campagnes', 'Campagnes', 'voix'], ['mes-voix', 'Mes voix', 'Mes voix', 'onde'], ['gains', 'Mes gains', 'Gains', 'somme']],
+  reviewer: [['a-verifier', 'À vérifier', 'À vérifier', 'casque'], ['decisions', 'Décisions', 'Décisions', 'liste']],
+  responsable: [['apercu', 'Vue d\'ensemble', 'Accueil', 'grille'], ['campagnes', 'Campagnes', 'Campagnes', 'voix'], ['sommes', 'Sommes dues', 'Sommes', 'somme'], ['equipe', 'Équipe', 'Équipe', 'equipe']],
+};
+
+const api = ouvrirApi();
+let reglages = { inscriptionOuverte: false, contact: null };
+let moi = null;
+let donnees = null;
+let invitation = null;
+let affichee = null; // adresse dessinée
+const aller = (adresse) => { if (location.hash === `#${adresse}`) afficher(); else location.hash = adresse; };
+
+function trouver(role, adresse) {
+  const pages = PAGES[role];
+  if (pages[adresse]) return { page: pages[adresse], args: [] };
+  const [debut, ...args] = adresse.split('/');
+  return pages[`${debut}/`] && args[0] ? { page: pages[`${debut}/`], args } : null;
+}
+
+function dessinerCoque(role, adresse) {
+  const coque = $('coque');
+  const racine = adresse.split('/')[0];
+  const lien = ([cible, long, court, i], classe = '') => h('a', { href: `#${cible}`, className: classe, ...((racine === cible || (cible === 'apercu' && ['a-verifier', 'decisions'].includes(racine))) && { 'aria-current': 'page' }) }, h('span', { className: 'rond' }, icone(i)), h('span', { className: 'pc' }, long), h('span', { className: 'tel' }, court));
+  coque.replaceChildren(...(role === 'responsable' ? [h('span', { className: 'pc' }, logo(true)), h('span', { className: 'tel' }, logo())] : [logo()]), h('nav', { 'aria-label': 'Navigation' }, NAV[role].map((n) => lien(n)), lien(['compte', 'Compte', 'Compte', 'pers'], 'tel')),
+    h('a', { href: '#compte', className: 'moi', 'aria-label': `Mon compte, ${moi.nom}` }, avatar(moi.nom), h('span', { className: 'pc' }, h('b', {}, moi.nom), role === 'responsable' && h('small', {}, 'Responsable'))));
+}
+
+function afficher() {
+  const role = moi ? moi.role : 'public';
+  if (moi && !donnees) return;
+  let adresse = decodeURIComponent(location.hash.slice(1));
+  if (adresse.startsWith('invitation=')) adresse = invitation ? 'invitation' : '';
+  const accueil = Object.keys(PAGES[role])[0];
+  // Après la connexion, ou à la racine, chacun arrive sur sa première page.
+  if (!adresse || (moi && PAGES.public[adresse]) || (!moi && !PAGES.public[adresse] && ['contributeur', 'reviewer', 'responsable'].some((r) => trouver(r, adresse)))) {
+    adresse = moi || !adresse ? accueil : 'connexion';
+    if (location.hash) history.replaceState(null, '', `#${adresse}`);
+  }
+  const trouvee = trouver(moi && adresse === 'invitation' ? 'public' : role, adresse);
+  const ctx = { api, moi, donnees, reglages, invitation, code: invitation?.code, args: trouvee?.args || [], entrer, relireCompte, aller, actualiser: afficher };
+  const contenu = trouvee?.page.vue(ctx) ?? affiche('soleil', 'soleil', 'Cette page n\'existe pas', moi ? 'Le lien est peut-être incomplet. Vos données sont toujours là.' : 'Le lien est peut-être incomplet.', bouton('Revenir à l\'accueil', { href: `#${accueil}`, genre: 'encre grand' }));
+  if (Array.isArray(contenu) && !contenu.length) return; // la page a renvoyé vers une autre
+  const pleine = !moi || !trouvee || trouvee.page.pleine;
+  document.body.className = moi ? `role-${role}${pleine ? ' pleine' : ''}` : 'publique';
+  document.title = `${trouvee?.page.titre || 'Page introuvable'} · ORQELYA`;
+  const cible = document.activeElement?.id;
+  $('coque').hidden = pleine;
+  if (!pleine) dessinerCoque(role, adresse);
+  $('page').replaceChildren(...[contenu].flat(2).filter(Boolean));
+  if (affichee !== adresse) { affichee = adresse; scrollTo(0, 0); $('page').focus({ preventScroll: true }); } else if (cible && document.activeElement?.id !== cible) $(cible)?.focus({ preventScroll: true }); // garder la place au clavier
+  peindre();
+}
+const redessiner = () => { // de nouvelles données sont arrivées
+  const page = moi && trouver(moi.role, decodeURIComponent(location.hash.slice(1)))?.page;
+  if (page?.fixe && affichee === decodeURIComponent(location.hash.slice(1))) return;
+  afficher();
+};
+
+addEventListener('hashchange', () => {
+  if (location.hash.startsWith('#invitation=')) { location.reload(); return; }
+  $('message').hidden = true;
+  arreterLecture();
+  C.quitterStudio(); // ne jamais laisser le micro ouvert hors du studio
+  R.quitterEquipe();
+  afficher();
+});
+addEventListener('beforeunload', (ev) => { if (C.priseEnCours()) ev.preventDefault(); }); // une prise pas encore envoyée serait perdue
+
+const panne = (reessayer) => {
+  $('coque').hidden = true;
+  document.body.className = 'publique';
+  $('page').replaceChildren(affiche('ciel', 'hibiscus', 'Pas de connexion', 'ORQELYA ne répond pas. Vérifiez votre réseau, puis réessayez.', bouton('Réessayer maintenant', { genre: 'encre grand', i: 'refaire', clic: reessayer })));
+};
+
+async function relireCompte() { moi = await api.moi(); if (moi) dessinerCoque(moi.role, location.hash.slice(1)); }
+async function entrer() {
+  moi = await api.moi();
+  invitation = null;
+  if (location.hash) history.replaceState(null, '', location.pathname);
+  suivre();
+}
+function suivre() {
+  api.observer((d) => { const premier = !donnees; donnees = d; if (premier) afficher(); else redessiner(); }, (e, reessayer) => { console.error(e); panne(reessayer); });
+}
+async function demarrer() {
+  try {
+    [reglages, moi] = await Promise.all([api.reglages(), api.moi()]);
+    const code = location.hash.startsWith('#invitation=') && decodeURIComponent(location.hash.slice(12));
+    if (code) {
+      try { invitation = { ...await api.lireInvitation(code), code }; } catch (e) {
+        if (e.code === 0) throw e;
+        invitation = moi ? null : { refus: e.message }; // déjà connecté, le lien a déjà servi
+      }
+      if (invitation) moi = null; // un lien valable sert à créer un autre compte
+    }
+    if (moi) suivre(); else afficher();
+  } catch (e) { console.error(e); panne(() => location.reload()); }
+}
+demarrer();

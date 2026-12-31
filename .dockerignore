@@ -4,6 +4,6 @@
 !serveur/package-lock.json
 !serveur/src
 !serveur/migrations
-!prototype/index.html
-!prototype/style.css
-!prototype/js
+!interface/index.html
+!interface/style.css
+!interface/js

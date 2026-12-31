@@ -1,6 +1,6 @@
 # Serveur ORQELYA
 
-Il rend le prototype utilisable par de vraies personnes : comptes, rôles, accords, voix, décisions et sommes dues. L'interface est celle de `prototype/`. Sans serveur, elle reste une démonstration.
+Il gère les comptes, les rôles, les accords, les voix, les décisions et les sommes dues, et il sert les pages de [`interface/`](../interface/README.md).
 
 Une seule application Node.js (Fastify), une base PostgreSQL et un dossier pour les voix. Il n'y a pas d'étape de compilation.
 
@@ -14,7 +14,8 @@ EFLEX lit `eflex.json` et `Dockerfile` à la racine du dépôt, et s'occupe de H
 4. Dans **Variables**, collez le modèle [`.env.example`](.env.example). Il suffit de remplir `SECRET_SESSION` et `CODE_INSTALLATION` pour un premier test.
 5. Donnez à l'application l'adresse `orqelya.eflex.app`. Elle doit être identique à `URL_PUBLIQUE`, sinon toutes les actions sont refusées.
 6. Déployez, puis ouvrez `https://orqelya.eflex.app/#invitation=` suivi de votre `CODE_INSTALLATION`. Ce lien crée le premier compte responsable et ne marche qu'une fois.
-7. Avec le bouton **Équipe**, créez un lien pour chaque collaborateur, et invitez un deuxième responsable. Il n'y a pas de courriel « mot de passe oublié ».
+7. Dans la page **Équipe**, créez un lien pour chaque collaborateur, et invitez un deuxième responsable. L'application n'envoie pas de courriel : un responsable donne un nouveau mot de passe à la personne qui a perdu le sien. Indiquez comment le joindre dans `CONTACT_RESPONSABLE`.
+8. Envoyez-leur le [guide du premier test](../docs/05-operations/GUIDE_PREMIER_TEST.md).
 
 ## Garder les voix ou non
 
@@ -49,7 +50,7 @@ L'application ne dépend pas d'EFLEX : l'image Docker, PostgreSQL et les variabl
 
 | Fichier | Rôle |
 | --- | --- |
-| `../prototype/js/domaine.js` | Règles du parcours, communes au navigateur et au serveur |
+| `../interface/js/domaine.js` | Règles du parcours, communes au navigateur et au serveur |
 | `src/api.ts` | Adresses de l'API, droits et transactions |
 | `src/comptes.ts` | Comptes, invitations et mots de passe |
 | `src/voix.ts`, `src/revue-courte.ts`, `src/copies.ts` | Fichiers audio, effacement après revue, copie de secours |

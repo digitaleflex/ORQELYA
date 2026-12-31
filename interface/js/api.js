@@ -1,4 +1,4 @@
-// Les mêmes opérations que la démonstration, faites par le serveur ORQELYA.
+// Toutes les demandes au serveur ORQELYA.
 class ErreurApi extends Error {
   constructor(code, message) { super(message); this.code = code; }
 }
@@ -24,7 +24,6 @@ export function ouvrirApi() {
   let relire = async () => {};
   const ecrire = async (...demande) => { const r = await demander(...demande); await relire(); return r; };
   return {
-    mode: 'api', octetsMax: 2000000,
     observer(surDonnees, surErreur) {
       let recu = false;
       let enCours = null;
@@ -38,7 +37,7 @@ export function ouvrirApi() {
         try { await enCours; } catch (e) {
           if (e.code === 401) location.reload(); // session expirée ou compte désactivé : retour à la connexion
           else if (recu) console.error(e); // coupure de réseau : on garde ce qui est affiché et on réessaiera
-          else surErreur(e);
+          else surErreur(e, () => relire());
         } finally { enCours = null; }
       };
       relire();
@@ -56,6 +55,7 @@ export function ouvrirApi() {
     lireAudio: (id) => demander('GET', `elements/${id}/audio`),
 
     reglages: () => demander('GET', 'reglages'),
+    modifierProfil: (champs) => ecrire('PATCH', 'moi', champs),
     changerMotDePasse: (actuel, nouveau) => demander('POST', 'moi/mot-de-passe', { actuel, nouveau }),
     moi: () => demander('GET', 'moi').catch((e) => { if (e.code === 401) return null; throw e; }),
     connecter: (champs) => demander('POST', 'session', champs),

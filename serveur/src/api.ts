@@ -8,7 +8,7 @@ import { changerMotDePasse, creerInvitation, MOT_DE_PASSE_MIN, trouverMembre, ty
 import type { Config } from './config.ts';
 import { effacerVoixRetirees, type Copies } from './copies.ts';
 import { formatAudio, type StockageVoix } from './voix.ts';
-import * as M from '../../prototype/js/domaine.js';
+import * as M from '../../interface/js/domaine.js';
 
 export type Outils = { config: Config; base: Base; comptes: Comptes; voix: StockageVoix; copies: Copies | null };
 export const TAILLE_MAX = 2_000_000;
@@ -27,19 +27,13 @@ const texte = (maxLength: number, minLength = 1) => ({ type: 'string', minLength
 const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; "
   + "media-src 'self' blob:; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
-/** L'interface est celle du prototype. Seuls ces fichiers sont servis : ni les tests, ni le reste du dépôt. */
+/** Seuls ces fichiers sont servis : ni les tests, ni le reste du dépôt. */
 async function chargerInterface() {
-  const racine = new URL('../../prototype/', import.meta.url);
+  const racine = new URL('../../interface/', import.meta.url);
   const noms = ['index.html', 'style.css', ...(await readdir(new URL('js/', racine))).filter((f) => f.endsWith('.js')).map((f) => `js/${f}`)];
   const fichiers = new Map<string, { contenu: Buffer; type: string; etag: string }>();
   for (const nom of noms) {
-    let contenu = await readFile(new URL(nom, racine));
-    if (nom === 'index.html') {
-      const marque = '<meta name="orqelya-mode" content="demo">';
-      const page = contenu.toString();
-      if (!page.includes(marque)) throw new Error('index.html ne contient plus la balise orqelya-mode.');
-      contenu = Buffer.from(page.replace(marque, marque.replace('demo', 'api')).replace('<title>Prototype collecte vocale</title>', '<title>ORQELYA, collecte vocale</title>'));
-    }
+    const contenu = await readFile(new URL(nom, racine));
     const type = nom.endsWith('.html') ? 'text/html' : nom.endsWith('.css') ? 'text/css' : 'text/javascript';
     fichiers.set(nom === 'index.html' ? '/' : `/${nom}`, {
       contenu, type: `${type}; charset=utf-8`, etag: `"${createHash('sha256').update(contenu).digest('hex').slice(0, 20)}"`,
@@ -117,10 +111,37 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
   app.get('/api/sante', async () => { await base.query('select 1'); return { etat: 'ok' }; });
 
   // ---------- Comptes ----------
-  app.get('/api/reglages', async () => ({ inscriptionOuverte: config.inscriptionOuverte }));
+  app.get('/api/reglages', async () => ({ inscriptionOuverte: config.inscriptionOuverte, contact: config.contact }));
   app.get('/api/moi', async (req) => {
     const { id, nom, role } = await exiger(req);
-    return { id, nom, role };
+    const { rows: [{ email }] } = await base.query('select email from auth_user where id = $1', [id]);
+    return { id, nom, role, courriel: email };
+  });
+  app.patch<{ Body: { nom: string; courriel: string; motDePasse?: string } }>('/api/moi', {
+    ...essais, schema: { body: corps({ nom: texte(40), courriel: texte(200), motDePasse: texte(128, 0) }, ['nom', 'courriel']) },
+  }, async (req) => {
+    const moi = await exiger(req);
+    const nom = req.body.nom.trim();
+    const courriel = req.body.courriel.trim().toLowerCase();
+    if (!nom) throw new Refus(400, 'Écrivez un nom ou un pseudonyme.');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(courriel)) throw new Refus(400, 'Cette adresse e-mail n\'est pas valide.');
+    const { rows: [compte] } = await base.query(`select u.email, a.password from auth_user u join auth_account a on a."userId" = u.id and a."providerId" = 'credential' where u.id = $1`, [moi.id]);
+    if (courriel !== compte.email) { // l'adresse sert à se connecter : une session volée ne suffit pas pour la changer
+      const { password } = await comptes.$context;
+      if (!req.body.motDePasse || !await password.verify({ hash: compte.password, password: req.body.motDePasse })) {
+        throw new Refus(400, 'Écrivez votre mot de passe actuel pour changer d\'adresse e-mail.');
+      }
+    }
+    try {
+      await ecrire(async (c) => {
+        await c.query('update auth_user set name = $2, email = $3, "updatedAt" = now() where id = $1', [moi.id, nom, courriel]);
+        await c.query('update membres set nom = $2 where id = $1', [moi.id, nom]);
+      });
+    } catch (e: any) {
+      if (e.code === '23505') throw new Refus(400, 'Cette adresse e-mail a déjà un compte.');
+      throw e;
+    }
+    return { ok: true };
   });
   app.post<{ Body: { actuel: string; nouveau: string } }>('/api/moi/mot-de-passe', {
     ...essais, schema: { body: corps({ actuel: texte(128), nouveau: texte(128) }) },
@@ -151,7 +172,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
       poserCookies(rep, headers);
       return { ok: true };
     } catch (e: any) {
-      if (e?.name === 'APIError' || e?.statusCode === 401) throw new Refus(401, 'Courriel ou mot de passe incorrect.');
+      if (e?.name === 'APIError' || e?.statusCode === 401) throw new Refus(401, 'L\'adresse ou le mot de passe ne correspond pas. Vérifiez-les, puis réessayez.');
       throw e;
     }
   });
@@ -164,7 +185,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
   const invitationValable = 'code = $1 and expire_le > now() and utilisees < places';
   const PERIMEE = 'Cette invitation n\'est plus valable. Demandez un nouveau lien.';
   app.post<{ Body: { code: string } }>('/api/invitation', { ...essais, schema: { body: corps({ code: texte(64) }) } }, async (req) => {
-    const { rows } = await base.query(`select role from invitations where ${invitationValable}`, [req.body.code]);
+    const { rows } = await base.query(`select role, (select nom from membres where id = cree_par) as de from invitations where ${invitationValable}`, [req.body.code]);
     if (!rows[0]) throw new Refus(404, PERIMEE);
     return rows[0];
   });
@@ -183,7 +204,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
         body: { email: req.body.courriel.trim().toLowerCase(), password: motDePasse, name: nom }, headers: entetes(req), returnHeaders: true,
       });
     } catch (e: any) {
-      if (e?.name === 'APIError') throw new Refus(400, 'Ce courriel est invalide ou a déjà un compte.');
+      if (e?.name === 'APIError') throw new Refus(400, 'Cette adresse e-mail n\'est pas valide ou a déjà un compte.');
       throw e;
     }
     const id = compte.response.user.id;
@@ -247,7 +268,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
     if (req.query.depuis === revision) return rep.code(204).send();
     const chef = moi.role === 'responsable';
     const [campagnes, accords, elements, membres, invitations] = await Promise.all([
-      base.query(`select id, titre, langue, prix, devise, textes_relus as "textesRelus", taches, accord_texte as "accordTexte", cree_le as "creeLe"
+      base.query(`select id, titre, description, langue, prix, devise, textes_relus as "textesRelus", taches, accord_texte as "accordTexte", cree_le as "creeLe"
         from campagnes where espace_id = $1 order by cree_le`, [moi.espaceId]),
       base.query(`select a.id, a.campagne_id as "campagneId", a.contributeur_id as "contributeurId", m.nom as "contributeurNom", a.version, a.texte,
           a.donne_le as "donneLe", a.retire_le as "retireLe"
@@ -258,7 +279,8 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
           case when $4 = 'reviewer' then 'Contributeur ' || left(md5(e.contributeur_id), 4) else m.nom end as "contributeurNom",
           e.accord_id as "accordId", e.prix, e.devise, e.statut, 'microphone' as source, e.mime, e.duree_ms as "dureeMs", e.octets, e.sha256, e.cretes,
           e.cree_le as "creeLe", e.retire_le as "retireLe", e.fichier_efface_le as "effaceLe",
-          case when e.decide_le is null then null else json_build_object('resultat', e.statut, 'motif', coalesce(e.motif, ''), 'le', e.decide_le) end as decision
+          case when e.decide_le is null then null else json_build_object('resultat', e.statut, 'motif', coalesce(e.motif, ''), 'le', e.decide_le,
+            'parMoi', (select d.auteur_id from decisions d where d.element_id = e.id order by d.id desc limit 1) is not distinct from $3) end as decision
         from elements e join membres m on m.id = e.contributeur_id join campagnes c on c.id = e.campagne_id
         where c.espace_id = $1 and ($2 or e.contributeur_id = $3) order by e.cree_le`, [moi.espaceId, moi.role !== 'contributeur', moi.id, moi.role]),
       chef ? base.query(`select m.id, m.nom, a.role, u.email as courriel from membres m join appartenances a on a.membre_id = m.id join auth_user u on u.id = m.id
@@ -270,14 +292,14 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
   });
 
   // ---------- Campagnes et accords ----------
-  app.post<{ Body: { titre: string; langue: string; prix: string; phrases: string; textesRelus: boolean; accordTexte: string } }>('/api/campagnes', {
-    schema: { body: corps({ titre: texte(100, 0), langue: texte(40, 0), prix: texte(20, 0), phrases: texte(200_000, 0), textesRelus: { type: 'boolean' }, accordTexte: texte(5000, 0) }) },
+  app.post<{ Body: { titre: string; description: string; langue: string; prix: string; phrases: string; textesRelus: boolean; accordTexte: string } }>('/api/campagnes', {
+    schema: { body: corps({ titre: texte(100, 0), description: texte(160, 0), langue: texte(40, 0), prix: texte(20, 0), phrases: texte(200_000, 0), textesRelus: { type: 'boolean' }, accordTexte: texte(5000, 0) }) },
   }, async (req, rep) => {
     const moi = await exiger(req, 'responsable');
     const c = M.creerCampagne({ ...req.body, accordTexte: M.verifierTexteAccord(req.body.accordTexte) }, { id: randomUUID(), maintenant: new Date().toISOString() });
-    await ecrire((t) => t.query(`insert into campagnes (id, espace_id, titre, langue, prix, devise, textes_relus, taches, accord_texte, cree_par)
-      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-    [c.id, moi.espaceId, c.titre, c.langue, c.prix, c.devise, c.textesRelus, JSON.stringify(c.taches), c.accordTexte, moi.id]));
+    await ecrire((t) => t.query(`insert into campagnes (id, espace_id, titre, langue, prix, devise, textes_relus, taches, accord_texte, cree_par, description)
+      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+    [c.id, moi.espaceId, c.titre, c.langue, c.prix, c.devise, c.textesRelus, JSON.stringify(c.taches), c.accordTexte, moi.id, req.body.description.trim()]));
     return rep.code(201).send({ id: c.id });
   });
 

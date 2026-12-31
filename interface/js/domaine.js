@@ -1,4 +1,4 @@
-// Règles métier du prototype. Aucun accès à l'écran ni au stockage : tout est testable avec Node.
+// Règles du parcours, communes au navigateur et au serveur. Aucun accès à l'écran ni au stockage.
 //
 // Vocabulaire repris de docs/02-domain/DOMAIN_SPECIFICATION.md :
 //   campagne -> tâche (une phrase à lire) -> élément de contribution (un enregistrement)
@@ -7,7 +7,6 @@
 /** Erreur dont le message peut être montré tel quel à la personne. */
 export class ErreurMetier extends Error {}
 
-export const VERSION_ACCORD = 'demo-1';
 export const DUREE_MIN_MS = 700;
 export const DUREE_MAX_MS = 20000;
 export const MOTIFS = ['Bruit de fond', 'Voix trop faible', 'Phrase incomplète', 'Mauvaise phrase', 'Mauvaise prononciation'];
@@ -30,14 +29,6 @@ export function verifierTexteAccord(texte) {
   if (propre.length < 40) throw new ErreurMetier('Écrivez le texte de l\'accord que les contributeurs devront accepter.');
   if (/\[[^\]]*\]/.test(propre)) throw new ErreurMetier('Complétez les parties entre crochets dans le texte de l\'accord.');
   return propre;
-}
-
-export function texteAccord(campagne) {
-  if (campagne.accordTexte) return campagne.accordTexte;
-  return `J'accepte que ma voix soit enregistrée pour la campagne « ${campagne.titre} ». `
-    + 'Mes enregistrements seront écoutés par un reviewer. S\'ils sont acceptés, ils pourront être '
-    + 'exportés dans un jeu de données avec la phrase lue et un identifiant à la place de mon nom. '
-    + 'Ceci est une démonstration : aucun paiement réel ne sera fait.';
 }
 
 /** Une phrase par ligne, avec une traduction facultative après « | ». */
@@ -63,7 +54,7 @@ export function creerCampagne({ titre, langue, prix, phrases, textesRelus, accor
     throw new ErreurMetier('Le prix doit être un nombre entier de FCFA.');
   }
   if (!taches.length) throw new ErreurMetier('Ajoutez au moins une phrase à lire.');
-  if (taches.length > 200) throw new ErreurMetier('Le prototype accepte 200 phrases au maximum.');
+  if (taches.length > 200) throw new ErreurMetier('Une campagne accepte 200 phrases au maximum.');
   return {
     id, titre: titre.trim(), langue: langue.trim(), prix: montant, devise: 'XOF',
     textesRelus: Boolean(textesRelus), taches, creeLe: maintenant,
@@ -77,7 +68,7 @@ export function creerAccord(campagne, contributeur, maintenant) {
   return {
     id: idAccord(campagne.id, contributeur.id), campagneId: campagne.id,
     contributeurId: contributeur.id, contributeurNom: contributeur.nom,
-    version: VERSION_ACCORD, texte: texteAccord(campagne), donneLe: maintenant,
+    version: '1', texte: campagne.accordTexte, donneLe: maintenant,
   };
 }
 
@@ -114,6 +105,8 @@ export function tachesRestantes(campagne, elements, contributeurId) {
     .map((e) => e.tacheId));
   return campagne.taches.filter((t) => !prises.has(t.id));
 }
+
+export const campagneDe = (donnees, id) => donnees.campagnes.find((c) => c.id === id);
 
 /** L'accord actif de cette personne pour cette campagne. */
 export const accordActif = (accords, campagneId, contributeurId) => accords
@@ -200,7 +193,7 @@ export function enCsv(lignes) {
 }
 
 /** Fichiers de l'export. `lireAudio(id)` renvoie les octets de l'enregistrement. */
-export async function preparerExport({ campagne, elements, accords, demo = true }, lireAudio, maintenant) {
+export async function preparerExport({ campagne, elements, accords }, lireAudio, maintenant) {
   const lignes = lignesExport(campagne, elements, accords);
   if (!lignes.length) throw new ErreurMetier('Aucun enregistrement accepté à exporter.');
   const utiles = new Set(lignes.map((l) => l.accord_id));
@@ -208,8 +201,7 @@ export async function preparerExport({ campagne, elements, accords, demo = true 
   for (const l of lignes) if (l.fichier) fichiers.push({ nom: l.fichier, octets: await lireAudio(l.enregistrement_id) });
   const texte = (s) => new TextEncoder().encode(s);
   const manifeste = {
-    format: 'orqelya-prototype/1', exporte_le: maintenant,
-    ...(demo && { avertissement: 'Prototype de démonstration. Ne pas utiliser comme jeu de données réel.' }),
+    format: 'orqelya/1', exporte_le: maintenant,
     ...(lignes.some((l) => !l.fichier) && { note: 'Les voix sans fichier ont été effacées après la revue, selon le mode choisi.' }),
     campagne: { id: campagne.id, titre: campagne.titre, langue: campagne.langue, textes_relus: campagne.textesRelus },
     accords: accords.filter((a) => utiles.has(a.id))

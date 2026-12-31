@@ -5,7 +5,7 @@ WORKDIR /app/serveur
 COPY serveur/package.json serveur/package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 COPY serveur/ ./
-COPY prototype/ /app/prototype/
+COPY interface/ /app/interface/
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s CMD wget -q -O /dev/null http://127.0.0.1:$PORT/api/sante || exit 1
 # Démarre en root pour confier le volume des voix au compte « node », puis abandonne root (src/voix.ts).

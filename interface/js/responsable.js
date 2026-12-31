@@ -1,0 +1,165 @@
+// Pages du responsable : vue d'ensemble, campagnes, sommes dues, équipe.
+import * as M from './domaine.js';
+import { $, affiche, alerte, attente, avatar, barre, bouton, carte, champ, couleurDe, dire, essayer, fcfa, fon, h, icone, jour, joursDepuis, legende, memoire, montrerErreur, motif, nombre, pastille, pluriel, tableau } from './dom.js';
+
+const nouvelle = () => bouton('Nouvelle campagne', { href: '#campagnes/nouvelle', genre: 'encre', i: 'plus', id: 'ouvrir' });
+const tete = (titre, ...actions) => h('div', { className: 'tete' }, h('h1', {}, titre), h('div', { className: 'rang' }, actions));
+const aucune = () => affiche('soleil', 'soleil', 'Lancez votre première campagne', 'Écrivez les phrases à lire et fixez un prix. Les contributeurs font le reste depuis leur téléphone.', bouton('Créer une campagne', { href: '#campagnes/nouvelle', genre: 'encre grand', i: 'plus', id: 'ouvrir' }));
+const deCampagne = (d, c) => d.elements.filter((e) => e.campagneId === c.id);
+const montant = (n, unite = 'FCFA') => h('p', { className: 'montant' }, nombre(n), h('small', {}, unite));
+
+export function apercu({ donnees, moi }) {
+  if (!donnees.campagnes.length) return aucune();
+  const n = M.compter(donnees.elements);
+  const personnes = M.sommesDues(donnees.elements).length;
+  const attendent = donnees.elements.filter((e) => e.statut === 'envoye' && !e.retireLe).map((e) => e.creeLe).sort();
+  const jours = Array.from({ length: 7 }, (_, i) => {
+    const date = new Date();
+    date.setDate(date.getDate() - (6 - i));
+    return { nom: date.toLocaleDateString('fr-FR', { weekday: 'short' }), combien: donnees.elements.filter((e) => joursDepuis(e.creeLe) === 6 - i).length };
+  });
+  const max = Math.max(1, ...jours.map((j) => j.combien));
+  const total = jours.reduce((t, j) => t + j.combien, 0);
+  return [tete(`Bonjour ${moi.nom}`, nouvelle()),
+    h('div', { className: 'grille deux' },
+      h('a', { className: 'bloc f-mangue', href: '#sommes' }, h('p', { className: 'fort' }, 'À payer aux contributeurs', icone('fleche')), montant(n.du), h('p', {}, `${pluriel(personnes, 'personne')}, ${n.accepte} voix acceptée${n.accepte > 1 ? 's' : ''}`)),
+      h('a', { className: 'bloc f-soleil', href: '#a-verifier' }, h('p', { className: 'fort' }, 'En attente de vérification', icone('fleche')), montant(n.envoye, 'voix'), h('p', {}, attendent.length ? `La plus ancienne attend depuis ${attente(attendent[0])}.` : 'Tout est vérifié.')),
+      carte('Campagnes en cours', h('div', { className: 'avancees' }, [...donnees.campagnes].reverse().slice(0, 6).map((c) => { const k = M.compter(deCampagne(donnees, c)); return h('a', { href: `#campagnes/${c.id}` }, h('span', {}, h('b', {}, c.titre), h('small', {}, `${k.accepte + k.envoye + k.rejete} voix`)), barre(k)); })), legende(n)),
+      carte(`${nombre(total)} voix reçue${total > 1 ? 's' : ''} en sept jours`, h('div', { className: 'jours', role: 'img', 'aria-label': jours.map((j) => `${j.nom} ${j.combien}`).join(', ') },
+        jours.map((j) => h('div', { className: j.combien === max && total ? 'fort' : '' }, h('b', {}, String(j.combien)), h('i', { style: `height:${Math.max(3, (j.combien / max) * 100)}%` }), h('small', {}, j.nom))))))];
+}
+
+export function campagnes({ donnees }) {
+  if (!donnees.campagnes.length) return aucune();
+  return [tete('Campagnes', nouvelle()), h('div', { className: 'grille' }, [...donnees.campagnes].reverse().map((c) => {
+    const n = M.compter(deCampagne(donnees, c));
+    const couleur = couleurDe(donnees.campagnes, c.id);
+    return h('a', { className: 'dossier', href: `#campagnes/${c.id}` }, h('div', { className: `vignette f-${couleur}` }, motif(couleur)), h('div', {}, h('h2', {}, c.titre),
+      h('p', { className: 'doux' }, `${pluriel(c.taches.length, 'phrase')} en ${c.langue}, ${fcfa(c.prix)} par voix`), barre(n), h('p', { className: 'bouts' }, h('span', {}, `${n.accepte} acceptée${n.accepte > 1 ? 's' : ''}`), h('b', {}, `${fcfa(n.du)} dus`))));
+  }))];
+}
+
+const sonsGardes = (d) => (d.conserverVoix ? 'Un fichier ZIP avec les sons acceptés, les phrases, les durées, les accords et les décisions.' : 'Un fichier ZIP avec les phrases, les durées, les accords et les décisions. Les sons y sont seulement s\'ils n\'ont pas encore été effacés, une heure après la décision.');
+let tousVisibles = false;
+export function campagne({ donnees, api, args, actualiser }) {
+  const c = M.campagneDe(donnees, args[0]);
+  if (!c) return null;
+  const miens = deCampagne(donnees, c);
+  const n = M.compter(miens);
+  const recues = n.accepte + n.envoye + n.rejete;
+  const dues = M.sommesDues(miens);
+  const retires = donnees.accords.filter((a) => a.campagneId === c.id && a.retireLe);
+  return [h('a', { className: 'retour', href: '#campagnes' }, icone('retour'), 'Campagnes'),
+    h('section', { className: `bandeau f-${couleurDe(donnees.campagnes, c.id)}` }, h('div', {}, h('h1', {}, c.titre), h('p', {}, `${pluriel(c.taches.length, 'phrase')} en ${c.langue}, ${fcfa(c.prix)} par voix acceptée`),
+      !c.textesRelus && pastille('prudence', 'Phrases non relues par un locuteur')),
+    h('div', { className: 'rang' }, bouton('Inviter', { href: '#equipe', genre: 'blanc', i: 'plus', id: 'equipe' }), bouton('Exporter', { id: 'exporter', i: 'export', disabled: !M.exportables(c, miens).length, clic: (ev) => essayer(() => exporter(ev.currentTarget, c, miens, donnees, api)) }))),
+    h('div', { className: 'grille deux' },
+      carte(`${n.accepte} voix acceptée${n.accepte > 1 ? 's' : ''} sur ${recues} reçue${recues > 1 ? 's' : ''}`, barre(n), legende(n), h('p', { className: 'bouts total' }, h('span', {}, 'Somme due'), h('b', { id: 'montant' }, fcfa(n.du)))),
+      carte('Contributeurs', dues.length ? h('ul', { className: 'lignes' }, dues.slice(0, tousVisibles ? undefined : 4).map((d) => h('li', {}, avatar(d.nom), h('b', { className: 'txt' }, d.nom), h('span', { className: 'doux' }, `${d.nombre} voix`), h('b', { className: 'num' }, fcfa(d.total)))))
+        : h('p', { className: 'doux' }, 'Les sommes dues apparaîtront ici dès la première voix acceptée.'),
+      dues.length > 4 && !tousVisibles && bouton(`Voir les ${dues.length} contributeurs`, { genre: 'texte', clic: () => { tousVisibles = true; actualiser(); } }))),
+    carte('Avancement par phrase', tableau(['Phrase', { titre: 'Voix reçues', classe: 'pc large' }, { titre: 'Acceptées', classe: 'num' }, { titre: 'À vérifier', classe: 'num pc' }, { titre: 'Rejetées', classe: 'num pc' }], M.couverture(c, miens).map((t) => h('tr', {},
+      h('th', { scope: 'row' }, fon(c, t.texte), h('small', {}, t.traduction), h('span', { className: 'tel' }, barre(t))), h('td', { className: 'pc large' }, barre(t)), h('td', { className: 'num' }, h('b', {}, String(t.accepte))), h('td', { className: 'num pc' }, String(t.envoye)), h('td', { className: 'num pc' }, String(t.rejete)))))),
+    retires.length > 0 && h('section', { className: 'carte', id: 'retraits' }, h('h2', {}, 'Accords retirés'), h('p', { className: 'doux' }, 'Ces voix sont effacées de la plateforme et sortent des prochains exports. Supprimez-les aussi des exports déjà transmis.'),
+      h('ul', { className: 'lignes' }, retires.map((a) => h('li', {}, h('span', { className: 'txt' }, h('b', {}, a.contributeurNom), h('small', {}, `contributeur_id : ${a.contributeurId}`)), h('span', { className: 'doux' }, jour(a.retireLe)))))),
+    carte('L\'export', h('p', { className: 'doux' }, sonsGardes(donnees)), !retires.length && h('p', { className: 'doux' }, 'Aucun accord retiré sur cette campagne.'))];
+}
+
+async function exporter(b, c, elements, donnees, api) {
+  b.disabled = true;
+  try {
+    const fichiers = await M.preparerExport({ campagne: c, elements, accords: donnees.accords }, api.lireAudio, new Date().toISOString());
+    const slug = c.titre.normalize('NFD').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase().slice(0, 40);
+    const lien = h('a', { href: URL.createObjectURL(new Blob([M.creerZip(fichiers)], { type: 'application/zip' })), download: `orqelya-${slug || 'export'}.zip` });
+    lien.click();
+    setTimeout(() => URL.revokeObjectURL(lien.href), 10000);
+    dire('Jeu de données exporté.');
+  } finally { b.disabled = false; }
+}
+
+// ---------- Nouvelle campagne ----------
+const CHAMPS = ['fTitre', 'fDescription', 'fLangue', 'fPrix', 'fPhrases', 'fAccord'];
+export function creation({ donnees, api, aller }) {
+  const modele = donnees.conserverVoix ? M.MODELE_ACCORD : M.MODELE_ACCORD_COURT;
+  const b = memoire.lire('brouillon') || {}; // le brouillon survit à un rechargement de la page
+  const v = (id, defaut = '') => b[id] ?? defaut;
+  const compte = h('output', { id: 'nbPhrases' });
+  const phrase = h('p', { className: 'phrase' });
+  const traduction = h('p', {});
+  const etapes = h('div', { className: 'etapes' });
+  const phrases = champ('fPhrases', '', { zone: true, rows: 6, value: v('fPhrases'), placeholder: 'Awanu kaka | Merci beaucoup', aide: 'Une phrase par ligne. Ajoutez la traduction après une barre verticale.' });
+  phrases.querySelector('label').append(compte);
+  const relus = h('input', { type: 'checkbox', id: 'fRelus', checked: Boolean(b.relus) });
+  const montrer = () => {
+    const taches = M.lirePhrases(phrases.querySelector('textarea').value);
+    compte.textContent = pluriel(taches.length, 'phrase');
+    phrase.textContent = taches[0]?.texte || 'Votre première phrase';
+    traduction.textContent = taches[0]?.traduction || '';
+    etapes.replaceChildren(...Array.from({ length: Math.min(12, Math.max(1, taches.length)) }, () => h('i', {})));
+  };
+  const valider = bouton('Créer la campagne', { type: 'submit', genre: 'grand' });
+  const form = h('form', {
+    className: 'pile', id: 'formCampagne', noValidate: true,
+    oninput: () => { montrer(); montrerErreur(''); memoire.garder('brouillon', { ...Object.fromEntries(CHAMPS.map((id) => [id, $(id).value])), relus: relus.checked }); },
+    onsubmit: async (ev) => {
+      ev.preventDefault();
+      valider.disabled = true;
+      try {
+        const id = await api.creerCampagne({ titre: $('fTitre').value, description: $('fDescription').value, langue: $('fLangue').value, prix: $('fPrix').value, phrases: $('fPhrases').value, textesRelus: relus.checked, accordTexte: $('fAccord').value });
+        memoire.garder('brouillon', null);
+        aller(`campagnes/${id}`);
+        dire('Campagne créée.', { libelle: 'Inviter des contributeurs', faire: () => aller('equipe') });
+      } catch (e) { montrerErreur(e.message); valider.disabled = false; }
+    },
+  }, carte('L\'essentiel', champ('fTitre', 'Titre', { value: v('fTitre'), maxLength: 100, autocomplete: 'off', placeholder: 'Salutations du matin' }),
+    champ('fDescription', 'Présentation, en une phrase', { value: v('fDescription'), maxLength: 160, autocomplete: 'off', placeholder: 'Se saluer, prendre des nouvelles, remercier.' }),
+    h('div', { className: 'duo' }, champ('fLangue', 'Langue', { value: v('fLangue', 'fon'), maxLength: 40, autocomplete: 'off' }), champ('fPrix', 'Prix par voix acceptée', { value: v('fPrix', '100'), inputMode: 'numeric', autocomplete: 'off', suffixe: 'FCFA' }))),
+  carte('Les phrases à lire', phrases, h('label', { className: 'case' }, relus, h('span', {}, 'Un locuteur de cette langue a relu ces phrases'))),
+  carte('L\'accord des contributeurs', champ('fAccord', 'Texte de l\'accord', { zone: true, rows: 7, maxLength: 5000, value: v('fAccord', modele) || modele, aide: 'Complétez les parties entre crochets et faites relire ce texte par un juriste. Il ne changera plus après la création.' })),
+  alerte(), h('div', {}, valider));
+  montrer();
+  return [h('a', { className: 'retour', href: '#campagnes' }, icone('retour'), 'Campagnes'), h('h1', {}, 'Nouvelle campagne'),
+    h('div', { className: 'creation' }, form, h('div', { className: 'exemple', 'aria-hidden': 'true' }, h('p', { className: 'fort' }, 'Ce que verra le contributeur'), h('div', { className: 'telephone f-cobalt' }, etapes, h('div', {}, phrase, traduction), h('span', { className: 'micro' }, icone('voix')))))];
+}
+
+export function sommes({ donnees }) {
+  const dues = M.sommesDues(donnees.elements);
+  const total = dues.reduce((t, d) => t + d.total, 0);
+  return [h('section', { className: 'bandeau f-mangue' }, h('div', {}, h('h1', { className: 'petit' }, 'Sommes dues'), montant(total)), h('p', { className: 'etroit' }, 'Calculées sur les voix acceptées, au prix de chaque campagne. ORQELYA n\'envoie pas encore l\'argent.')),
+    h('section', { className: 'carte' }, dues.length ? tableau(['Contributeur', { titre: 'Part du total', classe: 'pc large' }, { titre: 'Voix acceptées', classe: 'num pc' }, { titre: 'Somme due', classe: 'num' }], [...dues.map((d) => h('tr', {},
+      h('th', { scope: 'row' }, h('span', { className: 'personne' }, avatar(d.nom), h('span', {}, d.nom, h('small', { className: 'tel' }, `${d.nombre} voix acceptée${d.nombre > 1 ? 's' : ''}`)))), h('td', { className: 'pc large' }, h('div', { className: 'barre part' }, h('i', { className: 's-accepte', style: `width:${total ? (d.total / dues[0].total) * 100 : 0}%` }))),
+      h('td', { className: 'num pc' }, nombre(d.nombre)), h('td', { className: 'num' }, h('b', {}, fcfa(d.total))))),
+    h('tr', { className: 'total' }, h('th', { scope: 'row' }, 'Total'), h('td', { className: 'pc large' }), h('td', { className: 'num pc' }, h('b', {}, nombre(dues.reduce((t, d) => t + d.nombre, 0)))), h('td', { className: 'num' }, h('b', {}, fcfa(total))))])
+      : h('p', { className: 'doux' }, 'Les sommes dues apparaîtront ici dès la première voix acceptée.'))];
+}
+
+// ---------- Équipe ----------
+const ROLES = { reviewer: 'Reviewer', contributeur: 'Contributeur', responsable: 'Responsable' };
+const PLACES = 100; // un lien de contributeur se partage dans un groupe
+let role = 'contributeur';
+let secret = null; // lien ou mot de passe à transmettre, affiché une fois
+let gere = null; // compte dont les actions sont ouvertes
+let confirme = false;
+const lienDe = (code) => `${location.origin}/#invitation=${code}`;
+async function copier(texte) { try { await navigator.clipboard.writeText(texte); dire('Copié.'); } catch { dire('La copie a échoué. Sélectionnez le texte à la main.'); } }
+
+export function quitterEquipe() { secret = null; gere = null; confirme = false; }
+export function equipe({ donnees, moi, api, actualiser }) {
+  const { membres, invitations } = donnees;
+  const agir = (action) => (ev) => essayer(async () => { const b = ev.currentTarget; b.disabled = true; try { await action(); } finally { b.disabled = false; } });
+  const actions = (m) => h('div', { className: 'rang actions' }, m.role !== 'responsable' && bouton('Nouveau mot de passe', {
+    genre: 'texte', clic: agir(async () => { secret = { titre: `Nouveau mot de passe de ${m.nom}, affiché une seule fois`, texte: await api.nouveauMotDePasse(m.id) }; gere = null; actualiser(); scrollTo(0, 0); }),
+  }), bouton(confirme ? 'Confirmer la désactivation' : 'Désactiver', { genre: 'texte danger', id: `desactiver-${m.id}`, clic: agir(async () => { if (!confirme) { confirme = true; actualiser(); return; } confirme = false; gere = null; await api.desactiver(m.id); dire(`Le compte de ${m.nom} est désactivé.`); actualiser(); }) }));
+  return [h('h1', {}, 'Équipe'),
+    donnees.conserverVoix && !donnees.copieDeSecours && h('p', { className: 'avis' }, icone('alerte'), h('span', {}, 'Les voix n\'ont pas de copie de secours hors du serveur. Réglez-la avant une vraie collecte.')),
+    h('section', { className: 'inviter f-hibiscus' }, h('div', {}, h('h2', {}, 'Inviter quelqu\'un'), h('fieldset', {}, h('legend', {}, 'Rôle'), Object.entries(ROLES).map(([k, nom]) => h('label', {}, h('input', { type: 'radio', name: 'role', id: `role-${k}`, value: k, checked: k === role, onchange: () => { role = k; secret = null; actualiser(); } }), nom))),
+      h('p', {}, role === 'contributeur' ? `Un seul lien sert à ${PLACES} personnes.` : 'Un lien sert à une seule personne.')),
+    secret ? h('div', { className: 'lien' }, h('p', { className: 'fort' }, secret.titre), h('div', {}, h('code', { id: 'aTransmettre' }, secret.texte), bouton('Copier', { genre: 'encre', i: 'copie', clic: () => copier(secret.texte) })))
+      : bouton('Créer le lien', { id: 'inviter', genre: 'encre grand', clic: agir(async () => { secret = { titre: 'Lien à envoyer, valable 14 jours', texte: lienDe(await api.inviter(role, role === 'contributeur' ? PLACES : 1)) }; actualiser(); }) })),
+    invitations.length > 0 && carte('Liens actifs', h('ul', { className: 'lignes' }, invitations.map((i) => h('li', {}, h('span', { className: 'txt' }, h('b', {}, ROLES[i.role]), h('small', {}, `${pluriel(i.places - i.utilisees, 'place')}, jusqu'au ${jour(i.expireLe)}`)),
+      bouton('Copier', { genre: 'texte', clic: () => copier(lienDe(i.code)) }), bouton('Annuler', { genre: 'texte danger', clic: agir(() => api.annulerInvitation(i.code)) }))))),
+    carte(pluriel(membres.length, 'membre'), tableau(['Nom', { titre: 'Rôle', classe: 'pc' }, { titre: 'Adresse e-mail', classe: 'pc' }, h('span', { className: 'cache' }, 'Actions')], membres.flatMap((m) => [h('tr', {},
+      h('th', { scope: 'row' }, h('span', { className: 'personne' }, avatar(m.nom), h('span', {}, m.nom, h('small', { className: 'tel' }, ROLES[m.role])))), h('td', { className: 'pc' }, ROLES[m.role]), h('td', { className: 'pc' }, m.courriel),
+      h('td', { className: 'fin' }, m.id === moi.id ? h('span', { className: 'doux' }, 'Vous') : bouton('Gérer', { genre: 'contour', id: `gerer-${m.id}`, 'aria-expanded': String(gere === m.id), 'aria-label': `Gérer le compte de ${m.nom}`, clic: () => { gere = gere === m.id ? null : m.id; confirme = false; actualiser(); } }))),
+    gere === m.id && h('tr', { className: 'suite' }, h('td', { colSpan: 4 }, h('small', { className: 'tel' }, m.courriel), actions(m)))]).filter(Boolean)))];
+}

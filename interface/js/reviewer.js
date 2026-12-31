@@ -1,0 +1,77 @@
+// Pages du reviewer : file, poste d'écoute, décisions passées.
+import * as M from './domaine.js';
+import { $, affiche, attente, bouton, couleurDe, dire, essayer, fcfa, fon, h, icone, pastille, Quand, quand, secondes, tableau } from './dom.js';
+import { arreterLecture, lecteur } from './lecteur.js';
+
+const phraseDe = (d, e) => M.campagneDe(d, e.campagneId)?.taches.find((t) => t.id === e.tacheId);
+const enAttente = (d, campagneId) => d.elements.filter((e) => e.statut === 'envoye' && !e.retireLe && (!campagneId || e.campagneId === campagneId)).sort((a, b) => (a.creeLe < b.creeLe ? -1 : 1));
+const jouer = (href, texte) => h('a', { className: 'jouer', href, 'aria-label': `Écouter ${texte}` }, icone('lire'));
+
+export function file({ donnees }) {
+  const liste = enAttente(donnees);
+  if (!liste.length) return affiche('soleil', 'soleil', 'Tout est vérifié', 'Les nouvelles voix apparaîtront ici dès leur envoi.', bouton('Voir mes décisions', { href: '#decisions', genre: 'encre grand' }));
+  const parCampagne = donnees.campagnes.map((c) => ({ c, liste: enAttente(donnees, c.id) })).filter((x) => x.liste.length);
+  return [h('section', { className: 'reprise f-cobalt' }, h('div', {}, h('h1', {}, `${liste.length} voix à écouter`), h('p', {}, `La plus ancienne attend depuis ${attente(liste[0].creeLe)}.`)),
+    bouton('Commencer l\'écoute', { id: 'commencer', href: `#ecoute/${liste[0].id}`, genre: 'orange grand', i: 'casque' })),
+  parCampagne.length > 1 && h('div', { className: 'grille deux' }, parCampagne.map(({ c, liste: l }) => h('a', { className: `lot f-${couleurDe(donnees.campagnes, c.id)}`, href: `#ecoute/${l[0].id}/${c.id}` }, h('b', {}, c.titre), h('strong', {}, String(l.length)), icone('fleche')))),
+  h('section', { className: 'carte' }, h('h2', {}, 'Dernières arrivées'), tableau(['Phrase attendue', { titre: 'Campagne', classe: 'pc' }, { titre: 'Durée', classe: 'pc' }, { titre: 'Arrivée', classe: 'pc' }, h('span', { className: 'cache' }, 'Écouter')],
+    [...liste].reverse().slice(0, 20).map((e) => { const c = M.campagneDe(donnees, e.campagneId); const t = phraseDe(donnees, e); return h('tr', {}, h('th', { scope: 'row' }, fon(c, t.texte), t.traduction && h('small', {}, t.traduction), h('small', { className: 'tel' }, `${secondes(e.dureeMs)}, ${quand(e.creeLe)}`)),
+      h('td', { className: 'pc' }, c.titre), h('td', { className: 'pc' }, secondes(e.dureeMs)), h('td', { className: 'pc' }, Quand(e.creeLe)), h('td', { className: 'fin' }, jouer(`#ecoute/${e.id}`, t.texte))); })))];
+}
+
+let ecoute = null; // { id, entendu, rejet }
+export function poste({ donnees, api, args, aller, actualiser }) {
+  const e = donnees.elements.find((x) => x.id === args[0] && !x.retireLe && !x.effaceLe);
+  const c = e && M.campagneDe(donnees, e.campagneId);
+  if (!c) return affiche('ciel', 'ciel', 'Cette voix n\'est plus là', 'Elle a été effacée ou retirée par la personne qui l\'a envoyée.', bouton('Revenir à la file', { href: '#a-verifier', genre: 'encre grand' }));
+  if (ecoute?.id !== e.id) { arreterLecture(); ecoute = { id: e.id, entendu: false, rejet: false }; }
+  const t = phraseDe(donnees, e);
+  const file1 = enAttente(donnees, args[1]);
+  const ouverte = e.statut === 'envoye';
+  const trancher = (choix) => essayer(async () => {
+    if (ecoute.occupe) return;
+    ecoute.occupe = true;
+    try {
+      const suivante = file1.find((x) => x.id !== e.id); // choisie avant la décision : la file change ensuite
+      await api.decider(e.id, choix);
+      arreterLecture();
+      dire(choix.accepte ? `Voix acceptée, ${fcfa(e.prix)}.` : `Voix rejetée : ${choix.motif.toLowerCase()}.`, { libelle: 'Annuler', faire: () => essayer(async () => { await api.annuler(e.id); aller(`ecoute/${e.id}`); }) });
+      aller(suivante ? `ecoute/${suivante.id}${args[1] ? `/${args[1]}` : ''}` : 'a-verifier');
+    } finally { if (ecoute) ecoute.occupe = false; }
+  });
+  const { entendu, rejet } = ecoute;
+  return h('section', { className: 'poste' },
+    h('div', { className: 'haut' }, h('a', { href: ouverte ? '#a-verifier' : '#decisions', className: 'croix', 'aria-label': 'Quitter l\'écoute' }, icone('non')), h('span', {}, c.titre), h('span', {}, ouverte ? `${file1.length} restante${file1.length > 1 ? 's' : ''}` : '')),
+    h('div', { className: 'attendue' }, h('p', { className: 'doux' }, 'Phrase attendue'), h('h1', { className: t.texte.length > 45 ? 'longue' : '' }, fon(c, t.texte)), t.traduction && h('p', {}, t.traduction), M.alertes(e).map((a) => pastille('prudence', a))),
+    lecteur({
+      cle: e.id, id: 'ecouter', cretes: e.cretes, dureeMs: e.dureeMs, mime: e.mime, lireOctets: () => api.lireAudio(e.id), entendu,
+      surFin: () => { if (ecoute?.id === e.id) { ecoute.entendu = true; actualiser(); } },
+    }),
+    !ouverte ? h('div', { className: 'decision' }, pastille(e.statut, e.decision.motif))
+      // La décision est bloquée tant que l'enregistrement n'a pas été écouté jusqu'au bout.
+      : h('div', { className: 'decision' }, h('p', { className: 'fort' }, rejet ? 'Que faut-il corriger ?' : entendu ? 'La voix dit-elle bien cette phrase ?' : 'Écoutez jusqu\'au bout pour décider'),
+        rejet ? h('div', { className: 'motifs' }, M.MOTIFS.map((motif, i) => h('button', { type: 'button', id: `motif-${i}`, clic: () => trancher({ accepte: false, motif }) }, motif)), bouton('Retour', { id: 'retour', genre: 'texte', clic: () => { ecoute.rejet = false; actualiser(); } }))
+          : h('div', { className: 'paire' }, bouton('Rejeter', { id: 'rejeter', genre: 'contour grand', i: 'non', disabled: !entendu, clic: () => { ecoute.rejet = true; actualiser(); $('motif-0')?.focus({ preventScroll: true }); } }),
+            bouton('Accepter', { id: 'accepter', genre: 'grand', i: 'oui', disabled: !entendu, clic: () => trancher({ accepte: true }) })),
+        h('p', { className: 'doux pc' }, 'Au clavier : Espace pour écouter, A pour accepter, R pour rejeter')));
+}
+addEventListener('keydown', (ev) => {
+  if (!location.hash.startsWith('#ecoute/') || ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+  const cible = { a: 'accepter', r: 'rejeter', ' ': 'ecouter' }[ev.key.toLowerCase()];
+  if (!cible || (ev.key === ' ' && ev.target.closest?.('button,a'))) return;
+  ev.preventDefault();
+  $(cible)?.click();
+});
+
+export function decisions({ donnees, api }) {
+  const liste = donnees.elements.filter((e) => e.decision?.parMoi && !e.retireLe && phraseDe(donnees, e)).sort((a, b) => (a.decision.le < b.decision.le ? 1 : -1));
+  if (!liste.length) return affiche('ciel', 'ciel', 'Aucune décision', 'Vos décisions apparaîtront ici après votre première écoute.', bouton('Voir la file', { href: '#a-verifier', genre: 'encre grand' }));
+  return [h('div', {}, h('h1', {}, 'Mes décisions'), h('p', { className: 'doux' }, donnees.conserverVoix ? 'Vous pouvez réécouter une voix et annuler votre décision.' : 'Vous pouvez réécouter et annuler pendant une heure. Ensuite, le son est effacé.')),
+    h('section', { className: 'carte' }, tableau(['Phrase', { titre: 'Campagne', classe: 'pc' }, { titre: 'Décision', classe: 'pc' }, { titre: 'Quand', classe: 'pc' }, h('span', { className: 'cache' }, 'Actions')], liste.slice(0, 100).map((e) => {
+      const c = M.campagneDe(donnees, e.campagneId);
+      const { texte } = phraseDe(donnees, e);
+      return h('tr', {}, h('th', { scope: 'row' }, fon(c, texte), h('small', { className: 'tel' }, Quand(e.decision.le)), h('span', { className: 'tel' }, pastille(e.statut, e.decision.motif))), h('td', { className: 'pc' }, c.titre), h('td', { className: 'pc' }, pastille(e.statut, e.decision.motif)), h('td', { className: 'pc' }, Quand(e.decision.le)),
+        h('td', { className: 'fin' }, e.effaceLe ? h('span', { className: 'doux' }, 'Son effacé') : h('span', { className: 'rang' }, jouer(`#ecoute/${e.id}`, texte),
+          bouton('Annuler', { id: `annuler-${e.id}`, genre: 'contour', 'aria-label': `Annuler la décision pour ${texte}`, clic: (ev) => essayer(async () => { const b = ev.target; b.disabled = true; try { await api.annuler(e.id); dire('Décision annulée. La voix revient dans la file.'); } finally { b.disabled = false; } }) }))));
+    })))];
+}
