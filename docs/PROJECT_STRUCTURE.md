@@ -13,7 +13,7 @@ Le dépôt est actuellement centré sur la documentation. Ne créez pas de scaff
 
 Le dépôt contient la gouvernance, les politiques de contribution, les modèles GitHub, la licence, la documentation stratégique, les spécifications fonctionnelles et les modèles conceptuels proposés à la revue.
 
-Il ne contient pas encore d'application de production, de frontend, de backend, de schéma physique de base de données ou de stack de déploiement. Le travail actuel porte sur la conception produit et métier.
+Un prototype de collecte vocale est livré par la [PR #14](https://github.com/digitaleflex/ORQELYA/pull/14) : les pages dans `interface/`, le serveur et la base dans `serveur/`. Ce n'est pas le MVP. L'[architecture](03-architecture/ARCHITECTURE.md) décrit ce qui existe, et la section 4 reste une cible.
 
 ## 3. Principe d'architecture produit
 
@@ -142,7 +142,7 @@ Conserver une seule source canonique par décision et créer des liens plutôt q
 
 ## 10. Décisions architecturales à prendre avant le scaffolding
 
-Chaque décision doit être enregistrée dans un ADR avec contexte, options, décision, conséquences et responsable.
+Chaque décision doit être enregistrée dans un ADR avec contexte, options, décision, conséquences et responsable. Les propositions actuelles sont dans les [décisions techniques](03-architecture/DECISIONS_TECHNIQUES.md).
 
 Au minimum :
 1. Framework applicatif et runtime.

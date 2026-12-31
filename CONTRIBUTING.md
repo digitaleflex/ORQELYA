@@ -19,14 +19,14 @@ Merci d'envisager une contribution à ORQELYA. Le projet accueille les contribut
 
 ## Processus de développement
 
-1. Forkez le dépôt et créez une branche de travail ciblée à partir de `main`.
+1. Forkez le dépôt et créez une branche de travail ciblée à partir de `master`, qui reçoit le code. Choisissez l'issue dans la [ligne directrice](docs/04-delivery/LIGNE_DIRECTRICE.md).
 2. Limitez chaque pull request à une seule modification logique.
 3. Expliquez le problème, la solution proposée et les compromis éventuels.
 4. Ajoutez ou mettez à jour les tests et la documentation lorsque cela est pertinent.
 5. Exécutez les commandes de formatage, d'analyse statique et de test applicables avant de soumettre votre travail.
 6. Ouvrez une pull request en utilisant le modèle du dépôt et liez les issues associées.
 
-Aucune commande de compilation ou de test de l'application n'est encore définie, car l'implémentation logicielle n'a pas été établie. Les commandes propres au projet seront documentées lorsqu'elles existeront.
+Les commandes pour lancer et tester l'application sont dans `serveur/README.md`, section « Travailler en local ». Il n'y a pas d'étape de compilation.
 
 ## Attentes pour les pull requests
 

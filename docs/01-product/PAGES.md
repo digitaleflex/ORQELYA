@@ -1,0 +1,68 @@
+# Les pages d'ORQELYA
+
+Liste des pages de la première version, avec leur rôle et leur adresse. Elles sont dans `interface/`, livrées par la [PR #14](https://github.com/digitaleflex/ORQELYA/pull/14). Le style vient d'une maquette qui [reste à valider](https://github.com/digitaleflex/ORQELYA/issues/18).
+
+## Sans compte
+
+| Page | Adresse | Ce qu'on y fait |
+|---|---|---|
+| Accueil | `#accueil` | Comprendre le projet et commencer |
+| Créer un compte | `#inscription` | Devenir contributeur, si l'inscription est ouverte |
+| Invitation | `#invitation=CODE` | Créer un compte avec le rôle prévu par le lien |
+| Connexion | `#connexion` | Entrer dans son compte |
+| Mot de passe oublié | `#oublie` | Savoir qui contacter, car aucun e-mail n'est envoyé |
+
+## Contributeur
+
+| Page | Adresse | Ce qu'on y fait |
+|---|---|---|
+| Campagnes | `#campagnes` | Choisir une campagne |
+| Accord | `#campagnes/ID` | Lire le texte et donner son accord |
+| Studio | `#studio/ID` | Lire une phrase, s'enregistrer, réécouter, envoyer |
+| Mes voix | `#mes-voix` | Suivre chaque décision |
+| Mes gains | `#gains` | Voir les sommes dues |
+
+## Reviewer
+
+| Page | Adresse | Ce qu'on y fait |
+|---|---|---|
+| À vérifier | `#a-verifier` | Voir les voix en attente |
+| Écoute | `#ecoute/ID` | Écouter, puis accepter ou rejeter avec un motif |
+| Décisions | `#decisions` | Relire ses décisions et en annuler une |
+
+## Responsable
+
+Le responsable a aussi les trois pages du reviewer.
+
+| Page | Adresse | Ce qu'on y fait |
+|---|---|---|
+| Vue d'ensemble | `#apercu` | Voir ce qui attend et ce qui est dû |
+| Campagnes | `#campagnes` | Suivre toutes les campagnes |
+| Nouvelle campagne | `#campagnes/nouvelle` | Écrire les phrases, le prix et l'accord |
+| Une campagne | `#campagnes/ID` | Suivre chaque phrase, exporter |
+| Sommes dues | `#sommes` | Voir combien est dû à chacun |
+| Équipe | `#equipe` | Inviter, désactiver un compte, donner un nouveau mot de passe |
+
+Chaque rôle a la page **Compte** (`#compte`) : profil, mot de passe, et accords à retirer pour un contributeur.
+
+## Règles de l'interface
+
+- Le téléphone d'abord : chaque page marche à 360 pixels de large.
+- L'écran du studio est orange seulement quand le micro est ouvert.
+- La case de l'accord n'est jamais cochée d'avance.
+- Accepter et rejeter restent bloqués avant la fin de l'écoute.
+- La couleur ne porte jamais seule une information.
+- Chaque page prévoit quatre situations : vide, chargement, erreur et hors ligne.
+- Les textes sont courts, en français simple. La police contient les lettres du fon.
+
+## Pages à venir
+
+| Besoin | Issue |
+|---|---|
+| Donner son avis | [#17](https://github.com/digitaleflex/ORQELYA/issues/17) |
+| Changer l'état d'une campagne | [#20](https://github.com/digitaleflex/ORQELYA/issues/20) |
+| Corriger une voix à la demande du reviewer | [#19](https://github.com/digitaleflex/ORQELYA/issues/19) |
+| Affecter les reviewers | [#22](https://github.com/digitaleflex/ORQELYA/issues/22) |
+| Historique des actions | [#24](https://github.com/digitaleflex/ORQELYA/issues/24) |
+| Retrouver son mot de passe par e-mail | [#25](https://github.com/digitaleflex/ORQELYA/issues/25) |
+| Recours, lots de paiement, datasets et versions | [#34](https://github.com/digitaleflex/ORQELYA/issues/34) à [#38](https://github.com/digitaleflex/ORQELYA/issues/38) |
