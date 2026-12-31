@@ -27,7 +27,7 @@ export function accueil({ reglages }) {
 const porte = (couleur, ...contenu) => h('div', { className: 'porte' }, h('div', { className: `f-${couleur}` }, motif(couleur)), h('div', {}, logo(), h('div', { className: 'fiche' }, contenu)));
 
 function formulaire({ libelle, neuf, envoyer }, ...avant) {
-  const secret = h('input', { id: 'motDePasse', type: 'password', required: true, maxLength: 128, autocomplete: neuf ? 'new-password' : 'current-password', ...(neuf && { minLength: 10, 'aria-describedby': 'motDePasse-aide' }) });
+  const secret = h('input', { id: 'motDePasse', type: 'password', required: true, maxLength: 128, autocomplete: neuf ? 'new-password' : 'current-password', ...(neuf && { minLength: 12, 'aria-describedby': 'motDePasse-aide' }) });
   const valider = bouton(libelle, { type: 'submit', genre: 'grand large' });
   return h('form', {
     onsubmit: async (ev) => {
@@ -37,7 +37,7 @@ function formulaire({ libelle, neuf, envoyer }, ...avant) {
       try { await envoyer({ courriel: $('courriel').value, motDePasse: secret.value }); } catch (e) { montrerErreur(e.message); valider.disabled = false; }
     },
   }, avant, champ('courriel', 'Adresse e-mail', { type: 'email', required: true, maxLength: 200, autocomplete: 'username', placeholder: 'vous@exemple.com' }),
-  h('div', { className: 'champ' }, h('label', { htmlFor: 'motDePasse' }, 'Mot de passe'), secret, neuf && h('small', { id: 'motDePasse-aide' }, '10 caractères au moins.'),
+  h('div', { className: 'champ' }, h('label', { htmlFor: 'motDePasse' }, 'Mot de passe'), secret, neuf && h('small', { id: 'motDePasse-aide' }, '12 caractères au moins.'),
     h('label', { className: 'case' }, h('input', { type: 'checkbox', onchange: (ev) => { secret.type = ev.target.checked ? 'text' : 'password'; } }), h('span', {}, 'Afficher le mot de passe'))),
   alerte(), valider);
 }

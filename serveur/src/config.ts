@@ -17,6 +17,8 @@ export type Config = {
   contact: string | null;
   /** Refuse de démarrer si les voix seraient perdues à la prochaine mise à jour. */
   volumeObligatoire: boolean;
+  /** En dessous de cet espace libre sur le volume des voix, les envois sont refusés proprement. */
+  espaceDisqueMinOctets: number;
   /** Copie chiffrée des voix hors du serveur. Facultative. */
   copie: { url: string; region: string; cleId: string; cleSecrete: string; motDeChiffrement: string } | null;
 };
@@ -39,6 +41,10 @@ export function lireConfig(env = process.env): Config {
     return valeur === 'oui';
   };
   const conserverVoix = ouiNon('CONSERVER_VOIX', true);
+  const espaceDisqueMinMo = env.ESPACE_DISQUE_MIN_MO ? Number(env.ESPACE_DISQUE_MIN_MO) : 200;
+  if (!Number.isFinite(espaceDisqueMinMo) || espaceDisqueMinMo < 0) {
+    throw new Error('ESPACE_DISQUE_MIN_MO doit être un nombre positif ou nul de mégaoctets.');
+  }
   const secretSession = longue('SECRET_SESSION', 32);
   const codeInstallation = env.CODE_INSTALLATION ? longue('CODE_INSTALLATION', 24) : null;
   if (codeInstallation && !/^[\w-]{24,64}$/.test(codeInstallation)) throw new Error('CODE_INSTALLATION accepte de 24 à 64 lettres, chiffres, tirets.');
@@ -54,6 +60,7 @@ export function lireConfig(env = process.env): Config {
     contact: env.CONTACT_RESPONSABLE || null,
     inscriptionOuverte: ouiNon('INSCRIPTION_OUVERTE', false),
     volumeObligatoire: conserverVoix && env.VOLUME_OBLIGATOIRE === '1',
+    espaceDisqueMinOctets: Math.round(espaceDisqueMinMo * 1024 * 1024),
     copie: env.COPIE_S3_URL ? {
       url: lire('COPIE_S3_URL').replace(/\/+$/, ''),
       region: env.COPIE_S3_REGION || 'auto',

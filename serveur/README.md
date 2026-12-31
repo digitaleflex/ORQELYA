@@ -54,6 +54,7 @@ L'application ne dépend pas d'EFLEX : l'image Docker, PostgreSQL et les variabl
 | `src/api.ts` | Adresses de l'API, droits et transactions |
 | `src/audit.ts` | Trace en ajout seul des actions sensibles |
 | `src/comptes.ts` | Comptes, invitations et mots de passe |
+| `src/limites.ts` | Limites d'usage par compte et globales, par type d'action |
 | `src/voix.ts`, `src/revue-courte.ts`, `src/copies.ts` | Fichiers audio, effacement après revue, copie de secours |
 | `migrations/` | Tables et contraintes de la base |
 
@@ -75,6 +76,29 @@ L'application ne dépend pas d'EFLEX : l'image Docker, PostgreSQL et les variabl
 - Un responsable peut changer le rôle d'un membre de l'équipe, sauf si ce reviewer a encore des voix en attente.
 - Une voix rejetée ou à corriger peut être refaite par son contributeur : la nouvelle prise crée une révision du même élément. Un élément accepté n'est payé qu'une fois, même après plusieurs révisions.
 - Retirer son accord efface les voix et leurs copies, et les sort des exports suivants. Une somme déjà acceptée reste due. Cette règle est à valider.
+
+## Limites d'usage
+
+Chaque action a une limite par compte (par adresse IP pour les actions publiques) et une limite globale, fenêtres de 5 minutes sauf indication. Les compteurs vivent en mémoire : ils protègent l'instance unique actuelle et repartent à zéro au redémarrage. Une limite atteinte répond `429` avec un message clair et l'en-tête `Retry-After` ; pour un envoi, la prise reste dans le téléphone et peut être renvoyée plus tard. Pour les tests, l'option `limite` de `creerApi` relève toutes les limites et `limites` les ajuste action par action.
+
+| Action | Adresses | Par compte | Globale | Fenêtre |
+| --- | --- | --- | --- | --- |
+| Inscription | `POST /api/inscription` | 5 | 50 | 10 min |
+| Session | `POST /api/session`, `DELETE /api/session` | 10 | 100 | 5 min |
+| Invitation | `POST /api/invitation`, `POST /api/invitations`, `DELETE /api/invitations/:code` | 20 | 200 | 5 min |
+| Compte | `PATCH /api/moi`, `POST /api/moi/mot-de-passe` | 10 | 100 | 5 min |
+| Équipe | `DELETE /api/membres/:id`, `PATCH /api/membres/:id/role`, `POST /api/membres/:id/mot-de-passe` | 30 | 300 | 5 min |
+| Campagne | `POST/PATCH /api/campagnes`, état, versions, approbation | 60 | 500 | 5 min |
+| Affectation | `POST /api/campagnes/:id/reviewers`, `POST /api/affectations/:id/recuser` | 60 | 500 | 5 min |
+| Accord | `POST/DELETE /api/campagnes/:id/accord` | 20 | 200 | 5 min |
+| Envoi | `PUT /api/elements/:id`, `PUT /api/elements/:id/revisions/:revisionId` | 60 | 600 | 5 min |
+| Décision | `POST/DELETE /api/elements/:id/decision` | 120 | 1000 | 5 min |
+| Lecture / export | `GET /api/moi`, `GET /api/donnees`, `POST /api/campagnes/:id/export` | 120 | 2000 | 5 min |
+| Écoute / téléchargement | `GET /api/elements/:id/audio` | 300 | 3000 | 5 min |
+
+Le volume des voix doit aussi garder de l'espace libre : sous `ESPACE_DISQUE_MIN_MO` mégaoctets libres (200 par défaut), tout nouvel envoi ou correction est refusé par un `507` avant toute écriture, avec le même message qui invite à garder la prise sur le téléphone. Un volume plein n'empêche pas la revue, l'export ni les décisions.
+
+La relecture OWASP ASVS niveau 1 est décrite dans [`../docs/05-operations/REVUE_SECURITE_ASVS_N1.md`](../docs/05-operations/REVUE_SECURITE_ASVS_N1.md).
 
 ## Travailler en local
 
@@ -99,3 +123,6 @@ npm test
 - Le moteur couvre le parcours de base. La spécification du domaine prévoit aussi les recours, la double revue et les paiements par lots : ils ne sont pas encore là.
 - L'application calcule les sommes dues. Elle ne paie pas et ne note pas les paiements faits.
 - L'export est préparé dans le navigateur du responsable, même si chaque export est signalé au serveur et tracé. Au-delà de quelques milliers de voix, il faudra le faire sur le serveur.
+- La relecture de sécurité ASVS niveau 1 a été faite sur le code et les tests. Elle doit encore être relue et signée par une personne nommée dans l'issue #26 pour satisfaire ce critère.
+- Les limites d'usage sont en mémoire et par instance ; plusieurs instances demanderaient un stockage partagé.
+- L'adresse e-mail n'est ni vérifiée ni récupérable sans le responsable (voir #25).

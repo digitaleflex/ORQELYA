@@ -1,5 +1,5 @@
 // Stockage des voix. L'interface tient en trois fonctions pour pouvoir passer plus tard à un stockage S3.
-import { access, chown, mkdir, open, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
+import { access, chown, mkdir, open, readdir, readFile, rename, rm, stat, statfs } from 'node:fs/promises';
 import { join, parse, resolve } from 'node:path';
 
 export type StockageVoix = {
@@ -7,6 +7,8 @@ export type StockageVoix = {
   lire(nom: string): Promise<Buffer>;
   supprimer(nom: string): Promise<void>;
   existe(nom: string): Promise<boolean>;
+  /** Octets réellement disponibles pour le compte qui fait tourner l'application. */
+  espaceLibre(): Promise<number>;
 };
 
 /**
@@ -43,6 +45,10 @@ export async function voixSurDisque(dossier: string): Promise<StockageVoix> {
     lire: (nom) => readFile(chemin(nom)),
     supprimer: (nom) => rm(chemin(nom), { force: true }),
     existe: (nom) => access(chemin(nom)).then(() => true, () => false),
+    espaceLibre: async () => {
+      const s = await statfs(dossier);
+      return Number(s.bavail) * Number(s.bsize);
+    },
   };
 }
 

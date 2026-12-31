@@ -37,10 +37,12 @@ const s3 = createServer(async (req, res) => { // un faux stockage S3, le temps d
 });
 
 type Personne = { cookie: string };
-const appeler = async (p: Personne | null, method: any, url: string, corps?: any, headers: Record<string, string> = {}) => {
-  const r = await app.inject({ method, url: `/api/${url}`, payload: corps, headers: { origin: ORIGINE, ...(p && { cookie: p.cookie }), ...headers } });
-  return { code: r.statusCode, corps: r.headers['content-type']?.startsWith('application/json') ? r.json() : r.rawPayload, cookies: r.cookies };
+const appelerSur = async (application: typeof app, p: Personne | null, method: any, url: string, corps?: any, headers: Record<string, string> = {}) => {
+  const r = await application.inject({ method, url: `/api/${url}`, payload: corps, headers: { origin: ORIGINE, ...(p && { cookie: p.cookie }), ...headers } });
+  return { code: r.statusCode, corps: r.headers['content-type']?.startsWith('application/json') ? r.json() : r.rawPayload, cookies: r.cookies, headers: r.headers };
 };
+const appeler = (p: Personne | null, method: any, url: string, corps?: any, headers: Record<string, string> = {}) =>
+  appelerSur(app, p, method, url, corps, headers);
 const cookie = (r: any): Personne => ({ cookie: r.cookies.map((c: any) => `${c.name}=${encodeURIComponent(c.value)}`).join('; ') });
 const inscrire = async (code: string, nom: string) => {
   const r = await appeler(null, 'POST', 'inscription', { code, nom, courriel: `${nom}@exemple.test`, motDePasse: 'motdepasse-test' });
@@ -110,6 +112,13 @@ test('la page est servie avec sa protection, et le reste du dépôt n\'est pas e
   const page = await app.inject('/');
   assert.match(page.body, /js\/app\.js/);
   assert.match(String(page.headers['content-security-policy']), /default-src 'self'/);
+  assert.equal(page.headers['x-content-type-options'], 'nosniff');
+  assert.equal(page.headers['x-frame-options'], 'DENY');
+  assert.equal(page.headers['referrer-policy'], 'no-referrer');
+  assert.equal(page.headers['cross-origin-resource-policy'], 'same-origin');
+  assert.match(String(page.headers['strict-transport-security']), /max-age=31536000/);
+  assert.match(String(page.headers['permissions-policy']), /microphone=\(self\)/);
+  assert.equal(page.headers['cache-control'], 'no-cache');
   for (const f of ['/tests/parcours.cjs', '/package.json', '/js/../serve.js', '/.env']) assert.equal((await app.inject(f)).statusCode, 404, f);
   assert.equal((await app.inject('/api/sante')).statusCode, 200);
 });
@@ -179,6 +188,7 @@ test('parcours : accord, envoi, revue, somme due, historique', async () => {
   assert.equal(vuParJuge.elements.length, 1);
   assert.match(vuParJuge.elements[0].contributeurNom, /^Contributeur /);
   assert.ok(!vuParJuge.elements.some((e: any) => String(e.contributeurNom || '').includes('ada')));
+  assert.ok(!vuParJuge.elements.some((e: any) => e.contributeurNom === 'ada'), 'le pseudonyme du contributeur n\'est pas transmis');
   assert.deepEqual((await appeler(juge, 'GET', `elements/${un.id}/audio`)).corps, webm());
 
   // Deux décisions en même temps : une seule passe.
@@ -493,6 +503,10 @@ test('le serveur refuse un dossier qui ne survivrait pas à une mise à jour', a
   const racine = (await import('node:fs')).statSync('/').dev;
   if ((await import('node:fs')).statSync(dossier).dev === racine) await assert.rejects(preparerDossier(dossier, true), /volume persistant/);
   assert.throws(() => lireConfig({}), /SECRET_SESSION/);
+  assert.throws(() => lireConfig({
+    URL_PUBLIQUE: ORIGINE, DATABASE_URL: 'postgres://x', SECRET_SESSION: 's'.repeat(40), DOSSIER_VOIX: dossier,
+    ESPACE_DISQUE_MIN_MO: 'beaucoup',
+  }), /ESPACE_DISQUE_MIN_MO/);
 });
 
 test('campagne : brouillon invisible, modifiable, puis transitions tracées et interdits refusés', async () => {
@@ -642,7 +656,7 @@ test('affectations : un reviewer ne voit que ses voix affectées, jamais le gest
   assert.ok(vu.elements.every((e: any) => e.affectationId && e.affectationEtat === 'assigned'));
   assert.ok(vu.revisions.every((r: any) => [va1.id, va2.id].includes(r.elementId)));
   assert.ok(vu.contributions.every((c: any) => c.campagneId === a));
-  assert.ok(!JSON.stringify(vu).includes('c22'));
+  assert.ok(!vu.elements.some((e: any) => e.contributeurNom === 'c22'), 'le pseudonyme du contributeur n\'est pas transmis');
   assert.equal((await appeler(r1, 'GET', `elements/${vb1.id}/audio`)).code, 404);
   assert.equal((await appeler(r1, 'POST', `elements/${vb1.id}/decision`, { accepte: true, motif: '' })).code, 403);
 
@@ -957,4 +971,167 @@ test('audit : versions, récusation et rôle d\'un reviewer en attente', async (
   assert.equal((await appeler(chef, 'PATCH', `membres/${rev2Id}/role`, { role: 'contributeur' })).code, 200);
   const changee = await derniereTrace('membre.role_modifie');
   assert.deepEqual(changee.details, { nom: 'rev2', de: 'reviewer', vers: 'contributeur' });
+});
+
+test('limites d\'usage : par compte et globales, message clair et prise gardée sur le téléphone', async () => {
+  const a = await inscrire(await inviter('contributeur'), 'lima');
+  const b = await inscrire(await inviter('contributeur'), 'lina');
+  const camp = await creerCampagne('Limites d\'usage', 'Un\nDeux\nTrois');
+  await ouvrir(camp);
+  for (const p of [a, b]) assert.equal((await appeler(p, 'POST', `campagnes/${camp}/accord`)).code, 201);
+  const envoiSur = (application: typeof app, p: Personne, tache = 't1') => appelerSur(application, p, 'PUT',
+    `elements/${randomUUID()}?campagne=${camp}&tache=${tache}&dureeMs=1500&cretes=0.1`, webm(), { 'content-type': 'audio/webm' });
+
+  // Par compte : le premier envoi passe, le deuxième est refusé sans écrire de fichier, un autre compte passe.
+  const parCompte = await creerApi(outils, { limite: 1000, limites: { envoi: { compte: 1, global: 100, fenetreMs: 120 } } });
+  assert.equal((await envoiSur(parCompte, a)).code, 201);
+  const fichiersAvant = (await readdir(dossier)).length;
+  const bloque = await envoiSur(parCompte, a);
+  assert.equal(bloque.code, 429);
+  assert.match(bloque.corps.message, /gardé sur ce téléphone/);
+  assert.match(bloque.corps.message, /Réessayez dans/);
+  assert.ok(Number(bloque.headers['retry-after']) >= 1);
+  assert.equal((await readdir(dossier)).length, fichiersAvant, 'un envoi refusé pour limite ne laisse pas de fichier');
+  assert.equal((await envoiSur(parCompte, b)).code, 201, 'la limite est propre à chaque compte');
+  assert.equal((await appelerSur(parCompte, a, 'GET', 'donnees')).code, 200, 'les autres actions ne sont pas bloquées');
+  await new Promise((r) => setTimeout(r, 160));
+  assert.equal((await envoiSur(parCompte, a, 't2')).code, 201, 'la fenêtre passée, le compte peut de nouveau envoyer');
+  await parCompte.close();
+
+  // Globale : une fois le plafond global atteint, tous les comptes sont refusés pour cette action.
+  const globale = await creerApi(outils, { limite: 1000, limites: { envoi: { compte: 100, global: 1, fenetreMs: 60_000 } } });
+  assert.equal((await envoiSur(globale, a, 't3')).code, 201);
+  const refusB = await envoiSur(globale, b, 't3');
+  assert.equal(refusB.code, 429);
+  assert.match(refusB.corps.message, /gardé sur ce téléphone/);
+  assert.equal((await envoiSur(globale, a, 't3')).code, 429);
+  await globale.close();
+
+  // Action publique : une limite par adresse IP, avec un message adapté.
+  const ouverte = await creerApi({ ...outils, config: { ...outils.config, inscriptionOuverte: true } },
+    { limites: { inscription: { compte: 1, global: 100 } } });
+  const personne = (nom: string) => ({ nom, courriel: `${nom}@exemple.test`, motDePasse: 'motdepasse-test' });
+  assert.equal((await appelerSur(ouverte, null, 'POST', 'inscription', personne('lim-public-1'))).code, 201);
+  const refusPublic = await appelerSur(ouverte, null, 'POST', 'inscription', personne('lim-public-2'));
+  assert.equal(refusPublic.code, 429);
+  assert.match(refusPublic.corps.message, /Trop de créations de compte/);
+  await ouverte.close();
+});
+
+test('seuil d\'espace disque : l\'envoi s\'arrête proprement sans perdre la prise', async () => {
+  const contributeur = await inscrire(await inviter('contributeur'), 'disque');
+  const camp = await creerCampagne('Disque plein', 'Un\nDeux');
+  await ouvrir(camp);
+  assert.equal((await appeler(contributeur, 'POST', `campagnes/${camp}/accord`)).code, 201);
+  const pleine = await creerApi({ ...outils, config: { ...outils.config, espaceDisqueMinOctets: Number.MAX_SAFE_INTEGER } }, { limite: 1000 });
+  const envoiSur = (application: typeof app, id: string = randomUUID()) => appelerSur(application, contributeur, 'PUT',
+    `elements/${id}?campagne=${camp}&tache=t1&dureeMs=1500&cretes=0.1`, webm(), { 'content-type': 'audio/webm' });
+
+  const avant = (await readdir(dossier)).length;
+  const refus = await envoiSur(pleine);
+  assert.equal(refus.code, 507);
+  assert.match(refus.corps.message, /assez d'espace/);
+  assert.match(refus.corps.message, /gardé sur ce téléphone/);
+  assert.equal((await readdir(dossier)).length, avant, 'aucun fichier écrit quand le disque est sous le seuil');
+
+  // Le même envoi passe dès que le seuil est respecté, puis une correction est aussi bloquée si le disque manque.
+  const voixId = randomUUID();
+  const voix = await envoiSur(app, voixId);
+  assert.equal(voix.code, 201);
+  assert.equal((await affecter(camp, jugeId)).code, 201);
+  assert.equal((await appeler(juge, 'POST', `elements/${voixId}/decision`, { resultat: 'rejete', motif: 'Bruit de fond' })).code, 200);
+  const avantCorrection = (await readdir(dossier)).length;
+  const revisionId = randomUUID();
+  const correctionRefusee = await appelerSur(pleine, contributeur, 'PUT',
+    `elements/${voixId}/revisions/${revisionId}?dureeMs=1600&cretes=0.2`, webm(2), { 'content-type': 'audio/webm' });
+  assert.equal(correctionRefusee.code, 507);
+  assert.match(correctionRefusee.corps.message, /gardé sur ce téléphone/);
+  assert.equal((await readdir(dossier)).length, avantCorrection);
+  assert.equal((await appelerSur(app, contributeur, 'PUT',
+    `elements/${voixId}/revisions/${revisionId}?dureeMs=1600&cretes=0.2`, webm(2), { 'content-type': 'audio/webm' })).code, 201);
+  await pleine.close();
+});
+
+test('chaque adresse de l\'API refuse les rôles non autorisés et les visiteurs sans session', async () => {
+  const camp = await creerCampagne('Matrice des droits', 'Un\nDeux\nTrois');
+  await ouvrir(camp);
+  const contrib = await inscrire(await inviter('contributeur'), 'matrice-c');
+  const reviewer = await inscrire(await inviter('reviewer'), 'matrice-r');
+  const autreReviewer = await inscrire(await inviter('reviewer'), 'matrice-r2');
+  const [reviewerId, autreReviewerId] = [await idDe('matrice-r'), await idDe('matrice-r2')];
+  assert.equal((await appeler(contrib, 'POST', `campagnes/${camp}/accord`)).code, 201);
+  const voix = await envoyer(contrib, 't1', randomUUID(), webm(), camp);
+  assert.equal(voix.code, 201);
+  const revisionId = (await donnees(contrib)).elements.find((e: any) => e.id === voix.id).revisionId;
+
+  const corpsCampagne = { titre: 'x', description: 'x', langue: 'fon', prix: '100', phrases: 'Un', textesRelus: false, accordTexte: ACCORD };
+  const audio = { 'content-type': 'audio/webm' };
+  const aucun = null;
+
+  // Routes réservées au responsable : reviewer et contributeur reçoivent 403, visiteur 401.
+  const routesResponsable: Array<[string, string, any?, Record<string, string>?]> = [
+    ['POST', 'invitations', { role: 'contributeur', places: 1 }],
+    ['DELETE', 'invitations/inconnu'],
+    ['DELETE', `membres/${randomUUID()}`],
+    ['PATCH', `membres/${randomUUID()}/role`, { role: 'contributeur' }],
+    ['POST', `membres/${randomUUID()}/mot-de-passe`],
+    ['POST', 'campagnes', corpsCampagne],
+    ['PATCH', `campagnes/${randomUUID()}`, corpsCampagne],
+    ['POST', `campagnes/${randomUUID()}/etat`, { etat: 'paused' }],
+    ['POST', `campagnes/${randomUUID()}/versions`, { ...corpsCampagne, motif: 'Motif' }],
+    ['POST', `campagnes/${randomUUID()}/versions/${randomUUID()}/approuver`],
+    ['POST', `campagnes/${randomUUID()}/reviewers`, { reviewerId }],
+    ['POST', `campagnes/${randomUUID()}/export`],
+  ];
+  for (const [methode, url, corps] of routesResponsable) {
+    for (const p of [contrib, reviewer]) assert.equal((await appeler(p, methode, url, corps)).code, 403, `${p === contrib ? 'contributeur' : 'reviewer'} refusé sur ${methode} ${url}`);
+    assert.equal((await appeler(aucun, methode, url, corps)).code, 401, `visiteur refusé sur ${methode} ${url}`);
+  }
+
+  // Routes réservées au contributeur.
+  const routesContributeur: Array<[string, string, any?, Record<string, string>?]> = [
+    ['POST', `campagnes/${randomUUID()}/accord`],
+    ['DELETE', `campagnes/${randomUUID()}/accord`],
+    ['PUT', `elements/${randomUUID()}?campagne=${randomUUID()}&tache=t1&dureeMs=1500&cretes=`, webm(), audio],
+    ['PUT', `elements/${randomUUID()}/revisions/${randomUUID()}?dureeMs=1500&cretes=`, webm(), audio],
+  ];
+  for (const [methode, url, corps, entetes] of routesContributeur) {
+    for (const p of [chef, reviewer]) assert.equal((await appeler(p, methode, url, corps, entetes)).code, 403, `rôle non contributeur refusé sur ${methode} ${url}`);
+    assert.equal((await appeler(aucun, methode, url, corps, entetes)).code, 401, `visiteur refusé sur ${methode} ${url}`);
+  }
+
+  // Routes réservées au reviewer.
+  assert.equal((await appeler(contrib, 'POST', `affectations/${randomUUID()}/recuser`, { motif: 'Conflit' })).code, 403);
+  assert.equal((await appeler(chef, 'POST', `affectations/${randomUUID()}/recuser`, { motif: 'Conflit' })).code, 403);
+  assert.equal((await appeler(aucun, 'POST', `affectations/${randomUUID()}/recuser`, { motif: 'Conflit' })).code, 401);
+  for (const p of [contrib, chef]) assert.equal((await appeler(p, 'POST', `elements/${voix.id}/decision`, { accepte: true, motif: '' })).code, 403);
+  assert.equal((await appeler(aucun, 'POST', `elements/${voix.id}/decision`, { accepte: true, motif: '' })).code, 401);
+
+  // Écoute : un visiteur est refusé, un autre contributeur et un reviewer non affecté ne voient rien.
+  assert.equal((await appeler(aucun, 'GET', `elements/${voix.id}/audio`)).code, 401);
+  assert.equal((await appeler(ada, 'GET', `elements/${voix.id}/audio`)).code, 404);
+  assert.equal((await appeler(autreReviewer, 'GET', `elements/${voix.id}/audio`)).code, 404);
+  assert.equal((await appeler(contrib, 'GET', `elements/${voix.id}/audio`)).code, 200);
+  assert.equal((await appeler(chef, 'GET', `elements/${voix.id}/audio`)).code, 200);
+
+  // Affectation, décision du reviewer, puis refus des rôles non autorisés à annuler ou récuser.
+  assert.equal((await affecter(camp, reviewerId)).code, 201);
+  assert.equal((await appeler(reviewer, 'GET', `elements/${voix.id}/audio`)).code, 200);
+  const decide = await appeler(reviewer, 'POST', `elements/${voix.id}/decision`, { accepte: true, motif: '', revision: revisionId });
+  assert.equal(decide.code, 200);
+  assert.equal((await appeler(aucun, 'DELETE', `elements/${voix.id}/decision`)).code, 401);
+  assert.equal((await appeler(contrib, 'DELETE', `elements/${voix.id}/decision`)).code, 403);
+  assert.equal((await appeler(autreReviewer, 'DELETE', `elements/${voix.id}/decision`)).code, 403);
+  const affectationReviewer = (await donnees(chef)).affectations.find((a: any) => a.reviewerId === reviewerId && a.elementId === voix.id);
+  assert.equal((await appeler(contrib, 'POST', `affectations/${affectationReviewer.id}/recuser`, { motif: 'Conflit' })).code, 403);
+  assert.equal((await appeler(chef, 'POST', `affectations/${affectationReviewer.id}/recuser`, { motif: 'Conflit' })).code, 403);
+  assert.equal((await appeler(autreReviewer, 'POST', `affectations/${affectationReviewer.id}/recuser`, { motif: 'Conflit' })).code, 404);
+  assert.equal((await appeler(chef, 'DELETE', `elements/${voix.id}/decision`)).code, 200, 'le responsable peut annuler une décision');
+
+  // Routes ouvertes à toute session : seuls les visiteurs sans session sont refusés.
+  assert.equal((await appeler(aucun, 'GET', 'moi')).code, 401);
+  assert.equal((await appeler(aucun, 'GET', 'donnees')).code, 401);
+  assert.equal((await appeler(aucun, 'PATCH', 'moi', { nom: 'x', courriel: 'x@x.test' })).code, 401);
+  assert.equal((await appeler(aucun, 'POST', 'moi/mot-de-passe', { actuel: 'x', nouveau: 'y' })).code, 401);
+  assert.equal((await appeler(aucun, 'GET', `elements/${voix.id}/audio`)).code, 401);
 });

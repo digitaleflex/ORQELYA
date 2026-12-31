@@ -6,7 +6,7 @@ import type { Config } from './config.ts';
 
 export type Role = 'responsable' | 'reviewer' | 'contributeur';
 export type Membre = { id: string; nom: string; role: Role; espaceId: string };
-export const MOT_DE_PASSE_MIN = 10;
+export const MOT_DE_PASSE_MIN = 12;
 
 export const creerComptes = (base: Base, config: Config) => betterAuth({
   baseURL: config.urlPublique,

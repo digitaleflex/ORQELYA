@@ -30,7 +30,7 @@ export function compte({ api, moi, donnees, actualiser, relireCompte }) {
       dire('Mot de passe changé.');
     }),
   }, champ('pActuel', 'Mot de passe actuel', { type: 'password', required: true, maxLength: 128, autocomplete: 'current-password' }),
-  champ('pNouveau', 'Nouveau mot de passe', { type: 'password', required: true, minLength: 10, maxLength: 128, autocomplete: 'new-password', aide: '10 caractères au moins. Vos autres appareils seront déconnectés.' }),
+  champ('pNouveau', 'Nouveau mot de passe', { type: 'password', required: true, minLength: 12, maxLength: 128, autocomplete: 'new-password', aide: '12 caractères au moins. Vos autres appareils seront déconnectés.' }),
   alerte('', 'erreurSecret'), bouton('Changer le mot de passe', { type: 'submit', genre: 'contour' }));
 
   const accords = donnees.accords.filter((a) => a.contributeurId === moi.id && !a.retireLe);

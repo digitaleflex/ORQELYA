@@ -14,6 +14,7 @@ Ce répertoire rassemble la documentation stratégique, produit, métier, archit
 - [Atlas des schémas métier](02-domain/DOMAIN_DIAGRAMS.md) — vues conceptuelles, MCD, workflows, rémunération, datasets, droits et traçabilité.
 - [Dictionnaire conceptuel du domaine Data](02-domain/DATA_DICTIONARY.md) — entités, attributs conceptuels et cardinalités (décisions #3 à #11).
 - [Guide du premier test](05-operations/GUIDE_PREMIER_TEST.md) — essayer le prototype avec les trois rôles.
+- [Revue de sécurité OWASP ASVS niveau 1](05-operations/REVUE_SECURITE_ASVS_N1.md) — résultats, limites connues et relecture humaine à signer (#26).
 
 ## Domaines documentaires
 

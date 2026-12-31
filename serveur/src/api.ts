@@ -1,13 +1,13 @@
 // L'API. Chaque route vérifie le rôle, puis la règle métier, dans une transaction quand elle écrit.
 import { createHash, randomUUID } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
-import limiter from '@fastify/rate-limit';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import { tracer } from './audit.ts';
 import { transaction, type Base, type Client } from './base.ts';
 import { changerMotDePasse, creerInvitation, MOT_DE_PASSE_MIN, trouverMembre, type Comptes, type Membre, type Role } from './comptes.ts';
 import type { Config } from './config.ts';
 import { effacerVoixRetirees, type Copies } from './copies.ts';
+import { creerLimiteur, LIMITES, type Action, type Surcharges } from './limites.ts';
 import { formatAudio, type StockageVoix } from './voix.ts';
 import * as M from '../../interface/js/domaine.js';
 
@@ -16,7 +16,8 @@ export const TAILLE_MAX = 2_000_000;
 
 class Refus extends Error {
   code: number;
-  constructor(code: number, message: string) { super(message); this.code = code; }
+  delai: number | undefined;
+  constructor(code: number, message: string, delai?: number) { super(message); this.code = code; this.delai = delai; }
 }
 const EQUIPE: Role[] = ['reviewer', 'responsable'];
 const UUID = { type: 'string', format: 'uuid' } as const;
@@ -51,15 +52,28 @@ async function chargerInterface() {
   return fichiers;
 }
 
-export async function creerApi({ config, base, comptes, voix, copies }: Outils, options: { journal?: boolean; limite?: number } = {}) {
+export async function creerApi({ config, base, comptes, voix, copies }: Outils, options: { journal?: boolean; limite?: number; limites?: Surcharges } = {}) {
   const app = Fastify({
     logger: options.journal ? { redact: ['req.headers.cookie', 'req.headers.authorization'] } : false,
     trustProxy: (_adresse, saut) => saut < config.relais, // l'adresse du visiteur vient du relais HTTPS placé devant
     bodyLimit: 300_000,
     disableRequestLogging: true,
   });
-  await app.register(limiter, { global: false });
-  const essais = { config: { rateLimit: { max: options.limite ?? 10, timeWindow: '5 minutes' } } };
+  // Les tests qui passent `limite` relèvent toutes les limites ; `limites` affine ensuite par action.
+  const surcharges: Surcharges = {};
+  if (options.limite !== undefined) {
+    for (const action of Object.keys(LIMITES) as Action[]) {
+      surcharges[action] = { compte: options.limite, global: Math.max(LIMITES[action].global, options.limite * 10) };
+    }
+  }
+  for (const [action, valeurs] of Object.entries(options.limites ?? {})) {
+    surcharges[action as Action] = { ...surcharges[action as Action], ...valeurs };
+  }
+  const limiteur = creerLimiteur(surcharges);
+  const verifierLimite = (action: Action, req: FastifyRequest, membre?: Membre) => {
+    const refus = limiteur.verifier(action, membre ? membre.id : req.ip);
+    if (refus) throw new Refus(429, refus.message, refus.attenteSecondes);
+  };
 
   app.addHook('onRequest', async (req) => {
     // Une page d'un autre site ne peut pas agir avec la session de la personne.
@@ -67,11 +81,16 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
   });
   app.addHook('onSend', async (_req, rep) => {
     rep.header('X-Content-Type-Options', 'nosniff').header('Referrer-Policy', 'no-referrer').header('Content-Security-Policy', CSP)
-      .header('Permissions-Policy', 'microphone=(self), camera=(), geolocation=()');
+      .header('Permissions-Policy', 'microphone=(self), camera=(), geolocation=()')
+      .header('X-Frame-Options', 'DENY').header('Cross-Origin-Resource-Policy', 'same-origin');
+    if (config.urlPublique.startsWith('https://')) rep.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     if (!rep.hasHeader('Cache-Control')) rep.header('Cache-Control', 'no-store');
   });
   app.setErrorHandler((e: any, req, rep) => {
-    if (e instanceof Refus) return rep.code(e.code).send({ message: e.message });
+    if (e instanceof Refus) {
+      if (e.delai) rep.header('Retry-After', String(e.delai));
+      return rep.code(e.code).send({ message: e.message });
+    }
     if (e instanceof M.ErreurMetier) return rep.code(400).send({ message: e.message });
     if (e.validation) return rep.code(400).send({ message: 'Des informations manquent ou sont invalides.' });
     if (e.statusCode === 413) return rep.code(413).send({ message: 'Le fichier est trop lourd.' });
@@ -89,12 +108,20 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
     return h;
   };
   const poserCookies = (rep: FastifyReply, h: Headers) => { for (const c of h.getSetCookie()) rep.header('set-cookie', c); };
-  async function exiger(req: FastifyRequest, ...roles: Role[]): Promise<Membre> {
+  async function exiger(req: FastifyRequest, roles: Role | Role[] | undefined, action: Action): Promise<Membre> {
     const session = await comptes.api.getSession({ headers: entetes(req), query: { disableRefresh: true } });
     const membre = session && await trouverMembre(base, session.user.id);
     if (!membre) throw new Refus(401, 'Connectez-vous pour continuer.');
-    if (roles.length && !roles.includes(membre.role)) throw new Refus(403, 'Votre rôle ne permet pas cette action.');
+    const permises = roles === undefined ? null : Array.isArray(roles) ? roles : [roles];
+    if (permises && !permises.includes(membre.role)) throw new Refus(403, 'Votre rôle ne permet pas cette action.');
+    verifierLimite(action, req, membre);
     return membre;
+  }
+  async function verifierEspaceDisque() {
+    if (config.espaceDisqueMinOctets <= 0) return;
+    if (await voix.espaceLibre() < config.espaceDisqueMinOctets) {
+      throw new Refus(507, 'Le serveur n\'a plus assez d\'espace pour recevoir de nouvelles voix. Votre enregistrement reste gardé sur ce téléphone : réessayez plus tard ou prévenez le responsable.');
+    }
   }
   /** Écrit dans une transaction, puis signale aux pages ouvertes que les données ont changé. */
   async function ecrire<T>(action: (c: Client) => Promise<T>): Promise<T> {
@@ -122,14 +149,14 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
   // ---------- Comptes ----------
   app.get('/api/reglages', async () => ({ inscriptionOuverte: config.inscriptionOuverte, contact: config.contact }));
   app.get('/api/moi', async (req) => {
-    const { id, nom, role } = await exiger(req);
+    const { id, nom, role } = await exiger(req, undefined, 'lecture');
     const { rows: [{ email }] } = await base.query('select email from auth_user where id = $1', [id]);
     return { id, nom, role, courriel: email };
   });
   app.patch<{ Body: { nom: string; courriel: string; motDePasse?: string } }>('/api/moi', {
-    ...essais, schema: { body: corps({ nom: texte(40), courriel: texte(200), motDePasse: texte(128, 0) }, ['nom', 'courriel']) },
+    schema: { body: corps({ nom: texte(40), courriel: texte(200), motDePasse: texte(128, 0) }, ['nom', 'courriel']) },
   }, async (req) => {
-    const moi = await exiger(req);
+    const moi = await exiger(req, undefined, 'compte');
     const nom = req.body.nom.trim();
     const courriel = req.body.courriel.trim().toLowerCase();
     if (!nom) throw new Refus(400, 'Écrivez un nom ou un pseudonyme.');
@@ -155,9 +182,9 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
     return { ok: true };
   });
   app.post<{ Body: { actuel: string; nouveau: string } }>('/api/moi/mot-de-passe', {
-    ...essais, schema: { body: corps({ actuel: texte(128), nouveau: texte(128) }) },
+    schema: { body: corps({ actuel: texte(128), nouveau: texte(128) }) },
   }, async (req, rep) => {
-    const moi = await exiger(req);
+    const moi = await exiger(req, undefined, 'compte');
     const { actuel, nouveau } = req.body;
     if (nouveau.length < MOT_DE_PASSE_MIN) throw new Refus(400, `Le mot de passe doit contenir au moins ${MOT_DE_PASSE_MIN} caractères.`);
     try {
@@ -173,14 +200,18 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
     }
   });
   app.post<{ Body: { courriel: string; motDePasse: string } }>('/api/session', {
-    ...essais, schema: { body: corps({ courriel: texte(200), motDePasse: texte(128) }) },
+    schema: { body: corps({ courriel: texte(200), motDePasse: texte(128) }) },
   }, async (req, rep) => {
+    verifierLimite('session', req);
     const { courriel, motDePasse } = req.body;
     try {
       const { headers, response } = await comptes.api.signInEmail({
         body: { email: courriel.trim().toLowerCase(), password: motDePasse }, headers: entetes(req), returnHeaders: true,
       });
-      if (!await trouverMembre(base, response.user.id)) throw new Refus(403, 'Ce compte n\'est plus actif.');
+      if (!await trouverMembre(base, response.user.id)) {
+        await comptes.api.signOut({ headers, returnHeaders: true }).catch(() => {}); // ne pas laisser une session de compte désactivé
+        throw new Refus(403, 'Ce compte n\'est plus actif.');
+      }
       poserCookies(rep, headers);
       return { ok: true };
     } catch (e: any) {
@@ -189,6 +220,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
     }
   });
   app.delete('/api/session', async (req, rep) => {
+    verifierLimite('session', req);
     const { headers } = await comptes.api.signOut({ headers: entetes(req), returnHeaders: true });
     poserCookies(rep, headers);
     return { ok: true };
@@ -196,14 +228,16 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
 
   const invitationValable = 'code = $1 and expire_le > now() and utilisees < places';
   const PERIMEE = 'Cette invitation n\'est plus valable. Demandez un nouveau lien.';
-  app.post<{ Body: { code: string } }>('/api/invitation', { ...essais, schema: { body: corps({ code: texte(64) }) } }, async (req) => {
+  app.post<{ Body: { code: string } }>('/api/invitation', { schema: { body: corps({ code: texte(64) }) } }, async (req) => {
+    verifierLimite('invitation', req);
     const { rows } = await base.query(`select role, (select nom from membres where id = cree_par) as de from invitations where ${invitationValable}`, [req.body.code]);
     if (!rows[0]) throw new Refus(404, PERIMEE);
     return rows[0];
   });
   app.post<{ Body: { code?: string; nom: string; courriel: string; motDePasse: string } }>('/api/inscription', {
-    ...essais, schema: { body: corps({ code: texte(64), nom: texte(40), courriel: texte(200), motDePasse: texte(128) }, ['nom', 'courriel', 'motDePasse']) },
+    schema: { body: corps({ code: texte(64), nom: texte(40), courriel: texte(200), motDePasse: texte(128) }, ['nom', 'courriel', 'motDePasse']) },
   }, async (req, rep) => {
+    verifierLimite('inscription', req);
     const { code, motDePasse } = req.body;
     const nom = req.body.nom.trim();
     if (!nom) throw new Refus(400, 'Écrivez un nom ou un pseudonyme.');
@@ -243,7 +277,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
   app.post<{ Body: { role: Role; places: number } }>('/api/invitations', {
     schema: { body: corps({ role: { enum: ['responsable', 'reviewer', 'contributeur'] }, places: { type: 'integer', minimum: 1, maximum: 500 } }) },
   }, async (req, rep) => {
-    const moi = await exiger(req, 'responsable');
+    const moi = await exiger(req, 'responsable', 'invitation');
     const { role, places } = req.body;
     if (role !== 'contributeur' && places !== 1) throw new Refus(400, 'Une invitation de responsable ou de reviewer ne sert qu\'une fois.');
     const code = await ecrire(async (c) => {
@@ -254,7 +288,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
     return rep.code(201).send({ code });
   });
   app.delete<{ Params: { code: string } }>('/api/invitations/:code', async (req) => {
-    const moi = await exiger(req, 'responsable');
+    const moi = await exiger(req, 'responsable', 'invitation');
     await ecrire(async (c) => {
       const { rows: [inv] } = await c.query('update invitations set expire_le = now() where code = $1 and espace_id = $2 returning role',
         [req.params.code, moi.espaceId]);
@@ -263,7 +297,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
     return { ok: true };
   });
   app.delete<{ Params: { id: string } }>('/api/membres/:id', async (req) => {
-    const moi = await exiger(req, 'responsable');
+    const moi = await exiger(req, 'responsable', 'equipe');
     if (req.params.id === moi.id) throw new Refus(400, 'Vous ne pouvez pas désactiver votre propre compte.');
     await ecrire(async (c) => {
       const { rows: [m] } = await c.query(`select m.nom, a.role from membres m join appartenances a on a.membre_id = m.id
@@ -281,7 +315,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
   app.patch<{ Params: { id: string }; Body: { role: Role } }>('/api/membres/:id/role', {
     schema: { body: corps({ role: { enum: ['responsable', 'reviewer', 'contributeur'] } }) },
   }, async (req) => {
-    const moi = await exiger(req, 'responsable');
+    const moi = await exiger(req, 'responsable', 'equipe');
     if (req.params.id === moi.id) throw new Refus(400, 'Vous ne pouvez pas changer votre propre rôle.');
     await ecrire(async (c) => {
       const { rows: [m] } = await c.query(`select m.id, m.nom, a.role from membres m join appartenances a on a.membre_id = m.id
@@ -302,7 +336,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
 
   // Sans envoi de courriel, un responsable donne lui-même un nouveau mot de passe. Il n'est affiché qu'une fois.
   app.post<{ Params: { id: string } }>('/api/membres/:id/mot-de-passe', async (req) => {
-    const moi = await exiger(req, 'responsable');
+    const moi = await exiger(req, 'responsable', 'equipe');
     const motDePasse = await ecrire(async (c) => {
       const { rows: [m] } = await c.query(`select m.id, m.nom, a.role from membres m join appartenances a on a.membre_id = m.id
         where m.id = $1 and a.espace_id = $2 and m.desactive_le is null for update of m`, [req.params.id, moi.espaceId]);
@@ -318,7 +352,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
 
   // ---------- Lecture ----------
   app.get<{ Querystring: { depuis?: string } }>('/api/donnees', async (req, rep) => {
-    const moi = await exiger(req);
+    const moi = await exiger(req, undefined, 'lecture');
     const revision = `${moi.role}-${(await base.query('select last_value from revision')).rows[0].last_value}`;
     if (req.query.depuis === revision) return rep.code(204).send();
     const chef = moi.role === 'responsable';
@@ -474,7 +508,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
   app.post<{ Body: { titre: string; description: string; langue: string; prix: string; phrases: string; textesRelus: boolean; accordTexte: string } }>('/api/campagnes', {
     schema: { body: corps({ titre: texte(100, 0), description: texte(160, 0), langue: texte(40, 0), prix: texte(20, 0), phrases: texte(200_000, 0), textesRelus: { type: 'boolean' }, accordTexte: texte(5000, 0) }) },
   }, async (req, rep) => {
-    const moi = await exiger(req, 'responsable');
+    const moi = await exiger(req, 'responsable', 'campagne');
     const c = M.creerCampagne({ ...req.body, accordTexte: M.verifierTexteAccord(req.body.accordTexte) }, { id: randomUUID(), maintenant: new Date().toISOString() });
     await ecrire(async (t) => {
       await t.query(`insert into campagnes (id, espace_id, titre, langue, prix, devise, textes_relus, taches, accord_texte, cree_par, description, etat)
@@ -493,7 +527,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
   app.patch<{ Params: { id: string }; Body: { titre: string; description: string; langue: string; prix: string; phrases: string; textesRelus: boolean; accordTexte: string } }>('/api/campagnes/:id', {
     schema: { params: avecId, body: corps({ titre: texte(100, 0), description: texte(160, 0), langue: texte(40, 0), prix: texte(20, 0), phrases: texte(200_000, 0), textesRelus: { type: 'boolean' }, accordTexte: texte(5000, 0) }) },
   }, async (req) => {
-    const moi = await exiger(req, 'responsable');
+    const moi = await exiger(req, 'responsable', 'campagne');
     const c = M.creerCampagne({ ...req.body, accordTexte: M.verifierTexteAccord(req.body.accordTexte) }, { id: req.params.id, maintenant: new Date().toISOString() });
     await ecrire(async (t) => {
       const { rows: [camp] } = await t.query('select etat from campagnes where id = $1 and espace_id = $2 for update', [req.params.id, moi.espaceId]);
@@ -514,7 +548,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
   app.post<{ Params: { id: string }; Body: { etat: string } }>('/api/campagnes/:id/etat', {
     schema: { params: avecId, body: corps({ etat: { enum: M.ETATS_CAMPAGNE } }) },
   }, async (req) => {
-    const moi = await exiger(req, 'responsable');
+    const moi = await exiger(req, 'responsable', 'campagne');
     await ecrire(async (t) => {
       const { rows: [camp] } = await t.query('select etat, titre from campagnes where id = $1 and espace_id = $2 for update', [req.params.id, moi.espaceId]);
       if (!camp) throw new Refus(404, 'Cette campagne n\'existe pas.');
@@ -538,7 +572,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
       textesRelus: { type: 'boolean' }, accordTexte: texte(5000, 0), motif: texte(500), dateEffet: texte(40), effectiveFrom: texte(40),
     }, ['titre', 'description', 'langue', 'prix', 'phrases', 'textesRelus', 'accordTexte', 'motif']) },
   }, async (req, rep) => {
-    const moi = await exiger(req, 'responsable');
+    const moi = await exiger(req, 'responsable', 'campagne');
     const dateEffet = M.verifierDateEffet(req.body.dateEffet ?? req.body.effectiveFrom);
     const motif = req.body.motif.trim();
     if (!motif) throw new Refus(400, 'Indiquez le motif de la nouvelle version.');
@@ -563,7 +597,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
   app.post<{ Params: { id: string; versionId: string } }>('/api/campagnes/:id/versions/:versionId/approuver', {
     schema: { params: { type: 'object', required: ['id', 'versionId'], properties: { id: UUID, versionId: UUID } } },
   }, async (req) => {
-    const moi = await exiger(req, 'responsable');
+    const moi = await exiger(req, 'responsable', 'campagne');
     await ecrire(async (t) => {
       const { rows: [v] } = await t.query(`select v.id, v.statut, v.auteur_id, v.date_effet, v.numero, c.titre as campagne_titre
         from campagne_versions v join campagnes c on c.id = v.campagne_id
@@ -584,7 +618,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
   app.post<{ Params: { id: string }; Body: { reviewerId: string } }>('/api/campagnes/:id/reviewers', {
     schema: { params: avecId, body: corps({ reviewerId: texte(100) }) },
   }, async (req, rep) => {
-    const moi = await exiger(req, 'responsable');
+    const moi = await exiger(req, 'responsable', 'affectation');
     const { rows: [camp] } = await base.query('select cree_par from campagnes where id = $1 and espace_id = $2', [req.params.id, moi.espaceId]);
     if (!camp) throw new Refus(404, 'Cette campagne n\'existe pas.');
     if (camp.cree_par === req.body.reviewerId) throw new Refus(403, 'Le gestionnaire de la campagne ne peut pas être reviewer de sa campagne.');
@@ -625,7 +659,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
   app.post<{ Params: { id: string }; Body: { motif: string } }>('/api/affectations/:id/recuser', {
     schema: { params: avecId, body: corps({ motif: texte(500) }) },
   }, async (req) => {
-    const moi = await exiger(req, 'reviewer');
+    const moi = await exiger(req, 'reviewer', 'affectation');
     const motif = req.body.motif.trim();
     if (!motif) throw new Refus(400, 'Expliquez le conflit d\'intérêts.');
     await ecrire(async (c) => {
@@ -645,7 +679,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
   });
 
   app.post<{ Params: { id: string } }>('/api/campagnes/:id/accord', { schema: { params: avecId } }, async (req, rep) => {
-    const moi = await exiger(req, 'contributeur');
+    const moi = await exiger(req, 'contributeur', 'accord');
     await ecrire(async (c) => {
       // Le texte enregistré vient de la version des règles applicable, pas du navigateur.
       const { rows: [camp] } = await c.query('select etat, titre from campagnes where id = $1 and espace_id = $2 for share', [req.params.id, moi.espaceId]);
@@ -668,7 +702,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
 
   // Retrait : plus d'écoute ni d'export, et les fichiers sont effacés. Ce qui a déjà été accepté reste dû.
   app.delete<{ Params: { id: string } }>('/api/campagnes/:id/accord', { schema: { params: avecId } }, async (req) => {
-    const moi = await exiger(req, 'contributeur');
+    const moi = await exiger(req, 'contributeur', 'accord');
     await ecrire(async (c) => {
       const { rows: [camp] } = await c.query('select titre from campagnes where id = $1 and espace_id = $2', [req.params.id, moi.espaceId]);
       const { rowCount } = await c.query('update accords set retire_le = now() where campagne_id = $1 and contributeur_id = $2 and retire_le is null', [req.params.id, moi.id]);
@@ -683,7 +717,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
 
   // L'export est préparé dans le navigateur du responsable ; le serveur en garde la trace.
   app.post<{ Params: { id: string } }>('/api/campagnes/:id/export', { schema: { params: avecId } }, async (req) => {
-    const moi = await exiger(req, 'responsable');
+    const moi = await exiger(req, 'responsable', 'lecture');
     const enregistrements = await ecrire(async (c) => {
       const { rows: [camp] } = await c.query('select titre from campagnes where id = $1 and espace_id = $2 for share', [req.params.id, moi.espaceId]);
       if (!camp) throw new Refus(404, 'Cette campagne n\'existe pas.');
@@ -704,7 +738,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
     schema: { params: avecId, querystring: { type: 'object', required: ['campagne', 'tache', 'dureeMs', 'cretes'],
       properties: { campagne: UUID, tache: texte(10), ...audioQuery.properties } } },
   }, async (req, rep) => {
-    const moi = await exiger(req, 'contributeur');
+    const moi = await exiger(req, 'contributeur', 'envoi');
     const { campagne, tache, dureeMs, cretes } = req.query;
     const format = Buffer.isBuffer(req.body) && formatAudio(req.body);
     if (!format) throw new Refus(415, 'Ce format audio n\'est pas accepté.');
@@ -713,6 +747,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
       if (deja.rows[0].contributeur_id === moi.id) return { ok: true };
       throw new Refus(409, 'Cet enregistrement existe déjà.');
     }
+    await verifierEspaceDisque();
     const fichier = `${randomUUID()}.${format.ext}`;
     const revisionId = randomUUID();
     const sha256 = createHash('sha256').update(req.body).digest('hex');
@@ -760,7 +795,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
     bodyLimit: TAILLE_MAX,
     schema: { params: avecElementRevision, querystring: audioQuery },
   }, async (req, rep) => {
-    const moi = await exiger(req, 'contributeur');
+    const moi = await exiger(req, 'contributeur', 'envoi');
     const { id: elementId, revisionId } = req.params;
     const { dureeMs, cretes } = req.query;
     const format = Buffer.isBuffer(req.body) && formatAudio(req.body);
@@ -781,6 +816,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
     if (!M.campagneOuverte(fiche.rows[0].campagne_etat)) throw new Refus(409, M.messageCampagneNonOuverte(fiche.rows[0].campagne_etat));
     if (fiche.rows[0].retire_le) throw new Refus(409, 'Cette voix a été retirée.');
     if (!['rejete', 'a_corriger'].includes(fiche.rows[0].statut)) throw new Refus(409, 'Cette voix n\'est pas à corriger.');
+    await verifierEspaceDisque();
     const fichier = `${randomUUID()}.${format.ext}`;
     const sha256 = createHash('sha256').update(req.body).digest('hex');
     const cretesJson = JSON.stringify(cretes ? cretes.split(',').map(Number) : []);
@@ -827,7 +863,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
   });
 
   app.get<{ Params: { id: string } }>('/api/elements/:id/audio', { schema: { params: avecId } }, async (req, rep) => {
-    const moi = await exiger(req);
+    const moi = await exiger(req, undefined, 'audio');
     const { rows: [e] } = await base.query(`select r.id as revision_id, r.fichier, r.mime, e.contributeur_id
       from elements e join revisions r on r.id = e.revision_courante_id join campagnes c on c.id = e.campagne_id
       where e.id = $1 and c.espace_id = $2 and e.retire_le is null and r.fichier_efface_le is null`, [req.params.id, moi.espaceId]);
@@ -878,7 +914,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
   app.post<{ Params: { id: string }; Body: { accepte?: boolean; resultat?: string; motif?: string; revision?: string } }>('/api/elements/:id/decision', {
     schema: { params: avecId, body: corps({ accepte: { type: 'boolean' }, resultat: { enum: M.RESULTATS }, motif: texte(200, 0), revision: UUID }, []) },
   }, async (req) => {
-    const moi = await exiger(req);
+    const moi = await exiger(req, undefined, 'decision');
     if (moi.role === 'contributeur') throw new Refus(403, 'Votre rôle ne permet pas cette action.');
     await ecrire(async (c) => {
       const e = await verrouiller(c, req.params.id, moi, 'decider');
@@ -904,7 +940,7 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
     return { ok: true };
   });
   app.delete<{ Params: { id: string } }>('/api/elements/:id/decision', { schema: { params: avecId } }, async (req) => {
-    const moi = await exiger(req, ...EQUIPE);
+    const moi = await exiger(req, EQUIPE, 'decision');
     await ecrire(async (c) => {
       const e = await verrouiller(c, req.params.id, moi, 'annuler');
       if (e.statut === 'envoye') throw new Refus(409, 'Il n\'y a pas de décision à annuler.');
