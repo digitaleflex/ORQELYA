@@ -58,11 +58,20 @@ test('la migration 006 des révisions conserve les voix, décisions et retraits 
     await base.query(`insert into decisions (element_id, auteur_id, resultat, motif) values
       ($1, 'u2', 'accepte', null), ($2, 'u2', 'rejete', 'Bruit de fond')`, [e1, e2]);
 
-    assert.deepEqual(await migrer(base), ['006_revisions.sql']);
+    assert.deepEqual(await migrer(base), ['006_revisions.sql', '007_versions_regles.sql']);
     assert.deepEqual(await migrer(base), [], 'une migration ne se joue qu\'une fois');
 
     assert.deepEqual((await base.query('select count(*)::int as n from contributions')).rows[0], { n: 3 });
     assert.deepEqual((await base.query('select count(*)::int as n from revisions')).rows[0], { n: 3 });
+    const versions = (await base.query('select id, campagne_id, numero, prix, accord_texte, auteur_id, statut from campagne_versions')).rows;
+    assert.deepEqual(versions.map((v) => ({ campagneId: v.campagne_id, numero: v.numero, prix: v.prix, texte: v.accord_texte, auteur: v.auteur_id, statut: v.statut })),
+      [{ campagneId: campagne, numero: 1, prix: 100, texte: texteAccord, auteur: 'u1', statut: 'draft' }],
+      'chaque campagne existante reçoit sa version initiale');
+    const versionId = versions[0].id;
+    for (const table of ['contributions', 'elements', 'revisions', 'accords']) {
+      const resultat: { rows: Array<{ n: number }> } = await base.query(`select count(*)::int as n from ${table} where version_id is distinct from $1`, [versionId]);
+      assert.equal(resultat.rows[0].n, 0, `${table} rattachée à la version initiale`);
+    }
     assert.deepEqual((await base.query(`select count(*)::int as n from elements
       where contribution_id is null or revision_courante_id is null`)).rows[0], { n: 0 });
     assert.deepEqual((await base.query(`select count(distinct contribution_id)::int as n from elements`)).rows[0], { n: 3 },
@@ -102,8 +111,8 @@ test('la migration 006 des révisions conserve les voix, décisions et retraits 
     await assert.rejects(base.query(`insert into decisions (element_id, auteur_id, resultat) values ($1, 'u2', 'accepte')`, [e1]),
       /revision_id/, 'toute nouvelle décision désigne sa révision');
     await assert.rejects(base.query(`insert into revisions (id, element_id, numero, soumise_par, mime, duree_ms, octets, sha256,
-        cretes, fichier, statut, decide_le, est_courante)
-      values (gen_random_uuid(), $1, 2, 'u1', 'audio/webm', 1500, 300, $2, '[0.5]'::jsonb, 'bis.webm', 'accepte', now(), false)`, [e1, sha]),
+        cretes, fichier, statut, decide_le, est_courante, version_id)
+      values (gen_random_uuid(), $1, 2, 'u1', 'audio/webm', 1500, 300, $2, '[0.5]'::jsonb, 'bis.webm', 'accepte', now(), false, $3)`, [e1, sha, versionId]),
     /revisions_un_accepte/, 'un élément ne peut pas avoir deux révisions acceptées');
   } finally {
     if (base) await base.end();

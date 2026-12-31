@@ -42,6 +42,34 @@ export function verifierTransitionCampagne(de, vers) {
 export const campagneModifiable = (etat) => etat === 'draft' || etat === 'configured';
 export const campagneOuverte = (etat) => etat === 'open';
 
+// ---------- Versions des règles d'une campagne ----------
+export const STATUTS_VERSION = ['draft', 'pending_approval', 'approved', 'active', 'superseded'];
+export const LIBELLES_STATUTS_VERSION = {
+  draft: 'Brouillon', pending_approval: 'En attente d\'approbation', approved: 'Approuvée',
+  active: 'Active', superseded: 'Remplacée',
+};
+export const libelleStatutVersion = (statut) => LIBELLES_STATUTS_VERSION[statut] || statut;
+
+/** Une date d'effet doit être dans le futur : une règle ne s'applique pas dans le passé. */
+export function verifierDateEffet(date, maintenant = Date.now()) {
+  const temps = new Date(date).getTime();
+  if (!Number.isFinite(temps)) throw new ErreurMetier('Indiquez une date d\'effet valide.');
+  if (temps <= maintenant) throw new ErreurMetier('La date d\'effet doit être dans le futur.');
+  return new Date(temps).toISOString();
+}
+
+/** L'auteur d'une version ne peut pas l'approuver : un autre responsable le fait. */
+export const peutApprouverVersion = (version, moi) =>
+  Boolean(version && moi && version.statut === 'pending_approval' && version.auteurId !== moi.id && moi.role === 'responsable');
+
+/** Version approuvée (ou active) dont la date d'effet est atteinte, la plus récente. */
+export function versionApplicable(versions, campagneId, maintenant = Date.now()) {
+  const temps = new Date(maintenant).getTime();
+  return (versions || [])
+    .filter((v) => v.campagneId === campagneId && ['approved', 'active'].includes(v.statut) && new Date(v.dateEffet).getTime() <= temps)
+    .sort((a, b) => (new Date(b.dateEffet) - new Date(a.dateEffet)) || (b.numero - a.numero))[0] || null;
+}
+
 /** Message montré à la personne quand la campagne n'accepte plus d'accord ni de voix. */
 export function messageCampagneNonOuverte(etat) {
   if (etat === 'paused') return 'Cette campagne est en pause. Aucune nouvelle voix n\'est acceptée pour le moment.';
@@ -114,6 +142,7 @@ export function creerAccord(campagne, contributeur, maintenant) {
     id: idAccord(campagne.id, contributeur.id), campagneId: campagne.id,
     contributeurId: contributeur.id, contributeurNom: contributeur.nom,
     version: '1', texte: campagne.accordTexte, donneLe: maintenant,
+    ...(campagne.versionId !== undefined && { versionId: campagne.versionId }),
   };
 }
 
@@ -129,6 +158,7 @@ export function creerElement({ campagne, tacheId, contributeur, accord, audio },
     id, contributionId: id, revisionId, revisionNumero: 1, revisions: [],
     campagneId: campagne.id, tacheId, contributeurId: contributeur.id, contributeurNom: contributeur.nom,
     accordId: accord.id, prix: campagne.prix, devise: campagne.devise, statut: 'envoye', motif: null,
+    ...(campagne.versionId !== undefined && { versionId: campagne.versionId, versionNumero: campagne.versionNumero }),
     source: audio.source, mime: audio.mime, dureeMs: Math.round(audio.dureeMs), octets: audio.octets,
     sha256: audio.sha256, cretes: audio.cretes, creeLe: maintenant, effaceLe: null, decision: null,
   };
@@ -193,9 +223,13 @@ export function tachesRestantes(campagne, elements, contributeurId) {
 
 export const campagneDe = (donnees, id) => donnees.campagnes.find((c) => c.id === id);
 
-/** L'accord actif de cette personne pour cette campagne. */
-export const accordActif = (accords, campagneId, contributeurId) => accords
-  .find((a) => a.campagneId === campagneId && a.contributeurId === contributeurId && !a.retireLe);
+/**
+ * L'accord actif de cette personne pour cette campagne, valable pour la version des règles
+ * si elle est connue, ou pour un texte d'accord identique : changer le texte redemande l'accord.
+ */
+export const accordActif = (accords, campagneId, contributeurId, versionId, accordTexte) => accords
+  .find((a) => a.campagneId === campagneId && a.contributeurId === contributeurId && !a.retireLe
+    && (versionId === undefined || a.versionId === versionId || (accordTexte !== undefined && a.texte === accordTexte)));
 
 /**
  * La somme due est calculée à partir des éléments acceptés, même retirés ensuite : elle ne peut pas être comptée deux fois.
@@ -257,19 +291,26 @@ export function cellule(valeur) {
 /** Éléments acceptés dont la voix n'a pas été retirée. */
 export const exportables = (campagne, elements) => elements.filter((e) => e.campagneId === campagne.id && e.statut === 'accepte' && !e.retireLe);
 
-/** Lignes du jeu de données, sans le nom du contributeur. */
-export function lignesExport(campagne, elements, accords) {
-  const taches = new Map(campagne.taches.map((t) => [t.id, t]));
+/** Lignes du jeu de données, sans le nom du contributeur, avec la version des règles de chaque enregistrement. */
+export function lignesExport(campagne, elements, accords, versions = []) {
+  const tachesCampagne = new Map(campagne.taches.map((t) => [t.id, t]));
+  const parVersion = new Map((versions || []).map((v) => [v.id, v]));
   const parId = new Map(accords.map((a) => [a.id, a]));
   return exportables(campagne, elements)
     .map((e) => {
       const accord = parId.get(e.accordId);
+      const version = e.versionId ? parVersion.get(e.versionId) : null;
+      const taches = version && version.taches ? new Map(version.taches.map((t) => [t.id, t])) : tachesCampagne;
       const tache = taches.get(e.tacheId);
       if (!accord || !tache) throw new ErreurMetier(`Origine incomplète pour l'enregistrement ${e.id}.`);
+      const versionId = e.versionId || version?.id || '';
+      const numeroVersion = e.versionNumero ?? version?.numero ?? campagne.versionNumero ?? 1;
       return {
         fichier: e.effaceLe ? '' : `audio/${e.id}.${extension(e.mime)}`, enregistrement_id: e.id, campagne_id: campagne.id,
-        phrase_id: tache.id, texte: tache.texte, traduction: tache.traduction, langue: campagne.langue,
-        texte_relu: campagne.textesRelus ? 'oui' : 'non', contributeur_id: e.contributeurId, source: e.source,
+        regles_version: numeroVersion, regles_version_id: versionId,
+        phrase_id: tache.id, texte: tache.texte, traduction: tache.traduction,
+        langue: version?.langue ?? campagne.langue,
+        texte_relu: (version?.textesRelus ?? campagne.textesRelus) ? 'oui' : 'non', contributeur_id: e.contributeurId, source: e.source,
         duree_ms: e.dureeMs, type_audio: e.mime, sha256: e.sha256, enregistre_le: e.creeLe,
         accord_id: accord.id, accord_version: accord.version, accord_le: accord.donneLe,
         accepte_le: e.decision.le, prix: e.prix, devise: e.devise,
@@ -284,10 +325,11 @@ export function enCsv(lignes) {
 }
 
 /** Fichiers de l'export. `lireAudio(id)` renvoie les octets de l'enregistrement. */
-export async function preparerExport({ campagne, elements, accords }, lireAudio, maintenant) {
-  const lignes = lignesExport(campagne, elements, accords);
+export async function preparerExport({ campagne, elements, accords, versions = [] }, lireAudio, maintenant) {
+  const lignes = lignesExport(campagne, elements, accords, versions);
   if (!lignes.length) throw new ErreurMetier('Aucun enregistrement accepté à exporter.');
   const utiles = new Set(lignes.map((l) => l.accord_id));
+  const versionsUtilisees = new Set(lignes.map((l) => l.regles_version_id).filter(Boolean));
   const fichiers = [];
   for (const l of lignes) if (l.fichier) fichiers.push({ nom: l.fichier, octets: await lireAudio(l.enregistrement_id) });
   const texte = (s) => new TextEncoder().encode(s);
@@ -295,6 +337,13 @@ export async function preparerExport({ campagne, elements, accords }, lireAudio,
     format: 'orqelya/1', exporte_le: maintenant,
     ...(lignes.some((l) => !l.fichier) && { note: 'Les voix sans fichier ont été effacées après la revue, selon le mode choisi.' }),
     campagne: { id: campagne.id, titre: campagne.titre, langue: campagne.langue, textes_relus: campagne.textesRelus },
+    ...(versionsUtilisees.size > 0 && {
+      regles_versions: (versions || []).filter((v) => versionsUtilisees.has(v.id)).map((v) => ({
+        id: v.id, numero: v.numero, date_effet: v.dateEffet, prix: v.prix, devise: v.devise,
+        langue: v.langue, textes_relus: v.textesRelus, phrases: v.taches, accord_texte: v.accordTexte,
+        motif: v.motif,
+      })),
+    }),
     accords: accords.filter((a) => utiles.has(a.id))
       .map((a) => ({ id: a.id, contributeur_id: a.contributeurId, version: a.version, texte: a.texte, donne_le: a.donneLe })),
     enregistrements: lignes,

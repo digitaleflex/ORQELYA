@@ -89,6 +89,7 @@ npm test
 - Aucun essai sur un vrai téléphone, ni dans Safari.
 - Le modèle d'accord n'a pas été relu par un juriste.
 - Il faut une adresse électronique pour s'inscrire. L'application n'envoie aucun courriel et ne vérifie pas l'adresse.
-- Le moteur couvre le parcours de base. La spécification du domaine prévoit aussi les recours, les conflits d'intérêts, les paiements par lots et les versions de règles : ils ne sont pas encore là.
+- Les règles d'une campagne (phrases, prix, accord) sont versionnées et non rétroactives : une nouvelle version est proposée par un responsable, approuvée par un autre, puis s'applique à sa date d'effet. Changer le texte de l'accord redemande l'accord aux contributeurs.
+- Le moteur couvre le parcours de base. La spécification du domaine prévoit aussi les recours, les conflits d'intérêts et les paiements par lots : ils ne sont pas encore là.
 - L'application calcule les sommes dues. Elle ne paie pas et ne note pas les paiements faits.
 - L'export est préparé dans le navigateur du responsable. Au-delà de quelques milliers de voix, il faudra le faire sur le serveur.

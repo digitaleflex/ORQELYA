@@ -164,3 +164,55 @@ test('en pause ou terminée, aucune nouvelle voix ni accord, mais la revue et l\
   assert.match(M.messageCampagneNonOuverte('cancelled'), /annulée/);
   assert.match(M.messageCampagneNonOuverte('archived'), /archivée/);
 });
+
+test('une version des règles : date d\'effet future, approbation par un autre responsable', () => {
+  const maintenant = new Date(T).getTime();
+  assert.equal(M.verifierDateEffet('2027-01-01T00:00:00.000Z', maintenant), '2027-01-01T00:00:00.000Z');
+  assert.throws(() => M.verifierDateEffet('2026-12-30T09:00:00.000Z', maintenant), /futur/);
+  assert.throws(() => M.verifierDateEffet('pas une date', maintenant), /valide/);
+  const version = { id: 'v2', campagneId: 'k1', numero: 2, statut: 'pending_approval', auteurId: 'r1', dateEffet: '2027-01-01T00:00:00.000Z' };
+  assert.equal(M.peutApprouverVersion(version, { id: 'r1', role: 'responsable' }), false, 'l\'auteur ne s\'approuve pas');
+  assert.equal(M.peutApprouverVersion(version, { id: 'r2', role: 'responsable' }), true);
+  assert.equal(M.peutApprouverVersion(version, { id: 'r2', role: 'reviewer' }), false);
+  assert.equal(M.peutApprouverVersion({ ...version, statut: 'approved' }, { id: 'r2', role: 'responsable' }), false);
+  const versions = [
+    { ...version, statut: 'active', numero: 1, dateEffet: '2026-12-01T00:00:00.000Z' },
+    { ...version, statut: 'approved', numero: 2, dateEffet: '2027-01-01T00:00:00.000Z' },
+  ];
+  assert.equal(M.versionApplicable(versions, 'k1', new Date('2026-12-31T09:00:00.000Z').getTime()).numero, 1);
+  assert.equal(M.versionApplicable(versions, 'k1', new Date('2027-01-02T09:00:00.000Z').getTime()).numero, 2);
+  assert.equal(M.versionApplicable([{ ...versions[1], dateEffet: '2026-12-30T00:00:00.000Z', statut: 'pending_approval' }], 'k1', maintenant), null, 'version non approuvée non utilisée');
+});
+
+test('l\'accord vaut pour la version des règles et l\'export indique la version de chaque enregistrement', async () => {
+  const v1 = {
+    id: 'v1', campagneId: 'k1', numero: 1, statut: 'active', dateEffet: '2026-01-01T00:00:00.000Z', prix: 100, devise: 'XOF',
+    langue: 'fon', textesRelus: false, motif: 'initiale',
+    taches: [{ id: 't1', texte: 'un', traduction: 'one' }, { id: 't2', texte: 'deux', traduction: '' }],
+  };
+  const v2 = {
+    ...v1, id: 'v2', numero: 2, statut: 'approved', dateEffet: '2027-01-01T00:00:00.000Z', prix: 200,
+    langue: 'fr', textesRelus: true, motif: 'nouveau tarif',
+    taches: [{ id: 't1', texte: 'UN', traduction: 'ONE' }, { id: 't2', texte: 'DEUX', traduction: '' }],
+  };
+  const accord1 = { ...accord, versionId: 'v1', texte: 'Même texte d\'accord' };
+  const accord2 = { ...accord, id: 'accord-v2', versionId: 'v2', texte: 'Même texte d\'accord' };
+  assert.equal(M.accordActif([accord1], 'k1', 'c-1', 'v1'), accord1);
+  assert.equal(M.accordActif([accord1], 'k1', 'c-1', 'v2'), undefined, 'une autre version sans texte connu redemande l\'accord');
+  assert.equal(M.accordActif([accord1], 'k1', 'c-1', 'v2', 'Même texte d\'accord'), accord1, 'un texte identique garde l\'accord');
+  assert.equal(M.accordActif([accord1], 'k1', 'c-1', 'v2', 'Un autre texte d\'accord'), undefined, 'le changement de texte redemande l\'accord');
+  assert.equal(M.accordActif([accord1], 'k1', 'c-1'), accord1, 'sans version connue, l\'accord actif suffit');
+
+  const a1 = { ...oui(element('a', 't1')), versionId: 'v1', versionNumero: 1, accordId: accord1.id };
+  const a2 = { ...oui(element('b', 't2')), versionId: 'v2', versionNumero: 2, accordId: accord2.id };
+  const lignes = M.lignesExport({ ...campagne, versionId: 'v2', versionNumero: 2, versionApplicable: v2 }, [a1, a2], [accord1, accord2], [v1, v2]);
+  assert.deepEqual(lignes.map((l) => [l.enregistrement_id, l.regles_version, l.regles_version_id, l.texte, l.langue, l.texte_relu]), [
+    ['a', 1, 'v1', 'un', 'fon', 'non'],
+    ['b', 2, 'v2', 'DEUX', 'fr', 'oui'],
+  ]);
+  const fichiers = await M.preparerExport({ campagne, elements: [a1, a2], accords: [accord1, accord2], versions: [v1, v2] },
+    async () => new Uint8Array([1, 2, 3]), T);
+  const manifeste = JSON.parse(new TextDecoder().decode(fichiers[0].octets));
+  assert.deepEqual(manifeste.enregistrements.map((l) => l.regles_version), [1, 2]);
+  assert.deepEqual(manifeste.regles_versions.map((v) => [v.numero, v.prix, v.motif]), [[1, 100, 'initiale'], [2, 200, 'nouveau tarif']]);
+});

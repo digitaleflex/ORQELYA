@@ -13,7 +13,7 @@ export function campagnes({ donnees, moi }) {
   if (!visibles.length) return affiche('soleil', 'soleil', 'Bientôt des phrases à lire', 'Aucune campagne n\'est ouverte pour l\'instant. Revenez un peu plus tard.');
   const suivis = [...visibles].reverse().map((c) => {
     const restantes = M.tachesRestantes(c, donnees.elements, moi.id);
-    return { c, restantes, accord: M.accordActif(donnees.accords, c.id, moi.id), dernier: dansCampagne(donnees, moi, c).sort(recentes)[0]?.creeLe || '' };
+    return { c, restantes, accord: M.accordActif(donnees.accords, c.id, moi.id, c.versionId, c.accordTexte), dernier: dansCampagne(donnees, moi, c).sort(recentes)[0]?.creeLe || '' };
   });
   const reprise = suivis.filter((s) => M.campagneOuverte(s.c.etat) && s.accord && s.restantes.length).sort((a, b) => (a.dernier < b.dernier ? 1 : -1))[0];
   const autres = suivis.filter((s) => s !== reprise);
@@ -38,7 +38,7 @@ export function campagnes({ donnees, moi }) {
 export function accord({ donnees, moi, api, args, aller }) {
   const c = M.campagneDe(donnees, args[0]);
   if (!c) return null;
-  if (M.accordActif(donnees.accords, c.id, moi.id)) { aller(`studio/${c.id}`); return []; }
+  if (M.accordActif(donnees.accords, c.id, moi.id, c.versionId, c.accordTexte)) { aller(`studio/${c.id}`); return []; }
   if (!M.campagneOuverte(c.etat)) {
     return [h('a', { className: 'retour', href: '#campagnes' }, icone('retour'), 'Campagnes'),
       affiche('soleil', 'soleil', M.libelleEtatCampagne(c.etat), M.messageCampagneNonOuverte(c.etat), bouton('Voir mes voix', { href: '#mes-voix', genre: 'encre grand' }))];
@@ -84,7 +84,7 @@ export function studio(ctx) {
   if (prise && prise.campagneId !== c.id && !['reseau', 'envoi'].includes(prise.etat)) prise = null;
   if (!M.campagneOuverte(c.etat)) return campagneArretee(c);
   if (prise?.etat === 'reseau') return horsLigne();
-  if (!prise && !M.accordActif(donnees.accords, c.id, moi.id)) { aller(`campagnes/${c.id}`); return []; }
+  if (!prise && !M.accordActif(donnees.accords, c.id, moi.id, c.versionId, c.accordTexte)) { aller(`campagnes/${c.id}`); return []; }
   const restantes = M.tachesRestantes(c, donnees.elements, moi.id);
   const tache = (prise && c.taches.find((t) => t.id === prise.tacheId)) || restantes.find((t) => t.id === args[1]) || restantes[0];
   if (!tache) return fini(ctx, c);

@@ -79,7 +79,7 @@ before(async () => {
     COPIE_S3_URL: `http://127.0.0.1:${(s3.address() as any).port}/seau`, COPIE_S3_CLE_ID: 'id', COPIE_S3_CLE_SECRETE: 'secret', COPIE_MOT_DE_CHIFFREMENT: 'c'.repeat(40),
   });
   base = ouvrirBase(config.baseDeDonnees);
-  assert.equal((await migrer(base)).length, 6);
+  assert.equal((await migrer(base)).length, 7);
   assert.equal((await migrer(base)).length, 0, 'une migration ne se joue qu\'une fois');
   outils = { config, base, comptes: creerComptes(base, config), voix: await voixSurDisque(dossier), copies: creerCopies(config) };
   app = await creerApi(outils, { limite: 1000 });
@@ -371,9 +371,90 @@ test('révisions : demander une correction, enregistrer une nouvelle prise, une 
   { nombre: 2, total: 300 });
 
   // La base refuse une seconde révision acceptée pour le même élément.
-  await assert.rejects(base.query(`insert into revisions (id, element_id, numero, soumise_par, mime, duree_ms, octets, sha256, cretes, fichier, statut, decide_le, est_courante)
-    select gen_random_uuid(), element_id, numero + 10, soumise_par, mime, duree_ms, octets, sha256, cretes, gen_random_uuid()::text, 'accepte', now(), false
+  await assert.rejects(base.query(`insert into revisions (id, element_id, numero, soumise_par, mime, duree_ms, octets, sha256, cretes, fichier, statut, decide_le, est_courante, version_id)
+    select gen_random_uuid(), element_id, numero + 10, soumise_par, mime, duree_ms, octets, sha256, cretes, gen_random_uuid()::text, 'accepte', now(), false, version_id
     from revisions where element_id = $1 and statut = 'accepte' limit 1`, [un.id]), /revisions_un_accepte/);
+});
+
+test('versions des règles : proposition, approbation distincte, non-rétroactivité, accord et immutabilité', async () => {
+  const second = await inscrire(await inviter('responsable'), 'chef2');
+  const vera = await inscrire(await inviter('contributeur'), 'vera');
+  const id = await creerCampagne('Campagne versionnée', 'Un\nDeux\nTrois');
+  await ouvrir(id);
+  assert.equal((await appeler(vera, 'POST', `campagnes/${id}/accord`)).code, 201);
+  const un = await envoyer(vera, 't1', randomUUID(), webm(), id);
+  assert.equal(un.code, 201);
+  let d = await donnees(chef);
+  const e1 = d.elements.find((e: any) => e.id === un.id);
+  assert.equal(e1.versionNumero, 1);
+  assert.ok(e1.versionId);
+  assert.equal(e1.prix, 150);
+  const v1Id = e1.versionId;
+  assert.equal((await appeler(juge, 'POST', `elements/${un.id}/decision`, { accepte: true, motif: '' })).code, 200);
+
+  const accord2 = `${ACCORD} Version deux du texte pour les nouveaux envois.`;
+  const champs2 = { titre: 'Campagne versionnée', description: 'V2', langue: 'fon', prix: '300', phrases: 'Un\nDeux\nTrois', textesRelus: false, accordTexte: accord2, motif: 'Nouveau tarif et nouvel accord' };
+  assert.equal((await appeler(chef, 'POST', `campagnes/${id}/versions`, { ...champs2, dateEffet: new Date(Date.now() - 60000).toISOString() })).code, 400, 'date passée refusée');
+  assert.equal((await appeler(juge, 'POST', `campagnes/${id}/versions`, { ...champs2, dateEffet: new Date(Date.now() + 2500).toISOString() })).code, 403, 'seul un responsable propose');
+  const proposition = await appeler(chef, 'POST', `campagnes/${id}/versions`, { ...champs2, dateEffet: new Date(Date.now() + 2500).toISOString() });
+  assert.equal(proposition.code, 201, JSON.stringify(proposition.corps));
+  const v2Id = proposition.corps.id;
+  assert.equal((await appeler(chef, 'POST', `campagnes/${id}/versions/${v2Id}/approuver`)).code, 403, 'l\'auteur ne peut pas approuver sa version');
+  assert.equal((await appeler(second, 'POST', `campagnes/${id}/versions/${v2Id}/approuver`)).code, 200);
+
+  // Avant la date d'effet, l'ancienne version s'applique encore.
+  d = await donnees(chef);
+  assert.equal(d.campagnes.find((c: any) => c.id === id).prix, 150, 'version future pas encore appliquée');
+  const version2 = d.versions.find((v: any) => v.id === v2Id);
+  assert.equal(version2.statut, 'approved');
+  assert.equal(version2.approuvePar, (await appeler(second, 'GET', 'moi')).corps.id);
+  await new Promise((r) => setTimeout(r, 2900));
+  d = await donnees(chef);
+  assert.equal(d.campagnes.find((c: any) => c.id === id).prix, 300);
+  assert.equal(d.campagnes.find((c: any) => c.id === id).versionId, v2Id);
+
+  // Le texte de l'accord a changé : l'ancien accord ne vaut plus pour les nouveaux envois.
+  const bloque = await envoyer(vera, 't2', randomUUID(), webm(), id);
+  assert.equal(bloque.code, 409);
+  assert.match(bloque.corps.message, /accord a changé/);
+  assert.equal((await appeler(vera, 'POST', `campagnes/${id}/accord`)).code, 201);
+  const deux = await envoyer(vera, 't2', randomUUID(), webm(), id);
+  assert.equal(deux.code, 201, JSON.stringify(deux.corps));
+
+  d = await donnees(chef);
+  const e2 = d.elements.find((e: any) => e.id === deux.id);
+  assert.equal(e2.versionNumero, 2);
+  assert.equal(e2.prix, 300);
+  const e1Apres = d.elements.find((e: any) => e.id === un.id);
+  assert.equal(e1Apres.versionNumero, 1);
+  assert.equal(e1Apres.prix, 150, 'le prix de l\'ancien enregistrement ne change pas');
+  assert.equal((await appeler(chef, 'POST', `elements/${deux.id}/decision`, { accepte: true, motif: '' })).code, 200);
+  const total = (await donnees(chef)).elements.filter((e: any) => e.campagneId === id && e.statut === 'accepte').reduce((t: number, e: any) => t + e.prix, 0);
+  assert.equal(total, 450, 'changer le prix ne modifie pas les sommes déjà dues');
+
+  // Changer seulement le prix ne redemande pas l'accord : son texte n'a pas changé.
+  const champs3 = { ...champs2, prix: '400', motif: 'Prix seulement' };
+  const proposition3 = await appeler(chef, 'POST', `campagnes/${id}/versions`, { ...champs3, dateEffet: new Date(Date.now() + 2500).toISOString() });
+  assert.equal(proposition3.code, 201, JSON.stringify(proposition3.corps));
+  assert.equal((await appeler(second, 'POST', `campagnes/${id}/versions/${proposition3.corps.id}/approuver`)).code, 200);
+  await new Promise((r) => setTimeout(r, 2900));
+  const trois = await envoyer(vera, 't3', randomUUID(), webm(), id);
+  assert.equal(trois.code, 201, JSON.stringify(trois.corps));
+  d = await donnees(chef);
+  const e3 = d.elements.find((e: any) => e.id === trois.id);
+  assert.equal(e3.versionNumero, 3);
+  assert.equal(e3.prix, 400);
+  assert.equal(d.elements.find((e: any) => e.id === un.id).prix, 150);
+  const totalApres = d.elements.filter((e: any) => e.campagneId === id && e.statut === 'accepte').reduce((t: number, e: any) => t + e.prix, 0);
+  assert.equal(totalApres, 450, 'le nouveau prix n\'a pas changé les sommes déjà dues');
+
+  // Une version utilisée ne se modifie ni ne s'efface, même en SQL.
+  await assert.rejects(base.query('update campagne_versions set prix = 999 where id = $1', [v1Id]), /utilisée/);
+  await assert.rejects(base.query('delete from campagne_versions where id = $1', [v1Id]), /efface/);
+  assert.equal((await base.query('select prix from campagne_versions where id = $1', [v1Id])).rows[0].prix, 150);
+  await assert.rejects(base.query(`insert into campagne_versions (campagne_id, numero, titre, description, langue, prix, devise, textes_relus, taches, accord_texte, auteur_id, motif, date_effet, statut)
+    select campagne_id, numero + 1, titre, description, langue, prix, devise, textes_relus, taches, accord_texte, auteur_id, 'passé', now() - interval '1 day', 'pending_approval'
+    from campagne_versions where id = $1`, [v1Id]), /passé/);
 });
 
 test('la dernière place d\'un lien ne sert qu\'à une personne', async () => {
@@ -516,9 +597,12 @@ test('la migration transforme les campagnes existantes en campagnes ouvertes', a
   } finally { await client.end(); }
   const pool = ouvrirBase(url.href);
   try {
-    assert.deepEqual(await migrer(pool), ['005_etats_campagnes.sql', '006_revisions.sql']);
+    assert.deepEqual(await migrer(pool), ['005_etats_campagnes.sql', '006_revisions.sql', '007_versions_regles.sql']);
     const { rows: [camp] } = await pool.query(`select etat from campagnes where id = '00000000-0000-0000-0000-000000000001'`);
     assert.equal(camp.etat, 'open');
+    const { rows: [version] } = await pool.query(`select numero, statut, prix, accord_texte from campagne_versions
+      where campagne_id = '00000000-0000-0000-0000-000000000001'`);
+    assert.deepEqual(version, { numero: 1, statut: 'active', prix: 100, accord_texte: ACCORD });
     const { rows: hist } = await pool.query(`select precedent, etat, auteur_id from campagne_etats where campagne_id = '00000000-0000-0000-0000-000000000001'`);
     assert.deepEqual(hist, [{ precedent: null, etat: 'open', auteur_id: null }]);
     const { rows: [tables] } = await pool.query(`select

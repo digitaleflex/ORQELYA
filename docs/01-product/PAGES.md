@@ -39,7 +39,8 @@ Le responsable a aussi les trois pages du reviewer.
 | Vue d'ensemble | `#apercu` | Voir ce qui attend et ce qui est dû |
 | Campagnes | `#campagnes` | Suivre toutes les campagnes |
 | Nouvelle campagne | `#campagnes/nouvelle` | Écrire les phrases, le prix et l'accord |
-| Une campagne | `#campagnes/ID` | Suivre chaque phrase, exporter |
+| Une campagne | `#campagnes/ID` | Suivre chaque phrase, approuver une version, exporter |
+| Nouvelle version | `#campagnes/version/ID` | Proposer des phrases, un prix, un accord et une date d'effet |
 | Sommes dues | `#sommes` | Voir combien est dû à chacun |
 | Équipe | `#equipe` | Inviter, désactiver un compte, donner un nouveau mot de passe |
 
@@ -61,6 +62,7 @@ Chaque rôle a la page **Compte** (`#compte`) : profil, mot de passe, et accords
 |---|---|
 | Donner son avis | [#17](https://github.com/digitaleflex/ORQELYA/issues/17) |
 | Changer l'état d'une campagne | [#20](https://github.com/digitaleflex/ORQELYA/issues/20) |
+| Versionner les règles d'une campagne | [#21](https://github.com/digitaleflex/ORQELYA/issues/21) |
 | Corriger une voix à la demande du reviewer | [#19](https://github.com/digitaleflex/ORQELYA/issues/19) |
 | Affecter les reviewers | [#22](https://github.com/digitaleflex/ORQELYA/issues/22) |
 | Historique des actions | [#24](https://github.com/digitaleflex/ORQELYA/issues/24) |

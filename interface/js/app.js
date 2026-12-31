@@ -21,7 +21,7 @@ const PAGES = {
   },
   reviewer: { 'a-verifier': file, 'ecoute/': ecoute, decisions, compte: monCompte },
   responsable: {
-    apercu: { vue: R.apercu, titre: 'Vue d\'ensemble' }, campagnes: { vue: R.campagnes, titre: 'Campagnes' }, 'campagnes/nouvelle': { vue: R.creation, titre: 'Nouvelle campagne', fixe: true }, 'campagnes/modifier/': { vue: R.modification, titre: 'Modifier la campagne', fixe: true }, 'campagnes/': { vue: R.campagne, titre: 'Campagne' }, sommes: { vue: R.sommes, titre: 'Sommes dues' }, equipe: { vue: R.equipe, titre: 'Équipe' }, compte: monCompte,
+    apercu: { vue: R.apercu, titre: 'Vue d\'ensemble' }, campagnes: { vue: R.campagnes, titre: 'Campagnes' }, 'campagnes/nouvelle': { vue: R.creation, titre: 'Nouvelle campagne', fixe: true }, 'campagnes/modifier/': { vue: R.modification, titre: 'Modifier la campagne', fixe: true }, 'campagnes/version/': { vue: R.nouvelleVersion, titre: 'Nouvelle version', fixe: true }, 'campagnes/': { vue: R.campagne, titre: 'Campagne' }, sommes: { vue: R.sommes, titre: 'Sommes dues' }, equipe: { vue: R.equipe, titre: 'Équipe' }, compte: monCompte,
     'a-verifier': file, 'ecoute/': ecoute, decisions,
   },
 };

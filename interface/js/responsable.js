@@ -41,7 +41,7 @@ export function campagnes({ donnees }) {
 
 const sonsGardes = (d) => (d.conserverVoix ? 'Un fichier ZIP avec les sons acceptés, les phrases, les durées, les accords et les décisions.' : 'Un fichier ZIP avec les phrases, les durées, les accords et les décisions. Les sons y sont seulement s\'ils n\'ont pas encore été effacés, une heure après la décision.');
 let tousVisibles = false;
-export function campagne({ donnees, api, args, actualiser }) {
+export function campagne({ donnees, api, args, actualiser, moi }) {
   const c = M.campagneDe(donnees, args[0]);
   if (!c) return null;
   const miens = deCampagne(donnees, c);
@@ -49,6 +49,7 @@ export function campagne({ donnees, api, args, actualiser }) {
   const recues = n.accepte + n.envoye + n.a_corriger + n.rejete;
   const dues = M.sommesDues(miens);
   const retires = donnees.accords.filter((a) => a.campagneId === c.id && a.retireLe);
+  const versions = (donnees.versions || []).filter((v) => v.campagneId === c.id);
   const libelle = M.libelleEtatCampagne(c.etat);
   const actionEtat = (vers, texte, genre = 'contour') => bouton(texte, {
     id: `etat-${vers}`, genre,
@@ -63,6 +64,7 @@ export function campagne({ donnees, api, args, actualiser }) {
   });
   const actions = [];
   if (M.campagneModifiable(c.etat)) actions.push(bouton('Modifier', { href: `#campagnes/modifier/${c.id}`, genre: 'contour', i: 'refaire', id: 'modifier' }));
+  if (['open', 'paused'].includes(c.etat)) actions.push(bouton('Nouvelle version', { href: `#campagnes/version/${c.id}`, genre: 'contour', i: 'plus', id: 'nouvelle-version' }));
   if (c.etat === 'draft') actions.push(actionEtat('configured', 'Marquer comme configurée', 'encre'));
   if (c.etat === 'configured') actions.push(actionEtat('open', 'Ouvrir la campagne', 'encre'));
   if (c.etat === 'open') { actions.push(actionEtat('paused', 'Mettre en pause')); actions.push(actionEtat('completed', 'Terminer')); }
@@ -91,6 +93,13 @@ export function campagne({ donnees, api, args, actualiser }) {
       h('th', { scope: 'row' }, fon(c, t.texte), h('small', {}, t.traduction), h('span', { className: 'tel' }, barre(t))), h('td', { className: 'pc large' }, barre(t)), h('td', { className: 'num' }, h('b', {}, String(t.accepte))), h('td', { className: 'num pc' }, String(t.envoye)), h('td', { className: 'num pc' }, String(t.a_corriger)), h('td', { className: 'num pc' }, String(t.rejete)))))),
     retires.length > 0 && h('section', { className: 'carte', id: 'retraits' }, h('h2', {}, 'Accords retirés'), h('p', { className: 'doux' }, 'Ces voix sont effacées de la plateforme et sortent des prochains exports. Supprimez-les aussi des exports déjà transmis.'),
       h('ul', { className: 'lignes' }, retires.map((a) => h('li', {}, h('span', { className: 'txt' }, h('b', {}, a.contributeurNom), h('small', {}, `contributeur_id : ${a.contributeurId}`)), h('span', { className: 'doux' }, jour(a.retireLe)))))),
+    carte('Règles et versions', versions.length ? h('ul', { className: 'lignes', id: 'versions' }, versions.map((v) => h('li', {},
+      h('span', { className: 'txt' }, h('b', {}, `Version ${v.numero} · ${M.libelleStatutVersion(v.statut)}`),
+        h('small', {}, `${v.auteurNom || 'Système'} · effet le ${jour(v.dateEffet)}${v.approuveParNom ? ` · approuvée par ${v.approuveParNom}` : ''}${v.motif ? ` · ${v.motif}` : ''}`)),
+      M.peutApprouverVersion(v, moi) && bouton('Approuver', { genre: 'encre', id: `approuver-${v.id}`, clic: (ev) => essayer(async () => {
+        const b = ev.currentTarget; b.disabled = true;
+        try { await api.approuverVersion(c.id, v.id); dire(`Version ${v.numero} approuvée.`); } finally { b.disabled = false; }
+      }) })))) : h('p', { className: 'doux' }, 'Les versions des règles apparaîtront ici.')),
     carte('Historique', historique.length ? h('ul', { className: 'lignes', id: 'historique' }, historique) : h('p', { className: 'doux' }, 'Aucun changement enregistré.')),
     carte('L\'export', h('p', { className: 'doux' }, sonsGardes(donnees)), !retires.length && h('p', { className: 'doux' }, 'Aucun accord retiré sur cette campagne.'))];
 }
@@ -98,7 +107,7 @@ export function campagne({ donnees, api, args, actualiser }) {
 async function exporter(b, c, elements, donnees, api) {
   b.disabled = true;
   try {
-    const fichiers = await M.preparerExport({ campagne: c, elements, accords: donnees.accords }, api.lireAudio, new Date().toISOString());
+    const fichiers = await M.preparerExport({ campagne: c, elements, accords: donnees.accords, versions: donnees.versions || [] }, api.lireAudio, new Date().toISOString());
     const slug = c.titre.normalize('NFD').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase().slice(0, 40);
     const lien = h('a', { href: URL.createObjectURL(new Blob([M.creerZip(fichiers)], { type: 'application/zip' })), download: `orqelya-${slug || 'export'}.zip` });
     lien.click();
@@ -193,6 +202,51 @@ export function modification({ donnees, api, aller, args }) {
       h('p', { className: 'doux' }, 'Une campagne ne se modifie plus une fois ouverte.')];
   }
   return vueFormulaireCampagne({ donnees, api, aller, campagne: c });
+}
+
+/** Une nouvelle version des règles ne s'applique qu'après sa date d'effet, et un autre responsable l'approuve. */
+export function nouvelleVersion({ donnees, api, aller, args }) {
+  const c = M.campagneDe(donnees, args[0]);
+  if (!c) return null;
+  const retour = h('a', { className: 'retour', href: `#campagnes/${c.id}` }, icone('retour'), c.titre);
+  if (!['open', 'paused'].includes(c.etat)) {
+    return [retour, h('h1', {}, 'Nouvelle version'), h('p', { className: 'doux' }, 'Une nouvelle version s\'ajoute à une campagne ouverte ou en pause.')];
+  }
+  const demain = new Date(Date.now() + 24 * 3600 * 1000);
+  const dateParDefaut = new Date(demain.getTime() - demain.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  const relus = h('input', { type: 'checkbox', id: 'vRelus', checked: Boolean(c.textesRelus) });
+  const valider = bouton('Proposer la version', { type: 'submit', genre: 'grand', id: 'proposer-version' });
+  const champs = () => {
+    const valeurDate = $('vDateEffet').value;
+    return {
+      titre: $('vTitre').value, description: $('vDescription').value, langue: $('vLangue').value, prix: $('vPrix').value,
+      phrases: $('vPhrases').value, textesRelus: relus.checked, accordTexte: $('vAccord').value, motif: $('vMotif').value,
+      dateEffet: valeurDate ? new Date(valeurDate).toISOString() : '',
+    };
+  };
+  const form = h('form', {
+    className: 'pile', id: 'formVersion', noValidate: true,
+    oninput: () => montrerErreur(''),
+    onsubmit: async (ev) => {
+      ev.preventDefault();
+      valider.disabled = true;
+      try {
+        await api.proposerVersion(c.id, champs());
+        dire('Nouvelle version proposée. Un autre responsable doit l\'approuver.');
+        aller(`campagnes/${c.id}`);
+      } catch (e) { montrerErreur(e.message); valider.disabled = false; }
+    },
+  },
+  carte('La nouvelle version', champ('vTitre', 'Titre', { value: c.titre, maxLength: 100, autocomplete: 'off' }),
+    champ('vDescription', 'Présentation, en une phrase', { value: c.description || '', maxLength: 160, autocomplete: 'off' }),
+    h('div', { className: 'duo' }, champ('vLangue', 'Langue', { value: c.langue, maxLength: 40, autocomplete: 'off' }), champ('vPrix', 'Prix par voix acceptée', { value: String(c.prix), inputMode: 'numeric', autocomplete: 'off', suffixe: 'FCFA' }))),
+  carte('Les phrases à lire', champ('vPhrases', '', { zone: true, rows: 6, value: phrasesDe(c), placeholder: 'Awanu kaka | Merci beaucoup', aide: 'Une phrase par ligne. Ajoutez la traduction après une barre verticale.' }),
+    h('label', { className: 'case' }, relus, h('span', {}, 'Un locuteur de cette langue a relu ces phrases'))),
+  carte('L\'accord des contributeurs', champ('vAccord', 'Texte de l\'accord', { zone: true, rows: 7, maxLength: 5000, value: c.accordTexte, aide: 'Si le texte change, les contributeurs devront donner leur accord de nouveau pour les nouveaux envois.' })),
+  carte('Le motif et la date d\'effet', champ('vMotif', 'Motif du changement', { value: '', maxLength: 500, autocomplete: 'off', required: true }),
+    champ('vDateEffet', 'Date d\'effet', { type: 'datetime-local', value: dateParDefaut, required: true, aide: 'Dans le futur. Les enregistrements déjà envoyés gardent la version précédente.' })),
+  alerte(), h('div', {}, valider));
+  return [retour, h('h1', {}, 'Nouvelle version'), h('p', { className: 'doux' }, `Version ${Math.max(0, ...(donnees.versions || []).filter((v) => v.campagneId === c.id).map((v) => v.numero)) + 1} des règles de ${c.titre}.`), form];
 }
 
 export function sommes({ donnees }) {

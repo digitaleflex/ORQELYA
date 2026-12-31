@@ -48,6 +48,8 @@ export function ouvrirApi() {
     },
     creerCampagne: async (champs) => (await ecrire('POST', 'campagnes', champs)).id,
     modifierCampagne: (id, champs) => ecrire('PATCH', `campagnes/${id}`, champs),
+    proposerVersion: async (id, champs) => (await ecrire('POST', `campagnes/${id}/versions`, champs)).id,
+    approuverVersion: (id, versionId) => ecrire('POST', `campagnes/${id}/versions/${versionId}/approuver`),
     changerEtatCampagne: (id, etat) => ecrire('POST', `campagnes/${id}/etat`, { etat }),
     donnerAccord: (campagne) => ecrire('POST', `campagnes/${campagne.id}/accord`),
     retirerAccord: (campagneId) => ecrire('DELETE', `campagnes/${campagneId}/accord`),

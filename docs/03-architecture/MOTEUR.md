@@ -40,6 +40,7 @@ stateDiagram-v2
 | Règle | Où elle est garantie |
 |---|---|
 | Pas d'envoi sans accord actif pour cette campagne | API, avec un verrou pendant l'envoi et la correction |
+| Un accord vaut pour une version des règles ; changer son texte redemande l'accord | Contrainte de la base et API |
 | Un seul élément actif par personne et par phrase | Contrainte de la base |
 | Le prix est figé à l'envoi | Colonne de l'élément et de sa contribution |
 | Chaque décision désigne la révision exacte examinée | Colonne de la base |
@@ -51,7 +52,11 @@ stateDiagram-v2
 | Une campagne suit `draft → configured → open → paused → completed`, plus `cancelled` et `archived` | Règles du parcours, API et base |
 | Aucun accord, envoi ou correction tant que la campagne n'est pas ouverte | Règles du parcours et API |
 | La pause ou la fin bloque les nouvelles voix et les corrections, pas la revue ni l'export | API et règles du parcours |
-| Une campagne se modifie seulement avant son ouverture | API |
+| Une campagne se modifie seulement avant son ouverture ; ensuite une nouvelle version à date d'effet future, approuvée par un autre responsable | API et règles du parcours |
+| Une version utilisée ne se modifie ni ne s'efface, même en SQL ; une date d'effet passée est refusée | Déclencheur dans la base |
+| Chaque contribution, élément, révision et accord garde la version des règles de son envoi | Colonnes de la base, reprises à la migration |
+| L'export indique la version des règles de chaque enregistrement | Règles du parcours |
+| Changer le prix ne modifie aucune somme déjà due | Prix figé sur l'élément et version propre à chaque envoi |
 | L'historique des états d'une campagne ne se modifie pas | Déclencheur dans la base |
 | L'historique des décisions ne se modifie pas | Déclencheur dans la base |
 | Une somme n'est comptée qu'une fois | Calcul à partir des éléments acceptés |
@@ -65,7 +70,6 @@ L'écran bloque aussi la décision avant la fin de l'écoute. C'est une aide au 
 
 | Sujet | Aujourd'hui | Attendu | Issue |
 |---|---|---|---|
-| Règles | Fixes après la création | Versions immuables et non rétroactives (#9) | [#21](https://github.com/digitaleflex/ORQELYA/issues/21) |
 | Revue | Tous les reviewers voient tout, et le responsable peut décider dans sa campagne | Affectation, et exclusion du gestionnaire (#10) | [#22](https://github.com/digitaleflex/ORQELYA/issues/22) |
 | Personne concernée | Toujours le contributeur | Personne, base juridique et consentement séparés (#5) | [#23](https://github.com/digitaleflex/ORQELYA/issues/23) |
 | Traces | Décisions seulement | Toute action sensible | [#24](https://github.com/digitaleflex/ORQELYA/issues/24) |
