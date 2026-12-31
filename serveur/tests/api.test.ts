@@ -114,7 +114,7 @@ before(async () => {
     COPIE_S3_URL: `http://127.0.0.1:${(s3.address() as any).port}/seau`, COPIE_S3_CLE_ID: 'id', COPIE_S3_CLE_SECRETE: 'secret', COPIE_MOT_DE_CHIFFREMENT: 'c'.repeat(40),
   });
   base = ouvrirBase(config.baseDeDonnees);
-  assert.equal((await migrer(base)).length, 14);
+  assert.equal((await migrer(base)).length, 15);
   assert.equal((await migrer(base)).length, 0, 'une migration ne se joue qu\'une fois');
   const voix = await voixSurDisque(dossier);
   const controles = creerControles({ base, config, voix });
@@ -838,7 +838,9 @@ test('la migration transforme les campagnes existantes en campagnes ouvertes', a
   } finally { await client.end(); }
   const pool = ouvrirBase(url.href);
   try {
-    assert.deepEqual(await migrer(pool), ['005_etats_campagnes.sql', '006_revisions.sql', '007_versions_regles.sql', '008_affectations_reviewers.sql', '009_audit.sql', '010_controles_audio.sql', '011_workspaces.sql', '012_finance.sql', '013_double_revue.sql', '014_feedback.sql']);
+    assert.deepEqual(await migrer(pool), ['005_etats_campagnes.sql', '006_revisions.sql', '007_versions_regles.sql', '008_affectations_reviewers.sql', '009_audit.sql', '010_controles_audio.sql', '011_workspaces.sql', '012_finance.sql', '013_double_revue.sql', '014_feedback.sql', '015_identite.sql']);
+    assert.equal((await pool.query(`select "emailVerified" from auth_user where id = 'u1'`)).rows[0].emailVerified, true,
+      'un compte existant reste utilisable quand la vérification du courriel est activée');
     assert.deepEqual((await pool.query('select version, seuils->>\'saturationDb\' as saturation from versions_controles_audio')).rows,
       [{ version: '1', saturation: '-0.1' }]);
     const { rows: [camp] } = await pool.query(`select etat, initiateur_type from campagnes where id = '00000000-0000-0000-0000-000000000001'`);
@@ -1034,7 +1036,7 @@ test('limites d\'usage : par compte et globales, message clair et prise gardée 
     `elements/${randomUUID()}?campagne=${camp}&tache=${tache}&dureeMs=1500&cretes=0.1`, webm(), { 'content-type': 'audio/webm' });
 
   // Par compte : le premier envoi passe, le deuxième est refusé sans écrire de fichier, un autre compte passe.
-  const parCompte = await creerApi(outils, { limite: 1000, limites: { envoi: { compte: 1, global: 100, fenetreMs: 120 } } });
+  const parCompte = await creerApi(outils, { limite: 1000, limites: { envoi: { compte: 1, global: 100, fenetreMs: 1000 } } });
   assert.equal((await envoiSur(parCompte, a)).code, 201);
   const fichiersAvant = (await readdir(dossier)).length;
   const bloque = await envoiSur(parCompte, a);
@@ -1045,7 +1047,7 @@ test('limites d\'usage : par compte et globales, message clair et prise gardée 
   assert.equal((await readdir(dossier)).length, fichiersAvant, 'un envoi refusé pour limite ne laisse pas de fichier');
   assert.equal((await envoiSur(parCompte, b)).code, 201, 'la limite est propre à chaque compte');
   assert.equal((await appelerSur(parCompte, a, 'GET', 'donnees')).code, 200, 'les autres actions ne sont pas bloquées');
-  await new Promise((r) => setTimeout(r, 160));
+  await new Promise((r) => setTimeout(r, 1100));
   assert.equal((await envoiSur(parCompte, a, 't2')).code, 201, 'la fenêtre passée, le compte peut de nouveau envoyer');
   await parCompte.close();
 

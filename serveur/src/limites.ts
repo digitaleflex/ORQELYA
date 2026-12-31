@@ -3,7 +3,7 @@
 // pour l'instance unique d'aujourd'hui et se remettent à zéro au redémarrage.
 export type Action =
   | 'inscription' | 'session' | 'invitation' | 'compte' | 'equipe' | 'campagne'
-  | 'affectation' | 'accord' | 'envoi' | 'decision' | 'recours' | 'lecture' | 'audio' | 'controle' | 'paiement' | 'avis';
+  | 'affectation' | 'accord' | 'envoi' | 'decision' | 'recours' | 'lecture' | 'audio' | 'controle' | 'paiement' | 'avis' | 'identite';
 
 export type Limite = { compte: number; global: number; fenetreMs: number };
 export type Surcharges = Partial<Record<Action, Partial<Limite>>>;
@@ -28,6 +28,7 @@ export const LIMITES: Record<Action, Limite> = {
   controle: { compte: 120, global: 1000, fenetreMs: 5 * MINUTE },
   paiement: { compte: 600, global: 5000, fenetreMs: 5 * MINUTE },
   avis: { compte: 10, global: 100, fenetreMs: 5 * MINUTE },
+  identite: { compte: 5, global: 50, fenetreMs: 10 * MINUTE },
 };
 
 /** Le début du message est propre à l'action ; le délai restant est ajouté par le limiteur. */
@@ -48,6 +49,7 @@ const MESSAGES: Record<Action, string> = {
   controle: 'Trop de demandes de contrôle du son en peu de temps.',
   paiement: 'Trop d\'opérations de paiement en peu de temps.',
   avis: 'Trop d\'avis envoyés en peu de temps.',
+  identite: 'Trop de demandes de lien par e-mail en peu de temps.',
 };
 
 export type RefusLimite = { message: string; attenteSecondes: number };

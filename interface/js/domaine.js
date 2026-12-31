@@ -585,6 +585,8 @@ export const LIBELLES_ACTIONS_AUDIT = {
   'compte.inscription': 'Compte créé',
   'compte.modifie': 'Profil modifié',
   'compte.mot_de_passe': 'Mot de passe changé',
+  'compte.mot_de_passe_retrouve': 'Mot de passe retrouvé par e-mail',
+  'compte.courriel_verifie': 'Adresse e-mail vérifiée',
   'membre.mot_de_passe_reinitialise': 'Mot de passe réinitialisé',
   'membre.desactive': 'Compte désactivé',
   'membre.role_modifie': 'Rôle modifié',
@@ -634,7 +636,7 @@ export function resumeAudit(evenement) {
   const campagne = d.campagne || '';
   const morceaux = (...parts) => parts.filter(Boolean).join(' · ');
   switch (evenement?.action) {
-    case 'invitation.creee': return `${libelleRole(d.role)}, ${quantite(d.places, 'place')}`;
+    case 'invitation.creee': return `${libelleRole(d.role)}, ${quantite(d.places, 'place')}${d.parCourriel ? ', par e-mail' : ''}`;
     case 'invitation.annulee':
     case 'invitation.utilisee': return libelleRole(d.role);
     case 'compte.inscription': return `${libelleRole(d.role)}${d.parInvitation ? ', par invitation' : ''}`;

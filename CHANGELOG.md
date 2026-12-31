@@ -17,7 +17,9 @@ Ce journal suit une structure simple inspirée de Keep a Changelog. Dans la mesu
 - Trace en ajout seul des actions sensibles, signalement des exports au serveur et page Historique pour le responsable (#24).
 - Limites d'usage par compte et globales pour chaque action, seuil d'espace disque avant envoi, Dependabot et analyse CodeQL (#26).
 - Contrôles du son sur le serveur avec FFmpeg et pg-boss : durée, silence, volume et saturation mesurés en arrière-plan, résultats versionnés et alertes montrées au reviewer ; un fichier illisible est refusé avec un motif clair (#27).
+- Envoi SMTP facultatif réglé par variables d'environnement : vérification de l'adresse par lien valable 30 minutes, nouveau mot de passe par lien à usage unique qui ferme les autres sessions, réponse identique que l'adresse ait un compte ou non, et invitation par e-mail en gardant le lien à copier ; sans SMTP, l'application garde son fonctionnement manuel (#25). Le service d'envoi reste à choisir et à créer par l'équipe.
 
 ### Sécurité
 
 - Relecture OWASP ASVS niveau 1 documentée dans [`docs/05-operations/REVUE_SECURITE_ASVS_N1.md`](docs/05-operations/REVUE_SECURITE_ASVS_N1.md) : en-têtes renforcés, mot de passe de 12 caractères minimum, dépendance de limitation d'essais maison, et critère de relecture par une personne nommée encore à remplir.
+- Liens de vérification et de nouveau mot de passe valables 30 minutes ; le lien de nouveau mot de passe ne sert qu'une fois et ferme les autres sessions (#25).

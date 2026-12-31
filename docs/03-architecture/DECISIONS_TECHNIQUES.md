@@ -23,7 +23,7 @@ Pour changer une décision, ne réécrivez pas l'ancienne : marquez-la *remplac�
 ## 3. Comptes et droits
 
 - **Décision :** Better Auth dans l'application, avec une adresse e-mail, un mot de passe et une session par cookie. Le rôle est rangé par espace. L'inscription libre ne crée qu'un compte contributeur ; les autres rôles entrent par invitation.
-- **Conséquences :** les comptes restent dans notre base. L'envoi d'e-mails manque encore ([#25](https://github.com/digitaleflex/ORQELYA/issues/25)). Les rôles détaillés de la spécification viendront avec [#22](https://github.com/digitaleflex/ORQELYA/issues/22) et [#33](https://github.com/digitaleflex/ORQELYA/issues/33).
+- **Conséquences :** les comptes restent dans notre base. L'envoi d'e-mails passe par SMTP, réglé par `SMTP_URL` et `SMTP_EXPEDITEUR` ([#25](https://github.com/digitaleflex/ORQELYA/issues/25)) ; sans ces variables, l'application garde son fonctionnement manuel, et le service d'envoi reste à choisir et à créer par l'équipe. Les rôles détaillés de la spécification viendront avec [#22](https://github.com/digitaleflex/ORQELYA/issues/22) et [#33](https://github.com/digitaleflex/ORQELYA/issues/33).
 
 ## 4. Stockage des voix
 

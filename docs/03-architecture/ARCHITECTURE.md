@@ -25,6 +25,7 @@ La ligne en pointillés n'est utilisée que si les voix sont conservées, ce qui
 | Règles du parcours | `interface/js/domaine.js` | Règles partagées par le navigateur et le serveur |
 | API et droits | `serveur/src/api.ts` | Vérifie la session, le rôle et la règle métier à chaque demande |
 | Comptes | `serveur/src/comptes.ts` | Better Auth, invitations, mots de passe |
+| Courriels | `serveur/src/courriel.ts` | Envoi SMTP facultatif : vérification, nouveau mot de passe, invitations |
 | Audit | `serveur/src/audit.ts` | Trace en ajout seul des actions sensibles |
 | Voix | `serveur/src/voix.ts`, `revue-courte.ts`, `copies.ts` | Fichiers, effacement après la revue, copie de secours |
 | Contrôles du son | `serveur/src/controles.ts` | Mesures FFmpeg en arrière-plan avec pg-boss, résultats versionnés |

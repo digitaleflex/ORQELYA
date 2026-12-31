@@ -1,6 +1,6 @@
 // Mon compte : profil, mot de passe, accords donnés et déconnexion.
 import * as M from './domaine.js';
-import { $, alerte, bouton, carte, champ, dire, essayer, h, jour, montrerErreur } from './dom.js';
+import { $, alerte, bouton, carte, champ, dire, essayer, h, icone, jour, montrerErreur } from './dom.js';
 
 export function compte({ api, moi, donnees, actualiser, relireCompte }) {
   const envoi = (id, action) => async (ev) => {
@@ -56,8 +56,15 @@ export function compte({ api, moi, donnees, actualiser, relireCompte }) {
     });
     return h('li', {}, h('span', { className: 'txt' }, h('b', {}, M.campagneDe(donnees, a.campagneId)?.titre || ''), h('small', {}, `Donné le ${jour(a.donneLe)}`)), b);
   };
+  const verifier = moi.courrielVerifie === false
+    ? h('div', {}, h('p', { className: 'avis' }, icone('alerte'), h('span', {}, 'Votre adresse e-mail n\'est pas encore vérifiée.')),
+      bouton('Renvoyer le lien de vérification', { genre: 'contour', clic: (ev) => essayer(async () => {
+        ev.currentTarget.disabled = true;
+        try { await api.renvoyerVerification(); dire('Lien de vérification envoyé.'); } finally { ev.currentTarget.disabled = false; }
+      }) }))
+    : null;
   return [h('h1', {}, 'Mon compte'),
-    h('div', { className: 'colonnes' }, carte('Profil', profil), carte('Mot de passe', secret),
+    h('div', { className: 'colonnes' }, carte('Profil', profil, verifier), carte('Mot de passe', secret),
       moi.role === 'contributeur' && carte('Mes accords', h('p', { className: 'doux' }, accords.length
         ? 'Le retrait efface vos voix de la campagne. Les sommes déjà acceptées vous restent dues.' : 'Vous n\'avez pas d\'accord en cours.'), h('ul', { className: 'lignes' }, accords.map(retirer))),
       carte('Votre avis', h('p', { className: 'doux' }, 'Dites ce qui marche et ce qui bloque, en moins d\'une minute. Vous verrez exactement ce qui part avec votre texte.'),

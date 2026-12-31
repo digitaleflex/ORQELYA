@@ -4,6 +4,7 @@ import { creerComptes, preparerPremierResponsable } from './comptes.ts';
 import { lireConfig } from './config.ts';
 import { creerControles } from './controles.ts';
 import { copierVoix, creerCopies, effacerVoixRetirees, retrouverVoix } from './copies.ts';
+import { creerEnvoyeur } from './courriel.ts';
 import { terminerRevues } from './revue-courte.ts';
 import { preparerDossier, voixSurDisque } from './voix.ts';
 
@@ -16,13 +17,15 @@ const voix = await voixSurDisque(config.dossierVoix);
 const copies = creerCopies(config);
 let journalControles = (_message: string) => {};
 const controles = creerControles({ base, config, voix, journal: (message) => journalControles(message) });
-const outils = { base, voix, copies, controles };
-const app = await creerApi({ config, comptes: creerComptes(base, config), ...outils }, { journal: true });
+const courriel = creerEnvoyeur(config.smtp);
+const outils = { base, voix, copies, controles, courriel };
+const app = await creerApi({ config, comptes: creerComptes(base, config, courriel), ...outils }, { journal: true });
 journalControles = (message) => app.log.info(message);
 await controles.demarrer();
 
 const responsable = await preparerPremierResponsable(base, config.codeInstallation);
 if (!responsable && !config.codeInstallation) app.log.warn('Aucun responsable : ajoutez la variable CODE_INSTALLATION puis redéployez.');
+if (!courriel) app.log.info('Aucun envoi de courriel : réglez SMTP_URL et SMTP_EXPEDITEUR pour activer les liens et invitations par e-mail.');
 if (!config.conserverVoix) app.log.info('Mode sans conservation : chaque voix est effacée après sa revue.');
 else if (!copies) app.log.warn('Aucune copie de secours des voix : les réglages COPIE_S3 sont vides.');
 await app.listen({ port: config.port, host: '0.0.0.0' });

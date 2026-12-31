@@ -58,7 +58,7 @@ test('la migration 006 des révisions conserve les voix, décisions et retraits 
     await base.query(`insert into decisions (element_id, auteur_id, resultat, motif) values
       ($1, 'u2', 'accepte', null), ($2, 'u2', 'rejete', 'Bruit de fond')`, [e1, e2]);
 
-    assert.deepEqual(await migrer(base), ['006_revisions.sql', '007_versions_regles.sql', '008_affectations_reviewers.sql', '009_audit.sql', '010_controles_audio.sql', '011_workspaces.sql', '012_finance.sql', '013_double_revue.sql', '014_feedback.sql']);
+    assert.deepEqual(await migrer(base), ['006_revisions.sql', '007_versions_regles.sql', '008_affectations_reviewers.sql', '009_audit.sql', '010_controles_audio.sql', '011_workspaces.sql', '012_finance.sql', '013_double_revue.sql', '014_feedback.sql', '015_identite.sql']);
     assert.deepEqual(await migrer(base), [], 'une migration ne se joue qu\'une fois');
 
     assert.deepEqual((await base.query('select count(*)::int as n from contributions')).rows[0], { n: 3 });

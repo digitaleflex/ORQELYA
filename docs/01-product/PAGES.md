@@ -10,7 +10,11 @@ Liste des pages de la première version, avec leur rôle et leur adresse. Elles 
 | Créer un compte | `#inscription` | Devenir contributeur, si l'inscription est ouverte |
 | Invitation | `#invitation=CODE` | Créer un compte avec le rôle prévu par le lien |
 | Connexion | `#connexion` | Entrer dans son compte |
-| Mot de passe oublié | `#oublie` | Savoir qui contacter, car aucun e-mail n'est envoyé |
+| Mot de passe oublié | `#oublie` | Demander un lien par e-mail si SMTP est réglé ; sinon savoir qui contacter |
+| Nouveau mot de passe | `#mot-de-passe/JETON` | Choisir un nouveau mot de passe avec un lien valable 30 minutes, à usage unique |
+| Vérifier mon adresse e-mail | `#verifier-courriel/JETON` | Ouvrir le lien reçu après la création du compte |
+
+Avec le réglage SMTP, la page **Mot de passe oublié** répond la même chose que l'adresse ait un compte ou non. Sans SMTP, elle affiche seulement le contact du responsable, comme avant.
 
 ## Contributeur
 
@@ -71,5 +75,4 @@ Le bouton « Donner mon avis » est aussi proposé à la fin d'une campagne, dan
 | Changer l'état d'une campagne | [#20](https://github.com/digitaleflex/ORQELYA/issues/20) |
 | Versionner les règles d'une campagne | [#21](https://github.com/digitaleflex/ORQELYA/issues/21) |
 | Corriger une voix à la demande du reviewer | [#19](https://github.com/digitaleflex/ORQELYA/issues/19) |
-| Retrouver son mot de passe par e-mail | [#25](https://github.com/digitaleflex/ORQELYA/issues/25) |
 | Recours, lots de paiement, datasets et versions | [#34](https://github.com/digitaleflex/ORQELYA/issues/34) à [#38](https://github.com/digitaleflex/ORQELYA/issues/38) |

@@ -492,7 +492,7 @@ const lienDe = (code) => `${location.origin}/#invitation=${code}`;
 async function copier(texte) { try { await navigator.clipboard.writeText(texte); dire('Copié.'); } catch { dire('La copie a échoué. Sélectionnez le texte à la main.'); } }
 
 export function quitterEquipe() { secret = null; gere = null; confirme = false; }
-export function equipe({ donnees, moi, api, actualiser }) {
+export function equipe({ donnees, moi, api, actualiser, reglages }) {
   const { membres, invitations } = donnees;
   const agir = (action) => (ev) => essayer(async () => { const b = ev.currentTarget; b.disabled = true; try { await action(); } finally { b.disabled = false; } });
   const actions = (m) => {
@@ -506,10 +506,22 @@ export function equipe({ donnees, moi, api, actualiser }) {
   };
   return [h('h1', {}, 'Équipe'),
     donnees.conserverVoix && !donnees.copieDeSecours && h('p', { className: 'avis' }, icone('alerte'), h('span', {}, 'Les voix n\'ont pas de copie de secours hors du serveur. Réglez-la avant une vraie collecte.')),
-    h('section', { className: 'inviter f-hibiscus' }, h('div', {}, h('h2', {}, 'Inviter quelqu\'un'), h('fieldset', {}, h('legend', {}, 'Rôle'), Object.entries(ROLES).map(([k, nom]) => h('label', {}, h('input', { type: 'radio', name: 'role', id: `role-${k}`, value: k, checked: k === role, onchange: () => { role = k; secret = null; actualiser(); } }), nom))),
-      h('p', {}, role === 'contributeur' ? `Un seul lien sert à ${PLACES} personnes.` : 'Un lien sert à une seule personne.')),
-    secret ? h('div', { className: 'lien' }, h('p', { className: 'fort' }, secret.titre), h('div', {}, h('code', { id: 'aTransmettre' }, secret.texte), bouton('Copier', { genre: 'encre', i: 'copie', clic: () => copier(secret.texte) })))
-      : bouton('Créer le lien', { id: 'inviter', genre: 'encre grand', clic: agir(async () => { secret = { titre: 'Lien à envoyer, valable 14 jours', texte: lienDe(await api.inviter(role, role === 'contributeur' ? PLACES : 1)) }; actualiser(); }) })),
+    h('section', { className: 'inviter f-hibiscus' },
+      h('div', {},
+        h('h2', {}, 'Inviter quelqu\'un'),
+        h('fieldset', {}, h('legend', {}, 'Rôle'), Object.entries(ROLES).map(([k, nom]) => h('label', {}, h('input', { type: 'radio', name: 'role', id: `role-${k}`, value: k, checked: k === role, onchange: () => { role = k; secret = null; actualiser(); } }), nom))),
+        h('p', {}, role === 'contributeur' ? `Un seul lien sert à ${PLACES} personnes.` : 'Un lien sert à une seule personne.'),
+        reglages?.envoiCourriel && h('div', {}, champ('invitationCourriel', 'Adresse e-mail (facultatif)', {
+          type: 'email', maxLength: 200, autocomplete: 'off', placeholder: 'personne@exemple.com',
+          aide: 'Envoie le lien par e-mail. Le lien reste affiché pour le copier aussi.',
+        }))),
+      secret ? h('div', { className: 'lien' }, h('p', { className: 'fort' }, secret.titre), h('div', {}, h('code', { id: 'aTransmettre' }, secret.texte), bouton('Copier', { genre: 'encre', i: 'copie', clic: () => copier(secret.texte) })))
+        : bouton('Créer le lien', { id: 'inviter', genre: 'encre grand', clic: agir(async () => {
+          const courriel = $('invitationCourriel')?.value.trim() || undefined;
+          const reponse = await api.inviter(role, role === 'contributeur' ? PLACES : 1, courriel);
+          secret = { titre: reponse.envoye ? 'Lien envoyé par e-mail, à copier aussi' : 'Lien à envoyer, valable 14 jours', texte: lienDe(reponse.code) };
+          actualiser();
+        }) })),
     invitations.length > 0 && carte('Liens actifs', h('ul', { className: 'lignes' }, invitations.map((i) => h('li', {}, h('span', { className: 'txt' }, h('b', {}, ROLES[i.role]), h('small', {}, `${pluriel(i.places - i.utilisees, 'place')}, jusqu'au ${jour(i.expireLe)}`)),
       bouton('Copier', { genre: 'texte', clic: () => copier(lienDe(i.code)) }), bouton('Annuler', { genre: 'texte danger', clic: agir(() => api.annulerInvitation(i.code)) }))))),
     carte(pluriel(membres.length, 'membre'), tableau(['Nom', { titre: 'Rôle', classe: 'pc' }, { titre: 'Adresse e-mail', classe: 'pc' }, h('span', { className: 'cache' }, 'Actions')], membres.flatMap((m) => [h('tr', {},

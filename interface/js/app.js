@@ -18,7 +18,7 @@ const recoursRevue = { vue: V.recours, titre: 'Recours' };
 const monCompte = { vue: compte, titre: 'Mon compte', fixe: true };
 const monAvis = { vue: A.avis, titre: 'Donner mon avis', fixe: true };
 const PAGES = {
-  public: { accueil: { vue: P.accueil, titre: 'Donnez votre voix au fon' }, inscription: { vue: P.inscription, titre: 'Créer un compte' }, connexion: { vue: P.connexion, titre: 'Connexion' }, oublie: { vue: P.oublie, titre: 'Mot de passe oublié' }, invitation: { vue: P.invitation, titre: 'Invitation' } },
+  public: { accueil: { vue: P.accueil, titre: 'Donnez votre voix au fon' }, inscription: { vue: P.inscription, titre: 'Créer un compte' }, connexion: { vue: P.connexion, titre: 'Connexion' }, oublie: { vue: P.oublie, titre: 'Mot de passe oublié', fixe: true }, invitation: { vue: P.invitation, titre: 'Invitation' }, 'mot-de-passe/': { vue: P.nouveauMotDePasse, titre: 'Nouveau mot de passe', fixe: true }, 'verifier-courriel/': { vue: P.verifierCourriel, titre: 'Vérifier mon adresse e-mail', fixe: true } },
   contributeur: {
     campagnes: { vue: C.campagnes, titre: 'Campagnes' }, 'campagnes/': { vue: C.accord, titre: 'Votre accord', fixe: true }, 'studio/': { vue: C.studio, titre: 'Studio', pleine: true }, 'mes-voix': { vue: C.mesVoix, titre: 'Mes voix' }, gains: { vue: C.gains, titre: 'Mes gains' }, compte: monCompte, avis: monAvis, 'avis/': monAvis,
   },
@@ -35,7 +35,7 @@ const NAV = {
 };
 
 const api = ouvrirApi();
-let reglages = { inscriptionOuverte: false, contact: null };
+let reglages = { inscriptionOuverte: false, contact: null, envoiCourriel: false };
 let moi = null;
 let donnees = null;
 let invitation = null;
@@ -62,9 +62,10 @@ function dessinerCoque(role, adresse) {
 }
 
 function afficher() {
-  const role = moi ? moi.role : 'public';
-  if (moi && !donnees) return;
   let adresse = decodeURIComponent(location.hash.slice(1));
+  const lienPublic = adresse.startsWith('mot-de-passe/') || adresse.startsWith('verifier-courriel/');
+  const role = moi && !lienPublic ? moi.role : 'public';
+  if (moi && !donnees && !lienPublic) return;
   if (adresse.startsWith('invitation=')) adresse = invitation ? 'invitation' : '';
   const accueil = Object.keys(PAGES[role])[0];
   // Après la connexion, ou à la racine, chacun arrive sur sa première page.
@@ -76,8 +77,8 @@ function afficher() {
   const ctx = { api, moi, donnees, reglages, invitation, code: invitation?.code, args: trouvee?.args || [], entrer, relireCompte, aller, actualiser: afficher };
   const contenu = trouvee?.page.vue(ctx) ?? affiche('soleil', 'soleil', 'Cette page n\'existe pas', moi ? 'Le lien est peut-être incomplet. Vos données sont toujours là.' : 'Le lien est peut-être incomplet.', bouton('Revenir à l\'accueil', { href: `#${accueil}`, genre: 'encre grand' }));
   if (Array.isArray(contenu) && !contenu.length) return; // la page a renvoyé vers une autre
-  const pleine = !moi || !trouvee || trouvee.page.pleine;
-  document.body.className = moi ? `role-${role}${pleine ? ' pleine' : ''}` : 'publique';
+  const pleine = !moi || lienPublic || !trouvee || trouvee.page.pleine;
+  document.body.className = moi && !lienPublic ? `role-${role}${pleine ? ' pleine' : ''}` : 'publique';
   document.title = `${trouvee?.page.titre || 'Page introuvable'} · ORQELYA`;
   const cible = document.activeElement?.id;
   $('coque').hidden = pleine;
@@ -87,8 +88,10 @@ function afficher() {
   peindre();
 }
 const redessiner = () => { // de nouvelles données sont arrivées
-  const page = moi && trouver(moi.role, decodeURIComponent(location.hash.slice(1)))?.page;
-  if (page?.fixe && affichee === decodeURIComponent(location.hash.slice(1))) return;
+  const adresse = decodeURIComponent(location.hash.slice(1));
+  const publique = !moi || adresse.startsWith('mot-de-passe/') || adresse.startsWith('verifier-courriel/') || adresse === 'oublie';
+  const page = (publique ? trouver('public', adresse) : trouver(moi.role, adresse))?.page;
+  if (page?.fixe && affichee === adresse) return;
   afficher();
 };
 

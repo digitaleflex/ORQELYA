@@ -3,17 +3,56 @@ import { randomBytes } from 'node:crypto';
 import { betterAuth } from 'better-auth';
 import type { Base, Client } from './base.ts';
 import type { Config } from './config.ts';
+import { creerEnvoyeur, type Envoyeur } from './courriel.ts';
 
 export type Role = 'responsable' | 'reviewer' | 'contributeur';
 export type EspaceMembre = { id: string; nom: string; role: Role };
 export type Membre = { id: string; nom: string; role: Role; espaceId: string; espaces: EspaceMembre[] };
 export const MOT_DE_PASSE_MIN = 12;
+/** Durée de vie des liens de vérification et de nouveau mot de passe : 30 minutes (#25). */
+export const DUREE_JETON_SECONDES = 30 * 60;
 
-export const creerComptes = (base: Base, config: Config) => betterAuth({
+const texteVerification = (nom: string, lien: string) => `Bonjour ${nom},
+
+Pour vérifier l'adresse e-mail de votre compte ORQELYA, ouvrez ce lien dans les 30 minutes :
+${lien}
+
+Si vous n'avez pas demandé ce message, ignorez-le : votre adresse reste inchangée.`;
+
+const texteNouveauMotDePasse = (nom: string, lien: string) => `Bonjour ${nom},
+
+Quelqu'un a demandé un nouveau mot de passe pour votre compte ORQELYA. Ouvrez ce lien dans les 30 minutes :
+${lien}
+
+Ce lien ne sert qu'une fois. En choisissant un nouveau mot de passe, vos autres sessions sont fermées.
+Si vous n'êtes pas à l'origine de cette demande, ignorez ce message : votre mot de passe reste inchangé.`;
+
+export const creerComptes = (base: Base, config: Config, courriel: Envoyeur | null = creerEnvoyeur(config.smtp)) => betterAuth({
   baseURL: config.urlPublique,
   secret: config.secretSession,
   database: base,
-  emailAndPassword: { enabled: true, minPasswordLength: MOT_DE_PASSE_MIN, maxPasswordLength: 128 },
+  emailAndPassword: {
+    enabled: true, minPasswordLength: MOT_DE_PASSE_MIN, maxPasswordLength: 128,
+    ...(courriel && {
+      requireEmailVerification: true,
+      resetPasswordTokenExpiresIn: DUREE_JETON_SECONDES,
+      revokeSessionsOnPasswordReset: true,
+      sendResetPassword: async ({ user, token }) => {
+        const lien = `${config.urlPublique}/#mot-de-passe/${encodeURIComponent(token)}`;
+        await courriel.envoyer({ a: user.email, sujet: 'ORQELYA — Nouveau mot de passe', texte: texteNouveauMotDePasse(user.name || '', lien) });
+      },
+    }),
+  },
+  ...(courriel && {
+    emailVerification: {
+      expiresIn: DUREE_JETON_SECONDES,
+      sendOnSignUp: true,
+      sendVerificationEmail: async ({ user, token }) => {
+        const lien = `${config.urlPublique}/#verifier-courriel/${encodeURIComponent(token)}`;
+        await courriel.envoyer({ a: user.email, sujet: 'ORQELYA — Vérifiez votre adresse e-mail', texte: texteVerification(user.name || '', lien) });
+      },
+    },
+  }),
   session: { modelName: 'auth_session', expiresIn: 30 * 24 * 3600, updateAge: 24 * 3600 },
   user: { modelName: 'auth_user' },
   account: { modelName: 'auth_account' },

@@ -1,4 +1,5 @@
 // Toute la configuration vient de variables d'environnement. Le démarrage échoue si une valeur manque.
+export type Smtp = { url: string; expediteur: string };
 export type Config = {
   urlPublique: string;
   baseDeDonnees: string;
@@ -21,6 +22,8 @@ export type Config = {
   espaceDisqueMinOctets: number;
   /** Copie chiffrée des voix hors du serveur. Facultative. */
   copie: { url: string; region: string; cleId: string; cleSecrete: string; motDeChiffrement: string } | null;
+  /** Envoi de courriels par SMTP. Absent : aucune fonctionnalité d'e-mail n'est proposée. */
+  smtp: Smtp | null;
 };
 
 export function lireConfig(env = process.env): Config {
@@ -48,6 +51,17 @@ export function lireConfig(env = process.env): Config {
   const secretSession = longue('SECRET_SESSION', 32);
   const codeInstallation = env.CODE_INSTALLATION ? longue('CODE_INSTALLATION', 24) : null;
   if (codeInstallation && !/^[\w-]{24,64}$/.test(codeInstallation)) throw new Error('CODE_INSTALLATION accepte de 24 à 64 lettres, chiffres, tirets.');
+  let smtp: Smtp | null = null;
+  const smtpUrl = env.SMTP_URL?.trim();
+  const smtpExpediteur = env.SMTP_EXPEDITEUR?.trim();
+  if (smtpUrl || smtpExpediteur) {
+    if (!smtpUrl || !smtpExpediteur) throw new Error('SMTP_URL et SMTP_EXPEDITEUR doivent être réglés ensemble.');
+    let smtpAdresse: URL;
+    try { smtpAdresse = new URL(smtpUrl); } catch { throw new Error('SMTP_URL doit être une adresse smtp:// ou smtps:// valide.'); }
+    if (!['smtp:', 'smtps:'].includes(smtpAdresse.protocol)) throw new Error('SMTP_URL doit commencer par smtp:// ou smtps://.');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(smtpExpediteur)) throw new Error('SMTP_EXPEDITEUR doit être une adresse e-mail valide.');
+    smtp = { url: smtpUrl, expediteur: smtpExpediteur };
+  }
   return {
     urlPublique: new URL(lire('URL_PUBLIQUE')).origin,
     baseDeDonnees: lire('DATABASE_URL'),
@@ -68,5 +82,6 @@ export function lireConfig(env = process.env): Config {
       cleSecrete: lire('COPIE_S3_CLE_SECRETE'),
       motDeChiffrement: longue('COPIE_MOT_DE_CHIFFREMENT', 32),
     } : null,
+    smtp,
   };
 }

@@ -7,7 +7,7 @@ HTML, CSS et modules JavaScript, sans dépendance ni compilation. Le [serveur](.
 | `style.css` | Couleurs, formes et mise en page. Les couleurs sont au début du fichier |
 | `police/onest.woff2`, `police/OFL.txt` | Police Onest et sa licence, servies par l'application avec un cache long |
 | `js/app.js` | Liste des pages, adresses, navigation et démarrage |
-| `js/publiques.js` | Accueil, inscription, invitation, connexion, mot de passe oublié |
+| `js/publiques.js` | Accueil, inscription, invitation, connexion, mot de passe oublié, nouveau mot de passe et vérification d'adresse |
 | `js/contributeur.js` | Campagnes, accord, studio, mes voix, mes gains |
 | `js/reviewer.js` | File, poste d'écoute, décisions |
 | `js/responsable.js` | Vue d'ensemble, campagnes, sommes dues, équipe, historique |

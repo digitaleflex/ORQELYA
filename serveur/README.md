@@ -14,7 +14,7 @@ EFLEX lit `eflex.json` et `Dockerfile` à la racine du dépôt, et s'occupe de H
 4. Dans **Variables**, collez le modèle [`.env.example`](.env.example). Il suffit de remplir `SECRET_SESSION` et `CODE_INSTALLATION` pour un premier test.
 5. Donnez à l'application l'adresse `orqelya.eflex.app`. Elle doit être identique à `URL_PUBLIQUE`, sinon toutes les actions sont refusées.
 6. Déployez, puis ouvrez `https://orqelya.eflex.app/#invitation=` suivi de votre `CODE_INSTALLATION`. Ce lien crée le premier compte responsable et ne marche qu'une fois.
-7. Dans la page **Équipe**, créez un lien pour chaque collaborateur, et invitez un deuxième responsable. L'application n'envoie pas de courriel : un responsable donne un nouveau mot de passe à la personne qui a perdu le sien. Indiquez comment le joindre dans `CONTACT_RESPONSABLE`.
+7. Dans la page **Équipe**, créez un lien pour chaque collaborateur, et invitez un deuxième responsable. Sans réglage SMTP, l'application n'envoie pas de courriel : un responsable donne un nouveau mot de passe à la personne qui a perdu le sien. Indiquez comment le joindre dans `CONTACT_RESPONSABLE`. Avec `SMTP_URL` et `SMTP_EXPEDITEUR`, l'invitation, la vérification de l'adresse et le lien de nouveau mot de passe partent par e-mail ; le lien d'invitation reste affiché pour le copier.
 8. Envoyez-leur le [guide du premier test](../docs/05-operations/GUIDE_PREMIER_TEST.md).
 
 ## Garder les voix ou non
@@ -26,6 +26,17 @@ EFLEX lit `eflex.json` et `Dockerfile` à la racine du dépôt, et s'occupe de H
 - L'export garde toujours la phrase, la durée, l'empreinte, l'accord, la décision et le prix. Il ne contient que les sons encore présents.
 
 **Plus tard, sur le serveur dédié : `CONSERVER_VOIX=oui`.** Il faut alors un volume persistant sur `/app/voix` (ou un autre chemin, à mettre dans `DOSSIER_VOIX`) et une copie de secours. Sans volume, l'application refuse de démarrer, car chaque mise à jour effacerait les voix. Avant une vraie collecte, envoyez une voix d'essai, redéployez, puis réécoutez-la.
+
+## Envoi de courriels (facultatif)
+
+Deux variables d'environnement règlent l'envoi SMTP : `SMTP_URL` (par exemple `smtp://utilisateur:motdepasse@hote:587` ou `smtps://...`) et `SMTP_EXPEDITEUR` (l'adresse d'expédition). Les deux vont ensemble ; si elles sont vides, l'application fonctionne comme avant, sans aucun e-mail.
+
+Avec SMTP :
+- un nouveau compte reçoit un lien de vérification d'adresse, valable 30 minutes ; il doit vérifier son adresse avant de se connecter ;
+- la page **Mot de passe oublié** répond toujours la même chose, que l'adresse ait un compte ou non, et envoie un lien valable 30 minutes ; ce lien ne sert qu'une fois et ferme les autres sessions ;
+- la page **Équipe** permet d'envoyer une invitation par e-mail en plus du lien à copier, qui reste affiché.
+
+Le service d'envoi lui-même (compte chez un fournisseur SMTP) reste à choisir et à créer par l'équipe : ce dépôt ne contient ni identifiants ni serveur SMTP réel. Les tests utilisent un faux serveur SMTP local (`serveur/tests/faux-smtp.ts`).
 
 ## Mettre à jour
 
@@ -54,6 +65,7 @@ L'application ne dépend pas d'EFLEX : l'image Docker, PostgreSQL et les variabl
 | `src/api.ts` | Adresses de l'API, droits et transactions |
 | `src/audit.ts` | Trace en ajout seul des actions sensibles |
 | `src/comptes.ts` | Comptes, invitations et mots de passe |
+| `src/courriel.ts` | Envoi SMTP facultatif réglé par variables d'environnement |
 | `src/limites.ts` | Limites d'usage par compte et globales, par type d'action |
 | `src/voix.ts`, `src/revue-courte.ts`, `src/copies.ts` | Fichiers audio, effacement après revue, copie de secours |
 | `src/controles.ts` | Mesures FFmpeg en arrière-plan avec pg-boss, résultats par version |
@@ -108,6 +120,7 @@ Chaque action a une limite par compte (par adresse IP pour les actions publiques
 | Contrôle du son | `POST /api/elements/:id/controles` | 120 | 1000 | 5 min |
 | Paiement | `POST /api/lots`, clôture, annulation, tentatives, rapprochements, règlements, corrections | 600 | 5000 | 5 min |
 | Avis | `POST /api/avis`, `POST /api/avis/:id/traite` | 10 | 100 | 5 min |
+| Identité | `POST /api/mot-de-passe/oublie`, `POST /api/mot-de-passe/nouveau`, `POST /api/verifier-courriel`, `POST /api/renvoyer-verification`, `POST /api/moi/verifier-courriel` | 5 | 50 | 10 min |
 
 Le volume des voix doit aussi garder de l'espace libre : sous `ESPACE_DISQUE_MIN_MO` mégaoctets libres (200 par défaut), tout nouvel envoi ou correction est refusé par un `507` avant toute écriture, avec le même message qui invite à garder la prise sur le téléphone. Un volume plein n'empêche pas la revue, l'export ni les décisions.
 
@@ -131,7 +144,7 @@ npm test
 
 - Aucun essai sur un vrai téléphone, ni dans Safari.
 - Le modèle d'accord n'a pas été relu par un juriste.
-- Il faut une adresse électronique pour s'inscrire. L'application n'envoie aucun courriel et ne vérifie pas l'adresse.
+- Il faut une adresse électronique pour s'inscrire. La vérification de l'adresse, la récupération du mot de passe et l'invitation par e-mail demandent des variables SMTP ; le service d'envoi reste à choisir et à créer par l'équipe, et sans lui l'application garde le fonctionnement manuel.
 - Les règles d'une campagne (phrases, prix, accord) sont versionnées et non rétroactives : une nouvelle version est proposée par un responsable, approuvée par un autre, puis s'applique à sa date d'effet. Changer le texte de l'accord redemande l'accord aux contributeurs.
 - Le moteur couvre le parcours de base, la double revue avec troisième avis, les recours motivés et le paiement par lots noté à la main.
 - L'application ne paie pas : elle calcule les sommes dues et note les tentatives, rapprochements, règlements et corrections. Une correction crée une écriture compensatoire et ne rouvre pas automatiquement la somme due pour un nouveau règlement.
@@ -139,4 +152,4 @@ npm test
 - Les contrôles du son demandent FFmpeg (installé dans l'image Docker) et pg-boss ; un seul travail est exécuté à la fois pour rester sous 1 Go de mémoire.
 - La relecture de sécurité ASVS niveau 1 a été faite sur le code et les tests. Elle doit encore être relue et signée par une personne nommée dans l'issue #26 pour satisfaire ce critère.
 - Les limites d'usage sont en mémoire et par instance ; plusieurs instances demanderaient un stockage partagé.
-- L'adresse e-mail n'est ni vérifiée ni récupérable sans le responsable (voir #25).
+- Avec SMTP, la vérification de l'adresse et la récupération du mot de passe dépendent du service d'envoi, qui reste à créer par l'équipe (voir #25).
