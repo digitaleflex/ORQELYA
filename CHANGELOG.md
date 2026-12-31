@@ -5,3 +5,9 @@ Toutes les modifications importantes du projet seront consignées dans ce fichie
 Le projet est actuellement dans sa phase initiale de documentation. Aucune version logicielle n'a encore été publiée.
 
 Ce journal suit une structure simple inspirée de Keep a Changelog. Dans la mesure du possible, les entrées doivent décrire les changements visibles par les utilisateurs et renvoyer vers les publications ou pull requests correspondantes.
+
+## Non publié
+
+### Ajouté
+
+- Prototype de collecte vocale dans `prototype/`, avec des données fictives.

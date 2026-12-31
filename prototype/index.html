@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Prototype collecte vocale</title>
+<meta name="claude:search" content="Prototype en français d'une collecte de voix. On crée une campagne de phrases à lire, un contributeur donne son accord et s'enregistre, un reviewer écoute puis accepte ou rejette, et le responsable voit la somme due et exporte le jeu de données. Interface bleu cobalt, jaune et rouge, pensée pour le téléphone.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Andika:wght@400;700&family=Noto+Sans:wght@400;600;800&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <strong>ORQELYA</strong>
+  <nav aria-label="Rôle">
+    <a href="#responsable">Responsable</a>
+    <a href="#contributeur">Contributeur</a>
+    <a href="#reviewer">Reviewer<b id="aVerifier" hidden></b></a>
+  </nav>
+</header>
+<p id="bandeau">Démonstration : données fictives, aucun paiement réel. <span id="modeStockage"></span></p>
+<p id="message" role="status" hidden></p>
+
+<main id="chargement"><p>Chargement des données…</p></main>
+
+<main id="responsable" hidden>
+  <h1>Campagnes</h1>
+  <div id="listeCampagnes"></div>
+  <details id="nouvelle">
+    <summary>Nouvelle campagne</summary>
+    <form id="formCampagne" novalidate>
+      <label for="fTitre">Titre</label>
+      <input id="fTitre" maxlength="100" autocomplete="off">
+      <div class="deux">
+        <div><label for="fLangue">Langue</label><input id="fLangue" value="fon" maxlength="40"></div>
+        <div><label for="fPrix">Prix par enregistrement accepté (FCFA)</label><input id="fPrix" inputmode="numeric" value="100"></div>
+      </div>
+      <label for="fPhrases">Phrases à lire, une par ligne</label>
+      <textarea id="fPhrases" rows="6" aria-describedby="aidePhrases"></textarea>
+      <small id="aidePhrases">Pour ajouter une traduction : phrase | traduction</small>
+      <label class="case"><input type="checkbox" id="fRelus"> Un locuteur a relu ces phrases</label>
+      <button class="plein">Créer la campagne</button>
+    </form>
+  </details>
+  <section id="zoneEffacer" hidden>
+    <button id="effacer" class="lien">Effacer toutes les données de la démonstration</button>
+  </section>
+</main>
+
+<main id="contributeur" hidden></main>
+<main id="reviewer" hidden></main>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

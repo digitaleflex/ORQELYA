@@ -62,6 +62,10 @@ Le Lead Maintainer approuve le périmètre produit canonique et les fusions. Les
 - [Spécification fonctionnelle du domaine](docs/02-domain/DOMAIN_SPECIFICATION.md)
 - [Atlas des schémas métier](docs/02-domain/DOMAIN_DIAGRAMS.md)
 
+## Prototype
+
+Un [prototype de collecte vocale](prototype/README.md) montre un seul parcours avec des données fictives : campagne, accord, enregistrement, revue, somme due et export. Ce n'est pas le MVP et il ne fixe aucun choix technique.
+
 ## Priorités actuelles
 
 1. Confirmer le cap Data-first avec le Lead Maintainer.

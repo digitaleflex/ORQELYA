@@ -1,0 +1,224 @@
+// Règles métier du prototype. Aucun accès à l'écran ni au stockage : tout est testable avec Node.
+//
+// Vocabulaire repris de docs/02-domain/DOMAIN_SPECIFICATION.md :
+//   campagne -> tâche (une phrase à lire) -> élément de contribution (un enregistrement)
+// L'élément est l'unité que l'on valide, que l'on paie et que l'on exporte.
+
+export const VERSION_ACCORD = 'demo-1';
+export const DUREE_MIN_MS = 700;
+export const DUREE_MAX_MS = 20000;
+export const MOTIFS = ['Bruit de fond', 'Voix trop faible', 'Phrase incomplète', 'Mauvaise phrase', 'Mauvaise prononciation'];
+
+export function texteAccord(campagne) {
+  return `J'accepte que ma voix soit enregistrée pour la campagne « ${campagne.titre} ». `
+    + 'Mes enregistrements seront écoutés par un reviewer. S\'ils sont acceptés, ils pourront être '
+    + 'exportés dans un jeu de données avec la phrase lue et un identifiant à la place de mon nom. '
+    + 'Ceci est une démonstration : aucun paiement réel ne sera fait.';
+}
+
+/** Une phrase par ligne, avec une traduction facultative après « | ». */
+export function lirePhrases(texte) {
+  const vues = new Set();
+  const taches = [];
+  for (const ligne of String(texte).split('\n')) {
+    const [phrase, ...reste] = ligne.split('|');
+    const propre = phrase.trim().normalize('NFC');
+    if (!propre || vues.has(propre)) continue;
+    vues.add(propre);
+    taches.push({ id: `t${taches.length + 1}`, texte: propre, traduction: reste.join('|').trim() });
+  }
+  return taches;
+}
+
+export function creerCampagne({ titre, langue, prix, phrases, textesRelus }, { id, maintenant }) {
+  const taches = lirePhrases(phrases);
+  const montant = Number(prix);
+  if (!String(titre).trim()) throw new Error('Donnez un titre à la campagne.');
+  if (!String(langue).trim()) throw new Error('Indiquez la langue.');
+  if (String(prix).trim() === '' || !Number.isInteger(montant) || montant < 0) {
+    throw new Error('Le prix doit être un nombre entier de FCFA.');
+  }
+  if (!taches.length) throw new Error('Ajoutez au moins une phrase à lire.');
+  if (taches.length > 200) throw new Error('Le prototype accepte 200 phrases au maximum.');
+  return {
+    id, titre: titre.trim(), langue: langue.trim(), prix: montant, devise: 'XOF',
+    textesRelus: Boolean(textesRelus), taches, creeLe: maintenant,
+  };
+}
+
+export const idAccord = (campagneId, contributeurId) => `${campagneId}~${contributeurId}`;
+
+export function creerAccord(campagne, contributeur, maintenant) {
+  return {
+    id: idAccord(campagne.id, contributeur.id), campagneId: campagne.id,
+    contributeurId: contributeur.id, contributeurNom: contributeur.nom,
+    version: VERSION_ACCORD, texte: texteAccord(campagne), donneLe: maintenant,
+  };
+}
+
+/** L'accord est obligatoire et le prix est figé au moment de l'envoi. */
+export function creerElement({ campagne, tacheId, contributeur, accord, audio }, { id, maintenant }) {
+  if (!accord || accord.id !== idAccord(campagne.id, contributeur.id)) {
+    throw new Error('L\'accord du contributeur est obligatoire avant tout envoi.');
+  }
+  if (!campagne.taches.some((t) => t.id === tacheId)) throw new Error('Cette phrase ne fait pas partie de la campagne.');
+  if (audio.dureeMs < DUREE_MIN_MS) throw new Error('L\'enregistrement est trop court.');
+  return {
+    id, campagneId: campagne.id, tacheId, contributeurId: contributeur.id, contributeurNom: contributeur.nom,
+    accordId: accord.id, prix: campagne.prix, devise: campagne.devise, statut: 'envoye',
+    source: audio.source, mime: audio.mime, dureeMs: Math.round(audio.dureeMs), octets: audio.octets,
+    sha256: audio.sha256, cretes: audio.cretes, creeLe: maintenant, decision: null,
+  };
+}
+
+export function decider(element, { accepte, motif = '' }, maintenant) {
+  if (element.statut !== 'envoye') throw new Error('Cet enregistrement a déjà reçu une décision.');
+  if (!accepte && !motif) throw new Error('Un rejet doit avoir un motif.');
+  return {
+    ...element, statut: accepte ? 'accepte' : 'rejete',
+    decision: { resultat: accepte ? 'accepte' : 'rejete', motif: accepte ? '' : motif, le: maintenant },
+  };
+}
+
+export const annulerDecision = (element) => ({ ...element, statut: 'envoye', decision: null });
+
+/** Phrases que ce contributeur peut encore lire : jamais envoyées, ou rejetées. */
+export function tachesRestantes(campagne, elements, contributeurId) {
+  const prises = new Set(elements
+    .filter((e) => e.campagneId === campagne.id && e.contributeurId === contributeurId && e.statut !== 'rejete')
+    .map((e) => e.tacheId));
+  return campagne.taches.filter((t) => !prises.has(t.id));
+}
+
+/** La somme due est calculée à partir des éléments acceptés : elle ne peut pas être comptée deux fois. */
+export function sommesDues(elements) {
+  const parPersonne = new Map();
+  for (const e of elements) {
+    if (e.statut !== 'accepte') continue;
+    const ligne = parPersonne.get(e.contributeurId) || { contributeurId: e.contributeurId, nom: e.contributeurNom, nombre: 0, total: 0 };
+    ligne.nombre += 1;
+    ligne.total += e.prix;
+    parPersonne.set(e.contributeurId, ligne);
+  }
+  return [...parPersonne.values()].sort((a, b) => b.total - a.total);
+}
+
+export function compter(elements) {
+  const n = { envoye: 0, accepte: 0, rejete: 0, du: 0 };
+  for (const e of elements) {
+    n[e.statut] += 1;
+    if (e.statut === 'accepte') n.du += e.prix;
+  }
+  return n;
+}
+
+/** Signale un problème probable au reviewer. La décision reste humaine. */
+export function alertes(element) {
+  const liste = [];
+  if (element.source === 'synthetique') liste.push('Signal de test, pas une voix');
+  if (element.cretes?.length && Math.max(...element.cretes) < 0.05) liste.push('Son très faible');
+  return liste;
+}
+
+// ---------- Export ----------
+
+export function extension(mime) {
+  if (mime.includes('mp4') || mime.includes('aac')) return 'm4a';
+  if (mime.includes('ogg')) return 'ogg';
+  if (mime.includes('wav')) return 'wav';
+  return 'webm';
+}
+
+export function cellule(valeur) {
+  let v = String(valeur ?? '');
+  if (/^[=+\-@\t\r]/.test(v)) v = `'${v}`; // évite l'exécution d'une formule dans un tableur
+  return /[",\n\r]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v;
+}
+
+/** Lignes du jeu de données : seulement les éléments acceptés, sans le nom du contributeur. */
+export function lignesExport(campagne, elements, accords) {
+  const taches = new Map(campagne.taches.map((t) => [t.id, t]));
+  const parId = new Map(accords.map((a) => [a.id, a]));
+  return elements
+    .filter((e) => e.campagneId === campagne.id && e.statut === 'accepte')
+    .map((e) => {
+      const accord = parId.get(e.accordId);
+      const tache = taches.get(e.tacheId);
+      if (!accord || !tache) throw new Error(`Origine incomplète pour l'enregistrement ${e.id}.`);
+      return {
+        fichier: `audio/${e.id}.${extension(e.mime)}`, enregistrement_id: e.id, campagne_id: campagne.id,
+        phrase_id: tache.id, texte: tache.texte, traduction: tache.traduction, langue: campagne.langue,
+        texte_relu: campagne.textesRelus ? 'oui' : 'non', contributeur_id: e.contributeurId, source: e.source,
+        duree_ms: e.dureeMs, type_audio: e.mime, sha256: e.sha256, enregistre_le: e.creeLe,
+        accord_id: accord.id, accord_version: accord.version, accord_le: accord.donneLe,
+        accepte_le: e.decision.le, prix: e.prix, devise: e.devise,
+      };
+    });
+}
+
+export function enCsv(lignes) {
+  if (!lignes.length) return '';
+  const colonnes = Object.keys(lignes[0]);
+  return `\uFEFF${[colonnes, ...lignes.map((l) => colonnes.map((c) => l[c]))].map((l) => l.map(cellule).join(',')).join('\r\n')}\r\n`;
+}
+
+/** Fichiers de l'export. `lireAudio(id)` renvoie les octets de l'enregistrement. */
+export async function preparerExport({ campagne, elements, accords }, lireAudio, maintenant) {
+  const lignes = lignesExport(campagne, elements, accords);
+  if (!lignes.length) throw new Error('Aucun enregistrement accepté à exporter.');
+  const utiles = new Set(lignes.map((l) => l.accord_id));
+  const fichiers = [];
+  for (const l of lignes) fichiers.push({ nom: l.fichier, octets: await lireAudio(l.enregistrement_id) });
+  const texte = (s) => new TextEncoder().encode(s);
+  const manifeste = {
+    format: 'orqelya-prototype/1', exporte_le: maintenant,
+    avertissement: 'Prototype de démonstration. Ne pas utiliser comme jeu de données réel.',
+    campagne: { id: campagne.id, titre: campagne.titre, langue: campagne.langue, textes_relus: campagne.textesRelus },
+    accords: accords.filter((a) => utiles.has(a.id))
+      .map((a) => ({ id: a.id, contributeur_id: a.contributeurId, version: a.version, texte: a.texte, donne_le: a.donneLe })),
+    enregistrements: lignes,
+  };
+  return [
+    { nom: 'manifeste.json', octets: texte(JSON.stringify(manifeste, null, 2)) },
+    { nom: 'metadonnees.csv', octets: texte(enCsv(lignes)) },
+    ...fichiers,
+  ];
+}
+
+const tableCrc = Uint32Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c;
+});
+function crc32(octets) {
+  let c = 0xffffffff;
+  for (const o of octets) c = tableCrc[(c ^ o) & 255] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+/** Archive ZIP sans compression (l'audio est déjà compressé). */
+export function creerZip(fichiers) {
+  const morceaux = [];
+  const index = [];
+  let position = 0;
+  const entete = (taille, champs) => {
+    const vue = new DataView(new ArrayBuffer(taille));
+    for (const [ou, bits, valeur] of champs) vue[`setUint${bits}`](ou, valeur, true);
+    return new Uint8Array(vue.buffer);
+  };
+  const dateDos = (46 << 9) | (12 << 5) | 31; // date fixe : la vraie date est dans le manifeste
+  for (const { nom, octets } of fichiers) {
+    const n = new TextEncoder().encode(nom);
+    const commun = (d) => [[d, 16, 20], [d + 2, 16, 0x0800], [d + 4, 16, 0], [d + 6, 16, 0], [d + 8, 16, dateDos],
+      [d + 10, 32, crc32(octets)], [d + 14, 32, octets.length], [d + 18, 32, octets.length], [d + 22, 16, n.length]];
+    morceaux.push(entete(30, [[0, 32, 0x04034b50], ...commun(4)]), n, octets);
+    index.push(entete(46, [[0, 32, 0x02014b50], [4, 16, 20], ...commun(6), [42, 32, position]]), n);
+    position += 30 + n.length + octets.length;
+  }
+  const tailleIndex = index.reduce((s, m) => s + m.length, 0);
+  const fin = entete(22, [[0, 32, 0x06054b50], [8, 16, fichiers.length], [10, 16, fichiers.length], [12, 32, tailleIndex], [16, 32, position]]);
+  const zip = new Uint8Array(position + tailleIndex + 22);
+  let o = 0;
+  for (const m of [...morceaux, ...index, fin]) { zip.set(m, o); o += m.length; }
+  return zip;
+}
