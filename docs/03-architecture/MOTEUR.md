@@ -93,6 +93,11 @@ stateDiagram-v2
 | Un recours est motivé, limité à un par décision, dans le délai (14 jours, 30 au plus ; découverte plafonnée à 60 jours) | Base et API, délai calculé dans `domaine.js`, test serveur |
 | Le recours est examiné par un reviewer qui n'a pas pris la décision initiale ; la décision initiale reste visible et marquée remplacée le cas échéant | Contraintes de la base, API et test serveur |
 | Un recours recevable suspend l'export et la somme due ; la décision d'appel met à jour la somme due et son historique sans rien effacer | Table `sommes_dues_etats` en ajout seul, API et test serveur |
+| Chaque rôle envoie un avis en moins d'une minute depuis la page Compte ou la fin du studio | API, interface et test |
+| Un avis garde le texte, la page, le rôle et le navigateur, sans capture automatique ni voix | Base, API et test |
+| Seul le responsable de l'espace lit les avis, du plus récent au plus ancien, et les marque traités | API et interface |
+| La personne voit quelles informations partent avec son texte | Interface et règles du parcours |
+| Un avis ne se modifie ni ne s'efface ; seul l'état « traité » s'ajoute une fois | Déclencheur dans la base |
 
 L'écran bloque aussi la décision avant la fin de l'écoute. C'est une aide au reviewer, pas une garantie du serveur.
 

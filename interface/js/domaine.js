@@ -615,6 +615,8 @@ export const LIBELLES_ACTIONS_AUDIT = {
   'rapprochement.enregistre': 'Rapprochement noté',
   'reglement.enregistre': 'Règlement noté',
   'reglement.corrige': 'Règlement corrigé',
+  'avis.envoye': 'Avis envoyé',
+  'avis.traite': 'Avis traité',
 };
 export const libelleActionAudit = (action) => LIBELLES_ACTIONS_AUDIT[action] || action;
 
@@ -662,6 +664,7 @@ export function resumeAudit(evenement) {
     case 'rapprochement.enregistre': return LIBELLES_STATUTS_TENTATIVE[d.resultat] || d.resultat || '';
     case 'reglement.enregistre': return morceaux(d.montant !== undefined ? `${nombre(d.montant)} ${d.devise || 'FCFA'}` : '', d.moyen || '');
     case 'reglement.corrige': return morceaux(d.montant !== undefined ? `${nombre(d.montant)} ${d.devise || 'FCFA'}` : '', 'correction');
+    case 'avis.envoye': return morceaux(libellePageAvis(d.page), libelleRole(d.role));
     case 'accord.donne':
     case 'campagne.creee':
     case 'campagne.modifiee':
@@ -669,4 +672,31 @@ export function resumeAudit(evenement) {
     case 'decision.annulee': return campagne;
     default: return '';
   }
+}
+
+// ---------- Avis des testeurs (#17) ----------
+
+export const AVIS_TEXTE_MAX = 2000;
+export const PAGES_AVIS = ['compte', 'studio', 'avis'];
+const LIBELLES_PAGES_AVIS = { compte: 'Compte', studio: 'Studio', avis: 'Avis' };
+export const libellePageAvis = (page) => LIBELLES_PAGES_AVIS[page] || page || '';
+
+/** Vérifie le texte et la page d'un avis, comme le serveur. */
+export function verifierAvis({ texte = '', page = '' } = {}) {
+  const t = String(texte).trim();
+  const p = String(page).trim().toLowerCase();
+  if (!t) throw new ErreurMetier('Écrivez votre avis avant de l\'envoyer.');
+  if (t.length > AVIS_TEXTE_MAX) throw new ErreurMetier(`Un avis ne dépasse pas ${AVIS_TEXTE_MAX} caractères.`);
+  if (!PAGES_AVIS.includes(p)) throw new ErreurMetier('Cette page ne peut pas envoyer d\'avis.');
+  return { texte: t, page: p };
+}
+
+/** Ce que la personne voit avant d'envoyer : tout ce qui part avec son texte, sans capture ni voix. */
+export function infosAvis({ page, role, navigateur = '' }) {
+  return [
+    { libelle: 'Votre texte', valeur: 'Le message écrit ci-dessus' },
+    { libelle: 'La page', valeur: libellePageAvis(page) || 'Inconnue' },
+    { libelle: 'Votre rôle', valeur: libelleRole(role) || 'Inconnu' },
+    { libelle: 'Votre navigateur', valeur: String(navigateur).trim() || 'Inconnu' },
+  ];
 }

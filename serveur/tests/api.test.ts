@@ -114,7 +114,7 @@ before(async () => {
     COPIE_S3_URL: `http://127.0.0.1:${(s3.address() as any).port}/seau`, COPIE_S3_CLE_ID: 'id', COPIE_S3_CLE_SECRETE: 'secret', COPIE_MOT_DE_CHIFFREMENT: 'c'.repeat(40),
   });
   base = ouvrirBase(config.baseDeDonnees);
-  assert.equal((await migrer(base)).length, 13);
+  assert.equal((await migrer(base)).length, 14);
   assert.equal((await migrer(base)).length, 0, 'une migration ne se joue qu\'une fois');
   const voix = await voixSurDisque(dossier);
   const controles = creerControles({ base, config, voix });
@@ -838,7 +838,7 @@ test('la migration transforme les campagnes existantes en campagnes ouvertes', a
   } finally { await client.end(); }
   const pool = ouvrirBase(url.href);
   try {
-    assert.deepEqual(await migrer(pool), ['005_etats_campagnes.sql', '006_revisions.sql', '007_versions_regles.sql', '008_affectations_reviewers.sql', '009_audit.sql', '010_controles_audio.sql', '011_workspaces.sql', '012_finance.sql', '013_double_revue.sql']);
+    assert.deepEqual(await migrer(pool), ['005_etats_campagnes.sql', '006_revisions.sql', '007_versions_regles.sql', '008_affectations_reviewers.sql', '009_audit.sql', '010_controles_audio.sql', '011_workspaces.sql', '012_finance.sql', '013_double_revue.sql', '014_feedback.sql']);
     assert.deepEqual((await pool.query('select version, seuils->>\'saturationDb\' as saturation from versions_controles_audio')).rows,
       [{ version: '1', saturation: '-0.1' }]);
     const { rows: [camp] } = await pool.query(`select etat, initiateur_type from campagnes where id = '00000000-0000-0000-0000-000000000001'`);
@@ -1141,6 +1141,7 @@ test('chaque adresse de l\'API refuse les rôles non autorisés et les visiteurs
     ['POST', `lots/${randomUUID()}/items/${randomUUID()}/rapprochements`, { resultat: 'echoue', preuve: 'Preuve' }],
     ['POST', `lots/${randomUUID()}/items/${randomUUID()}/reglements`, { reference: 'R', preuve: 'Preuve' }],
     ['POST', `reglements/${randomUUID()}/corrections`, { montant: 1, motif: 'Motif', preuve: 'Preuve' }],
+    ['POST', `avis/${randomUUID()}/traite`],
   ];
   for (const [methode, url, corps] of routesResponsable) {
     for (const p of [contrib, reviewer]) assert.equal((await appeler(p, methode, url, corps)).code, 403, `${p === contrib ? 'contributeur' : 'reviewer'} refusé sur ${methode} ${url}`);
@@ -1192,6 +1193,7 @@ test('chaque adresse de l\'API refuse les rôles non autorisés et les visiteurs
   assert.equal((await appeler(aucun, 'GET', 'donnees')).code, 401);
   assert.equal((await appeler(aucun, 'PATCH', 'moi', { nom: 'x', courriel: 'x@x.test' })).code, 401);
   assert.equal((await appeler(aucun, 'POST', 'moi/mot-de-passe', { actuel: 'x', nouveau: 'y' })).code, 401);
+  assert.equal((await appeler(aucun, 'POST', 'avis', { texte: 'Un avis', page: 'compte' })).code, 401);
   assert.equal((await appeler(aucun, 'GET', `elements/${voix.id}/audio`)).code, 401);
 });
 
@@ -1973,4 +1975,77 @@ test('recours : délai de 14 jours, exceptions de découverte plafonnées à 60 
   await vieillir(v30.id, 20);
   const dans30 = await appeler(contrib, 'POST', `elements/${v30.id}/recours`, { motif: 'Dans les trente jours.', typeMotif: 'erreur_de_fait' });
   assert.equal(dans30.code, 201, JSON.stringify(dans30.corps));
+});
+
+test('avis : chaque rôle envoie en moins d\'une minute, seul le responsable de l\'espace les lit et les marque traités', async () => {
+  const texte1 = 'Le studio est clair, mais le bouton d\'envoi mérite un libellé plus long.';
+  const texte2 = 'Le parcours d\'accord est simple. Le mot de passe oublié reste flou.';
+  const texte3 = 'La page des sommes dues est utile pour suivre les règlements.';
+  const envoi1 = await appeler(ada, 'POST', 'avis', { texte: `  ${texte1}  `, page: 'compte' }, { 'user-agent': 'NavigateurTest/1.0' });
+  const envoi2 = await appeler(juge, 'POST', 'avis', { texte: texte2, page: 'avis' }, { 'user-agent': 'JugeTest/2.0' });
+  const envoi3 = await appeler(chef, 'POST', 'avis', { texte: texte3, page: 'studio' }, { 'user-agent': 'ChefTest/3.0' });
+  for (const r of [envoi1, envoi2, envoi3]) assert.equal(r.code, 201, JSON.stringify(r.corps));
+
+  // Le texte est enregistré sans espaces superflus, avec la page, le rôle vérifié et le navigateur.
+  const avisChef = (await donnees(chef)).avis as any[];
+  const parId = new Map(avisChef.map((a) => [a.id, a]));
+  assert.deepEqual({
+    auteurId: parId.get(envoi1.corps.id).auteurId, auteurNom: parId.get(envoi1.corps.id).auteurNom,
+    auteurRole: parId.get(envoi1.corps.id).auteurRole, texte: parId.get(envoi1.corps.id).texte,
+    page: parId.get(envoi1.corps.id).page, navigateur: parId.get(envoi1.corps.id).navigateur,
+    traiteLe: parId.get(envoi1.corps.id).traiteLe, traitePar: parId.get(envoi1.corps.id).traitePar,
+  }, {
+    auteurId: await idDe('ada'), auteurNom: 'ada', auteurRole: 'contributeur', texte: texte1,
+    page: 'compte', navigateur: 'NavigateurTest/1.0', traiteLe: null, traitePar: null,
+  });
+  assert.equal(parId.get(envoi2.corps.id).auteurRole, 'reviewer');
+  assert.equal(parId.get(envoi2.corps.id).page, 'avis');
+  assert.equal(parId.get(envoi3.corps.id).auteurRole, 'responsable');
+  assert.equal(parId.get(envoi3.corps.id).page, 'studio');
+  for (let i = 1; i < avisChef.length; i += 1) {
+    assert.ok(new Date(avisChef[i - 1].creeLe).getTime() >= new Date(avisChef[i].creeLe).getTime(), 'du plus récent au plus ancien');
+  }
+
+  // Seul le responsable de l'espace reçoit les avis ; les autres rôles n'y ont aucun accès.
+  for (const p of [ada, juge]) {
+    const d = await donnees(p);
+    assert.equal('avis' in d, false, 'un non-responsable ne reçoit pas les avis');
+    assert.ok(!JSON.stringify(d).includes(texte1) && !JSON.stringify(d).includes(texte2), 'aucun texte d\'avis n\'est envoyé aux autres rôles');
+  }
+  const autreResponsable = await inscrire(await inviter('responsable'), 'chef-avis');
+  const autreEspace = await appeler(autreResponsable, 'POST', 'espaces', { nom: 'Autre espace avis' });
+  assert.equal(autreEspace.code, 201, JSON.stringify(autreEspace.corps));
+  const dansAutreEspace = { 'x-espace': autreEspace.corps.id };
+  const avisAilleurs = await appeler(autreResponsable, 'GET', 'donnees', undefined, dansAutreEspace);
+  assert.equal(avisAilleurs.code, 200);
+  assert.deepEqual(avisAilleurs.corps.avis, [], 'un responsable ne lit que les avis de son espace');
+
+  // Marquer traité : réservé au responsable de l'espace, refusé aux autres rôles et aux visiteurs.
+  for (const p of [ada, juge]) assert.equal((await appeler(p, 'POST', `avis/${envoi1.corps.id}/traite`)).code, 403);
+  assert.equal((await appeler(null, 'POST', `avis/${envoi1.corps.id}/traite`)).code, 401);
+  assert.equal((await appeler(autreResponsable, 'POST', `avis/${envoi1.corps.id}/traite`, undefined, dansAutreEspace)).code, 404);
+  assert.equal((await appeler(chef, 'POST', `avis/${randomUUID()}/traite`)).code, 404);
+  assert.equal((await appeler(chef, 'POST', `avis/${envoi1.corps.id}/traite`)).code, 200);
+  const traite = (await donnees(chef)).avis.find((a: any) => a.id === envoi1.corps.id);
+  assert.equal(traite.traitePar, await idDe('chef'));
+  assert.equal(traite.traiteParNom, 'chef');
+  assert.ok(traite.traiteLe);
+  assert.equal((await appeler(chef, 'POST', `avis/${envoi1.corps.id}/traite`)).code, 200, 'un avis déjà traité reste traité');
+
+  // L'envoi laisse une trace sans recopier le texte de l'avis.
+  const traceEnvoi = await derniereTrace('avis.envoye');
+  assert.deepEqual(traceEnvoi.details, { page: 'studio', role: 'responsable' });
+  assert.ok(!JSON.stringify(await traces('avis.envoye')).includes(texte3), 'le texte de l\'avis n\'est pas recopié dans la trace');
+  assert.equal((await derniereTrace('avis.traite')).ressource, `avis:${envoi1.corps.id}`);
+
+  // Un avis vide, trop long ou sur une page inconnue est refusé, comme un visiteur sans session.
+  assert.equal((await appeler(ada, 'POST', 'avis', { texte: '   ', page: 'compte' })).code, 400);
+  assert.equal((await appeler(ada, 'POST', 'avis', { texte: 'Un avis', page: 'inconnue' })).code, 400);
+  assert.equal((await appeler(ada, 'POST', 'avis', { texte: 'x'.repeat(2001), page: 'compte' })).code, 400);
+  assert.equal((await appeler(null, 'POST', 'avis', { texte: 'Un avis', page: 'compte' })).code, 401);
+
+  // La base refuse de modifier le texte ou d'effacer un avis.
+  await assert.rejects(base.query("update avis set texte = 'Autre texte' where id = $1", [envoi1.corps.id]), /ne se modifie pas/);
+  await assert.rejects(base.query('delete from avis where id = $1', [envoi1.corps.id]), /ne s\'efface pas/);
+  await assert.rejects(base.query('truncate avis'), /ajout seul/);
 });

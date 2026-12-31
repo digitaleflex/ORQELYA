@@ -93,5 +93,7 @@ export function ouvrirApi() {
     rapprocherTentative: (lotId, itemId, champs) => ecrire('POST', `lots/${lotId}/items/${itemId}/rapprochements`, champs),
     noterReglement: (lotId, itemId, champs) => ecrire('POST', `lots/${lotId}/items/${itemId}/reglements`, champs),
     corrigerReglement: (reglementId, champs) => ecrire('POST', `reglements/${reglementId}/corrections`, champs),
+    envoyerAvis: ({ texte, page }) => ecrire('POST', 'avis', { texte, page }),
+    marquerAvisTraite: (id) => ecrire('POST', `avis/${id}/traite`),
   };
 }

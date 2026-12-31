@@ -162,7 +162,8 @@ const aReprendre = (donnees, moi, c, tache) => donnees.elements
 function fini({ donnees, moi }, c) {
   const possible = dansCampagne(donnees, moi, c).filter((e) => e.statut === 'envoye').reduce((t, e) => t + e.prix, 0);
   return affiche('soleil', 'merci', `Tout est envoyé, merci ${moi.nom}`, possible ? `Un reviewer va écouter vos voix. Vous pouvez gagner jusqu'à ${fcfa(possible)} de plus sur cette campagne.` : 'Toutes vos voix de cette campagne ont été écoutées.',
-    bouton('Choisir une autre campagne', { href: '#campagnes', genre: 'encre grand' }), bouton('Voir mes voix', { href: '#mes-voix', genre: 'contour grand' }));
+    bouton('Choisir une autre campagne', { href: '#campagnes', genre: 'encre grand' }), bouton('Voir mes voix', { href: '#mes-voix', genre: 'contour grand' }),
+    bouton('Donner mon avis', { href: '#avis/studio', genre: 'contour grand', i: 'pers' }));
 }
 const horsLigne = () => affiche('ciel', 'hibiscus', 'Pas de connexion', 'Votre dernière prise est gardée sur ce téléphone. Laissez cette page ouverte : elle partira dès que le réseau revient.',
   bouton('Réessayer maintenant', { id: 'reessayer', genre: 'encre grand', i: 'refaire', clic: envoyer }));

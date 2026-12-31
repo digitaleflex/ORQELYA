@@ -324,3 +324,19 @@ test('un seul recours par décision et une somme suspendue sort de l\'export', (
   assert.equal(M.libelleResultatRecours('infirme'), 'Infirmée');
   assert.equal(M.resumeAudit({ action: 'recours.depose', details: { campagne: 'Essai', motifType: 'element_nouveau' } }), 'Essai · Élément nouveau et pertinent');
 });
+
+test('un avis garde le texte et la page, et la personne voit ce qui part avec son texte', () => {
+  assert.deepEqual(M.verifierAvis({ texte: '  Très clair, merci.  ', page: 'Studio' }), { texte: 'Très clair, merci.', page: 'studio' });
+  assert.deepEqual(M.verifierAvis({ texte: 'Un avis', page: 'avis' }), { texte: 'Un avis', page: 'avis' });
+  assert.throws(() => M.verifierAvis({ texte: '   ', page: 'compte' }), /Écrivez votre avis/);
+  assert.throws(() => M.verifierAvis({ texte: 'x'.repeat(M.AVIS_TEXTE_MAX + 1), page: 'compte' }), /dépasse/);
+  assert.throws(() => M.verifierAvis({ texte: 'Un avis', page: 'inconnue' }), /page/);
+  const infos = M.infosAvis({ page: 'compte', role: 'reviewer', navigateur: 'NavigateurTest/1.0' });
+  assert.deepEqual(infos.map((i) => i.libelle), ['Votre texte', 'La page', 'Votre rôle', 'Votre navigateur']);
+  assert.deepEqual(infos.map((i) => i.valeur), ['Le message écrit ci-dessus', 'Compte', 'Reviewer', 'NavigateurTest/1.0']);
+  assert.equal(M.libellePageAvis('studio'), 'Studio');
+  assert.equal(M.libellePageAvis('inconnue'), 'inconnue');
+  assert.equal(M.libelleActionAudit('avis.envoye'), 'Avis envoyé');
+  assert.equal(M.libelleActionAudit('avis.traite'), 'Avis traité');
+  assert.equal(M.resumeAudit({ action: 'avis.envoye', details: { page: 'studio', role: 'contributeur' } }), 'Studio · Contributeur');
+});

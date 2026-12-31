@@ -411,6 +411,37 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
     return { ok: true };
   });
 
+  // ---------- Avis des testeurs (#17) ----------
+  // Le rôle et l'espace viennent de l'appartenance vérifiée, jamais du navigateur.
+  // Le navigateur est celui que l'appareil envoie déjà dans l'en-tête ; rien n'est capturé d'autre.
+  app.post<{ Body: { texte: string; page: string } }>('/api/avis', {
+    schema: { body: corps({ texte: texte(M.AVIS_TEXTE_MAX, 0), page: texte(120, 0) }) },
+  }, async (req, rep) => {
+    const moi = await exiger(req, undefined, 'avis');
+    const { texte: texteAvis, page } = M.verifierAvis({ texte: req.body.texte, page: req.body.page });
+    const navigateur = (req.headers['user-agent'] || '').trim().slice(0, 300) || 'Inconnu';
+    const id = await ecrire(async (c) => {
+      const { rows: [{ id }] } = await c.query(`insert into avis (espace_id, auteur_id, auteur_role, texte, page, navigateur)
+        values ($1, $2, $3, $4, $5, $6) returning id`, [moi.espaceId, moi.id, moi.role, texteAvis, page, navigateur]);
+      await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'avis.envoye', ressource: `avis:${id}`,
+        details: { page, role: moi.role } }); // le texte de l'avis n'est jamais recopié dans la trace
+      return id;
+    });
+    return rep.code(201).send({ id });
+  });
+  // Seul le responsable de l'espace lit les avis (dans /api/donnees) et peut les marquer traités.
+  app.post<{ Params: { id: string } }>('/api/avis/:id/traite', { schema: { params: avecId } }, async (req) => {
+    const moi = await exiger(req, 'responsable', 'avis');
+    await ecrire(async (c) => {
+      const { rows: [a] } = await c.query('select id, traite_le from avis where id = $1 and espace_id = $2 for update', [req.params.id, moi.espaceId]);
+      if (!a) throw new Refus(404, 'Cet avis n\'existe pas.');
+      if (a.traite_le) return; // déjà traité : rien ne change
+      await c.query('update avis set traite_le = now(), traite_par = $2 where id = $1', [a.id, moi.id]);
+      await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'avis.traite', ressource: `avis:${a.id}` });
+    });
+    return { ok: true };
+  });
+
   const invitationValable = 'code = $1 and expire_le > now() and utilisees < places';
   const PERIMEE = 'Cette invitation n\'est plus valable. Demandez un nouveau lien.';
   app.post<{ Body: { code: string } }>('/api/invitation', { schema: { body: corps({ code: texte(64) }) } }, async (req) => {
@@ -569,7 +600,7 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
     const [campagnes, etatsCampagnes, accords, elements, contributions, revisions, versions, membres, invitations, affectations, etatsAffectations, audit,
       gestionnairesCampagne, commanditairesCampagne, autorisationsAcces, controlesAudio,
       sommesDues, reglements, lotsPaiement, lotsPaiementItems, tentativesPaiement, rapprochementsPaiement, correctionsReglement,
-      decisionsRevue, recours] = await Promise.all([
+      decisionsRevue, recours, avis] = await Promise.all([
       // Un brouillon ou une campagne seulement configurée reste invisible aux autres rôles.
       // Le contenu affiché est celui de la version des règles applicable maintenant.
       // Un reviewer ne voit que les campagnes où il a une affectation active.
@@ -795,6 +826,12 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
               select 1 from affectations_reviewers a where a.revision_id = rc.revision_id
                 and a.reviewer_id = $3 and a.etat <> 'recused'))))
         order by rc.depose_le desc, rc.id`, [moi.espaceId, chef, moi.id, reviewer]),
+      // Les avis ne sont envoyés qu'au responsable de leur espace, du plus récent au plus ancien.
+      chef ? base.query(`select a.id, a.auteur_id as "auteurId", m.nom as "auteurNom", a.auteur_role as "auteurRole",
+          a.texte, a.page, a.navigateur, a.cree_le as "creeLe", a.traite_le as "traiteLe",
+          a.traite_par as "traitePar", mt.nom as "traiteParNom"
+        from avis a join membres m on m.id = a.auteur_id left join membres mt on mt.id = a.traite_par
+        where a.espace_id = $1 order by a.cree_le desc, a.id desc`, [moi.espaceId]) : null,
     ]);
     const historique = new Map<string, any[]>();
     for (const { campagneId, ...evenement } of etatsCampagnes.rows) {
@@ -846,7 +883,7 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
       tentativesPaiement: tentativesPaiement?.rows ?? [], rapprochementsPaiement: rapprochementsPaiement?.rows ?? [],
       correctionsReglement: correctionsReglement?.rows ?? [],
       decisions: decisionsRevue.rows, recours: recours.rows,
-      ...(chef && { audit: audit?.rows ?? [] }) }; // l'historique n'est envoyé qu'au responsable
+      ...(chef && { audit: audit?.rows ?? [], avis: avis?.rows ?? [] }) }; // l'historique et les avis ne sont envoyés qu'au responsable
   });
 
   // ---------- Campagnes et accords ----------

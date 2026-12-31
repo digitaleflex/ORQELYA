@@ -45,7 +45,14 @@ Le responsable ne décide pas dans ses campagnes : il affecte les reviewers aux 
 | Équipe | `#equipe` | Inviter, changer un rôle, désactiver un compte, donner un nouveau mot de passe |
 | Historique | `#historique` | Voir les actions sensibles enregistrées : invitations, comptes, accords, campagnes, décisions et exports |
 
-Chaque rôle a la page **Compte** (`#compte`) : profil, mot de passe, et accords à retirer pour un contributeur.
+## Tous les rôles
+
+| Page | Adresse | Ce qu'on y fait |
+|---|---|---|
+| Compte | `#compte` | Profil, mot de passe, bouton « Donner mon avis », et accords à retirer pour un contributeur |
+| Donner mon avis | `#avis` | Écrire un avis, voir ce qui part avec son texte (page, rôle, navigateur) ; le responsable voit aussi les avis reçus, du plus récent au plus ancien, et les marque traités |
+
+Le bouton « Donner mon avis » est aussi proposé à la fin d'une campagne, dans le studio.
 
 ## Règles de l'interface
 
@@ -61,7 +68,6 @@ Chaque rôle a la page **Compte** (`#compte`) : profil, mot de passe, et accords
 
 | Besoin | Issue |
 |---|---|
-| Donner son avis | [#17](https://github.com/digitaleflex/ORQELYA/issues/17) |
 | Changer l'état d'une campagne | [#20](https://github.com/digitaleflex/ORQELYA/issues/20) |
 | Versionner les règles d'une campagne | [#21](https://github.com/digitaleflex/ORQELYA/issues/21) |
 | Corriger une voix à la demande du reviewer | [#19](https://github.com/digitaleflex/ORQELYA/issues/19) |

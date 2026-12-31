@@ -59,6 +59,8 @@ export function compte({ api, moi, donnees, actualiser, relireCompte }) {
   return [h('h1', {}, 'Mon compte'),
     h('div', { className: 'colonnes' }, carte('Profil', profil), carte('Mot de passe', secret),
       moi.role === 'contributeur' && carte('Mes accords', h('p', { className: 'doux' }, accords.length
-        ? 'Le retrait efface vos voix de la campagne. Les sommes déjà acceptées vous restent dues.' : 'Vous n\'avez pas d\'accord en cours.'), h('ul', { className: 'lignes' }, accords.map(retirer)))),
+        ? 'Le retrait efface vos voix de la campagne. Les sommes déjà acceptées vous restent dues.' : 'Vous n\'avez pas d\'accord en cours.'), h('ul', { className: 'lignes' }, accords.map(retirer))),
+      carte('Votre avis', h('p', { className: 'doux' }, 'Dites ce qui marche et ce qui bloque, en moins d\'une minute. Vous verrez exactement ce qui part avec votre texte.'),
+        bouton('Donner mon avis', { href: '#avis/compte', genre: 'encre', i: 'pers' }))),
     h('div', {}, bouton('Se déconnecter', { id: 'sortir', genre: 'contour', i: 'sortir', clic: () => essayer(async () => { await api.deconnecter(); location.hash = ''; location.reload(); }) }))];
 }

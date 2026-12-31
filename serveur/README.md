@@ -66,6 +66,8 @@ L'application ne dépend pas d'EFLEX : l'image Docker, PostgreSQL et les variabl
 | Créer une campagne, affecter les reviewers, exporter, gérer l'équipe | oui | non | non |
 | Consulter l'historique des actions sensibles | oui | non | non |
 | Créer des lots, noter les tentatives, rapprochements, règlements et corrections | oui | non | non |
+| Donner son avis | oui | oui | oui |
+| Lire les avis de l'espace et les marquer traités | oui | non | non |
 | Écouter et décider | non | oui, si affecté à la révision | non |
 | Se récuser pour un conflit d'intérêts | non | oui | non |
 | Donner ou retirer son accord, envoyer sa voix | non | non | oui |
@@ -81,6 +83,7 @@ L'application ne dépend pas d'EFLEX : l'image Docker, PostgreSQL et les variabl
 - Une voix rejetée ou à corriger peut être refaite par son contributeur : la nouvelle prise crée une révision du même élément. Un élément accepté n'est payé qu'une fois, même après plusieurs révisions.
 - Une voix acceptée crée une somme due avec la version exacte de son barème. Un lot regroupe des sommes dues d'un seul moyen de paiement et d'une seule devise ; une somme due n'est jamais dans deux lots actifs à la fois. Le responsable note à la main chaque tentative (réussie, échouée ou au résultat inconnu), chaque rapprochement, chaque règlement avec sa preuve et, éventuellement, une correction. Un résultat inconnu bloque toute nouvelle tentative jusqu'au rapprochement ; une somme due réglée ne l'est jamais deux fois ; tentatives, rapprochements, règlements et corrections sont en ajout seul, et une correction ne modifie jamais l'écriture précédente.
 - Retirer son accord efface les voix et leurs copies, et les sort des exports suivants. Une somme déjà acceptée reste due. Cette règle est à valider.
+- Chaque rôle peut donner son avis depuis la page **Compte** ou après la fin d'une campagne dans le studio : le texte, la page, le rôle et le navigateur sont enregistrés, sans capture automatique ni voix. La personne voit ce qui part avec son texte. Seul le responsable de l'espace lit les avis, du plus récent au plus ancien, et les marque traités ; l'envoi et « traité » sont tracés dans l'audit sans recopier le texte.
 - Chaque voix envoyée passe en arrière-plan un contrôle FFmpeg par pg-boss : durée, silence, volume et saturation. Les résultats gardent la version des contrôles utilisée ; relancer (`POST /api/elements/:id/controles` par un reviewer affecté ou un responsable) ajoute un résultat sans effacer l'ancien. Les alertes sont montrées au reviewer, jamais transformées en décision pour une voix lisible ; un fichier illisible est refusé par le moteur avec un motif compréhensible. Une tâche interrompue est reprise au redémarrage.
 
 ## Limites d'usage
@@ -104,6 +107,7 @@ Chaque action a une limite par compte (par adresse IP pour les actions publiques
 | Écoute / téléchargement | `GET /api/elements/:id/audio` | 300 | 3000 | 5 min |
 | Contrôle du son | `POST /api/elements/:id/controles` | 120 | 1000 | 5 min |
 | Paiement | `POST /api/lots`, clôture, annulation, tentatives, rapprochements, règlements, corrections | 600 | 5000 | 5 min |
+| Avis | `POST /api/avis`, `POST /api/avis/:id/traite` | 10 | 100 | 5 min |
 
 Le volume des voix doit aussi garder de l'espace libre : sous `ESPACE_DISQUE_MIN_MO` mégaoctets libres (200 par défaut), tout nouvel envoi ou correction est refusé par un `507` avant toute écriture, avec le même message qui invite à garder la prise sur le téléphone. Un volume plein n'empêche pas la revue, l'export ni les décisions.
 
