@@ -64,8 +64,10 @@ const creerCampagne = async (titre: string, phrases = 'Un\nDeux\nTrois') => {
   assert.equal(r.code, 201, JSON.stringify(r.corps));
   return r.corps.id;
 };
+const affecter = (campagneId: string, reviewerId: string, p: Personne = chef) => appeler(p, 'POST', `campagnes/${campagneId}/reviewers`, { reviewerId });
+const idDe = async (nom: string) => (await donnees(chef)).membres.find((m: any) => m.nom === nom).id;
 
-let chef: Personne; let juge: Personne; let ada: Personne; let kofi: Personne; let campagne: string;
+let chef: Personne; let juge: Personne; let ada: Personne; let kofi: Personne; let campagne: string; let jugeId: string;
 
 before(async () => {
   await admin.connect();
@@ -79,13 +81,14 @@ before(async () => {
     COPIE_S3_URL: `http://127.0.0.1:${(s3.address() as any).port}/seau`, COPIE_S3_CLE_ID: 'id', COPIE_S3_CLE_SECRETE: 'secret', COPIE_MOT_DE_CHIFFREMENT: 'c'.repeat(40),
   });
   base = ouvrirBase(config.baseDeDonnees);
-  assert.equal((await migrer(base)).length, 7);
+  assert.equal((await migrer(base)).length, 8);
   assert.equal((await migrer(base)).length, 0, 'une migration ne se joue qu\'une fois');
   outils = { config, base, comptes: creerComptes(base, config), voix: await voixSurDisque(dossier), copies: creerCopies(config) };
   app = await creerApi(outils, { limite: 1000 });
   assert.equal(await preparerPremierResponsable(base, config.codeInstallation), false);
   chef = await inscrire(CODE, 'chef');
   juge = await inscrire(await inviter('reviewer'), 'juge');
+  jugeId = await idDe('juge');
   const lien = await inviter('contributeur', 2);
   ada = await inscrire(lien, 'ada');
   kofi = await inscrire(lien, 'kofi');
@@ -161,7 +164,14 @@ test('parcours : accord, envoi, revue, somme due, historique', async () => {
   // Chacun ne voit que ce qui le concerne.
   assert.equal((await donnees(kofi)).elements.length, 0);
   assert.equal((await appeler(kofi, 'GET', `elements/${un.id}/audio`)).code, 404);
+  // Un reviewer sans affectation ne voit rien, n'écoute rien et ne décide rien.
+  assert.equal((await donnees(juge)).elements.length, 0);
+  assert.ok(!(await donnees(juge)).campagnes.some((c: any) => c.id === campagne));
+  assert.equal((await appeler(juge, 'GET', `elements/${un.id}/audio`)).code, 404);
+  assert.equal((await appeler(juge, 'POST', `elements/${un.id}/decision`, { accepte: true, motif: '' })).code, 403);
+  assert.equal((await affecter(campagne, jugeId)).code, 201);
   const vuParJuge = await donnees(juge);
+  assert.equal(vuParJuge.elements.length, 1);
   assert.match(vuParJuge.elements[0].contributeurNom, /^Contributeur /);
   assert.ok(!JSON.stringify(vuParJuge).includes('ada'));
   assert.deepEqual((await appeler(juge, 'GET', `elements/${un.id}/audio`)).corps, webm());
@@ -171,8 +181,10 @@ test('parcours : accord, envoi, revue, somme due, historique', async () => {
   assert.deepEqual(deux.map((r) => r.code).sort(), [200, 400]);
   assert.equal((await appeler(juge, 'DELETE', `elements/${un.id}/decision`)).code, 200);
   assert.equal((await appeler(juge, 'POST', `elements/${un.id}/decision`, { accepte: false, motif: '' })).code, 400, 'un rejet a un motif');
-  assert.equal((await appeler(chef, 'POST', `elements/${un.id}/decision`, { accepte: true, motif: '' })).code, 200);
-  assert.equal((await appeler(juge, 'DELETE', `elements/${un.id}/decision`)).code, 403, 'un reviewer n\'annule pas la décision d\'un autre');
+  const refusGestionnaire = await appeler(chef, 'POST', `elements/${un.id}/decision`, { accepte: true, motif: '' });
+  assert.equal(refusGestionnaire.code, 403, 'le gestionnaire de la campagne ne décide pas');
+  assert.match(refusGestionnaire.corps.message, /gestionnaire/);
+  assert.equal((await appeler(juge, 'POST', `elements/${un.id}/decision`, { accepte: true, motif: '' })).code, 200);
   assert.deepEqual((await base.query('select resultat from decisions order by id')).rows.map((l) => l.resultat), ['accepte', 'annule', 'accepte']);
   await assert.rejects(base.query('delete from decisions'), /ajout seul/);
   await assert.rejects(base.query("update decisions set resultat = 'rejete'"), /ajout seul/);
@@ -183,7 +195,9 @@ test('parcours : accord, envoi, revue, somme due, historique', async () => {
 
 test('personne ne juge sa propre voix, même après un changement de rôle', async () => {
   const deux = await envoyer(ada, 't2');
+  const adaId = await idDe('ada');
   await base.query("update appartenances set role = 'reviewer' where membre_id = (select id from membres where nom = 'ada')");
+  assert.equal((await affecter(campagne, adaId)).code, 409, 'un contributeur n\'est pas affecté à sa propre voix');
   assert.equal((await appeler(ada, 'POST', `elements/${deux.id}/decision`, { accepte: true, motif: '' })).code, 403);
   await base.query("update appartenances set role = 'contributeur' where membre_id = (select id from membres where nom = 'ada')");
 });
@@ -284,6 +298,7 @@ test('sans conservation : la voix part après la revue, la décision et la somme
   const lea = await inscrire(await inviter('contributeur'), 'lea');
   await appeler(lea, 'POST', `campagnes/${campagne}/accord`);
   const [un, deux, trois] = [await envoyer(lea, 't1'), await envoyer(lea, 't2'), await envoyer(lea, 't3')];
+  assert.equal((await affecter(campagne, jugeId)).code, 201);
   await appeler(juge, 'POST', `elements/${un.id}/decision`, { accepte: true, motif: '' });
   assert.deepEqual(await terminerRevues(outils), { effacees: 0, expirees: 0 }, 'une heure pour corriger');
   await base.query("update revisions set decide_le = now() - interval '2 hours' where element_id = $1", [un.id]);
@@ -306,6 +321,7 @@ test('révisions : demander une correction, enregistrer une nouvelle prise, une 
   const deux = await envoyer(nina, 't2');
   assert.equal(un.code, 201);
   assert.equal(deux.code, 201);
+  assert.equal((await affecter(campagne, jugeId)).code, 201);
   const d0 = await donnees(nina);
   assert.equal(d0.contributions.length, 2);
   assert.ok(d0.contributions.every((c: any) => c.etat === 'en_verification'));
@@ -330,6 +346,7 @@ test('révisions : demander une correction, enregistrer une nouvelle prise, une 
   assert.equal((await corriger(ada, un.id, r2)).code, 404);
   assert.equal((await corriger(nina, un.id, r2)).code, 201);
   assert.equal((await corriger(nina, un.id, r2)).code, 200, 'une coupure pendant l\'envoi ne crée pas de doublon');
+  assert.equal((await affecter(campagne, jugeId)).code, 201, 'la nouvelle révision doit être affectée');
   const d2 = await donnees(nina);
   const apres2 = d2.elements.find((e: any) => e.id === un.id);
   assert.equal(apres2.statut, 'envoye');
@@ -356,6 +373,7 @@ test('révisions : demander une correction, enregistrer une nouvelle prise, une 
   assert.equal((await appeler(juge, 'POST', `elements/${deux.id}/decision`, { resultat: 'rejete', motif: 'Phrase incomplète', revision: revDeux })).code, 200);
   const r3 = randomUUID();
   assert.equal((await corriger(nina, deux.id, r3)).code, 201);
+  assert.equal((await affecter(campagne, jugeId)).code, 201);
   const d4 = await donnees(nina);
   const e2 = d4.elements.find((e: any) => e.id === deux.id);
   assert.equal(e2.revisionNumero, 2);
@@ -390,6 +408,7 @@ test('versions des règles : proposition, approbation distincte, non-rétroactiv
   assert.ok(e1.versionId);
   assert.equal(e1.prix, 150);
   const v1Id = e1.versionId;
+  assert.equal((await affecter(id, jugeId)).code, 201);
   assert.equal((await appeler(juge, 'POST', `elements/${un.id}/decision`, { accepte: true, motif: '' })).code, 200);
 
   const accord2 = `${ACCORD} Version deux du texte pour les nouveaux envois.`;
@@ -428,7 +447,8 @@ test('versions des règles : proposition, approbation distincte, non-rétroactiv
   const e1Apres = d.elements.find((e: any) => e.id === un.id);
   assert.equal(e1Apres.versionNumero, 1);
   assert.equal(e1Apres.prix, 150, 'le prix de l\'ancien enregistrement ne change pas');
-  assert.equal((await appeler(chef, 'POST', `elements/${deux.id}/decision`, { accepte: true, motif: '' })).code, 200);
+  assert.equal((await affecter(id, jugeId)).code, 201);
+  assert.equal((await appeler(juge, 'POST', `elements/${deux.id}/decision`, { accepte: true, motif: '' })).code, 200);
   const total = (await donnees(chef)).elements.filter((e: any) => e.campagneId === id && e.statut === 'accepte').reduce((t: number, e: any) => t + e.prix, 0);
   assert.equal(total, 450, 'changer le prix ne modifie pas les sommes déjà dues');
 
@@ -522,6 +542,7 @@ test('pause et fin bloquent accord et envoi, la revue et l\'export continuent', 
   assert.equal(voix.code, 201);
   const voixACorriger = await envoyer(ada, 't3', randomUUID(), webm(), id);
   assert.equal(voixACorriger.code, 201);
+  assert.equal((await affecter(id, jugeId)).code, 201);
   assert.equal((await appeler(juge, 'POST', `elements/${voixACorriger.id}/decision`, { resultat: 'a_corriger', motif: 'Bruit de fond' })).code, 200);
   const revisionACorriger = (await donnees(ada)).elements.find((e: any) => e.id === voixACorriger.id).revisionId;
 
@@ -547,6 +568,7 @@ test('pause et fin bloquent accord et envoi, la revue et l\'export continuent', 
   // Reprendre rouvre les accords et les envois.
   assert.equal((await changerEtat(id, 'open')).code, 200);
   assert.equal((await envoyer(ada, 't2', randomUUID(), webm(), id)).code, 201);
+  assert.equal((await affecter(id, jugeId)).code, 201);
 
   // Terminée : plus de voix, la revue continue, et on ne rouvre pas.
   assert.equal((await changerEtat(id, 'completed')).code, 200);
@@ -574,6 +596,157 @@ test('pause et fin bloquent accord et envoi, la revue et l\'export continuent', 
   assert.deepEqual(historique, ['draft', 'configured', 'open', 'paused', 'open', 'completed', 'archived']);
 });
 
+test('affectations : un reviewer ne voit que ses voix affectées, jamais le gestionnaire', async () => {
+  const r1 = await inscrire(await inviter('reviewer'), 'r1');
+  const r2 = await inscrire(await inviter('reviewer'), 'r2');
+  const contributeur = await inscrire(await inviter('contributeur'), 'c22');
+  const [r1Id, r2Id, contributeurId] = [await idDe('r1'), await idDe('r2'), await idDe('c22')];
+  const a = await creerCampagne('Affectations A');
+  const b = await creerCampagne('Affectations B');
+  await ouvrir(a); await ouvrir(b);
+  for (const camp of [a, b]) assert.equal((await appeler(contributeur, 'POST', `campagnes/${camp}/accord`)).code, 201);
+  const va1 = await envoyer(contributeur, 't1', randomUUID(), webm(), a);
+  const va2 = await envoyer(contributeur, 't2', randomUUID(), webm(), a);
+  const vb1 = await envoyer(contributeur, 't1', randomUUID(), webm(), b);
+  for (const r of [va1, va2, vb1]) assert.equal(r.code, 201);
+
+  // Seul le responsable affecte, et seulement à un reviewer de l'espace.
+  assert.equal((await affecter(a, r1Id, r1)).code, 403);
+  assert.equal((await affecter(a, r1Id, contributeur)).code, 403);
+  assert.equal((await affecter(a, contributeurId)).code, 400);
+
+  // Sans affectation, un reviewer ne voit rien, n'écoute rien et ne décide rien.
+  const avant = await donnees(r1);
+  assert.ok(!avant.campagnes.some((c: any) => c.id === a || c.id === b));
+  assert.equal(avant.elements.length + avant.revisions.length + avant.contributions.length, 0);
+  assert.equal((await appeler(r1, 'GET', `elements/${va1.id}/audio`)).code, 404);
+  assert.equal((await appeler(r1, 'POST', `elements/${va1.id}/decision`, { accepte: true, motif: '' })).code, 403);
+
+  // Les droits du responsable (consultation, audio) et du contributeur restent intacts.
+  assert.ok((await donnees(contributeur)).elements.some((e: any) => e.id === va1.id));
+  assert.equal((await appeler(contributeur, 'GET', `elements/${va1.id}/audio`)).code, 200);
+  assert.ok((await donnees(chef)).elements.some((e: any) => e.id === vb1.id));
+  assert.equal((await appeler(chef, 'GET', `elements/${va1.id}/audio`)).code, 200);
+
+  const creees = await affecter(a, r1Id);
+  assert.equal(creees.code, 201);
+  assert.equal(creees.corps.affectations.length, 2, 'une affectation par révision en attente');
+  const vu = await donnees(r1);
+  assert.deepEqual(vu.campagnes.map((c: any) => c.id), [a], 'seule la campagne affectée est visible');
+  assert.deepEqual(vu.elements.map((e: any) => e.id).sort(), [va1.id, va2.id].sort());
+  assert.ok(vu.elements.every((e: any) => e.affectationId && e.affectationEtat === 'assigned'));
+  assert.ok(vu.revisions.every((r: any) => [va1.id, va2.id].includes(r.elementId)));
+  assert.ok(vu.contributions.every((c: any) => c.campagneId === a));
+  assert.ok(!JSON.stringify(vu).includes('c22'));
+  assert.equal((await appeler(r1, 'GET', `elements/${vb1.id}/audio`)).code, 404);
+  assert.equal((await appeler(r1, 'POST', `elements/${vb1.id}/decision`, { accepte: true, motif: '' })).code, 403);
+
+  // Un autre reviewer non affecté est refusé, et le gestionnaire ne décide jamais.
+  assert.equal((await appeler(r2, 'GET', `elements/${va1.id}/audio`)).code, 404);
+  assert.equal((await appeler(r2, 'POST', `elements/${va1.id}/decision`, { accepte: true, motif: '' })).code, 403);
+  const refusGestionnaire = await appeler(chef, 'POST', `elements/${va1.id}/decision`, { accepte: true, motif: '' });
+  assert.equal(refusGestionnaire.code, 403);
+  assert.match(refusGestionnaire.corps.message, /gestionnaire/);
+  assert.equal((await affecter(a, r2Id)).code, 409, 'les voix déjà affectées ne sont pas prises');
+
+  // État et historique : assigned -> in_progress -> completed -> in_progress -> completed.
+  const affVa1 = async () => (await donnees(chef)).affectations.find((x: any) => x.reviewerId === r1Id && x.elementId === va1.id);
+  assert.equal((await affVa1()).etat, 'assigned');
+  assert.deepEqual((await affVa1()).historique.map((h: any) => h.etat), ['assigned']);
+  assert.equal((await appeler(r1, 'GET', `elements/${va1.id}/audio`)).code, 200);
+  assert.equal((await affVa1()).etat, 'in_progress');
+  assert.equal((await appeler(r1, 'POST', `elements/${va1.id}/decision`, { accepte: true, motif: '' })).code, 200);
+  assert.equal((await affVa1()).etat, 'completed');
+  assert.ok((await affVa1()).termineeLe);
+  assert.deepEqual((await affVa1()).historique.map((h: any) => h.etat), ['assigned', 'in_progress', 'completed']);
+  assert.equal((await appeler(r1, 'DELETE', `elements/${va1.id}/decision`)).code, 200);
+  assert.equal((await affVa1()).etat, 'in_progress');
+  assert.equal((await affVa1()).termineeLe, null);
+  assert.deepEqual((await affVa1()).historique.map((h: any) => h.etat), ['assigned', 'in_progress', 'completed', 'in_progress']);
+  assert.equal((await appeler(r1, 'POST', `elements/${va1.id}/decision`, { accepte: true, motif: '' })).code, 200);
+
+  // Récusation : motif obligatoire, la voix est libérée, l'affectation reste dans l'historique.
+  const affVa2 = (await donnees(chef)).affectations.find((x: any) => x.reviewerId === r1Id && x.elementId === va2.id);
+  assert.equal((await appeler(r1, 'POST', `affectations/${affVa2.id}/recuser`, { motif: '   ' })).code, 400);
+  assert.equal((await appeler(r2, 'POST', `affectations/${affVa2.id}/recuser`, { motif: 'Conflit' })).code, 404);
+  assert.equal((await appeler(r1, 'POST', `affectations/${affVa2.id}/recuser`, { motif: 'Lien familial avec le contributeur' })).code, 200);
+  const recusee = (await donnees(chef)).affectations.find((x: any) => x.id === affVa2.id);
+  assert.equal(recusee.etat, 'recused');
+  assert.equal(recusee.motifRecusation, 'Lien familial avec le contributeur');
+  assert.ok(recusee.recuseeLe);
+  assert.deepEqual(recusee.historique.map((h: any) => [h.etat, h.motif]), [['assigned', null], ['recused', 'Lien familial avec le contributeur']]);
+  const vuRecuse = await donnees(r1);
+  assert.ok(!vuRecuse.elements.some((e: any) => e.id === va2.id));
+  assert.ok(vuRecuse.affectations.some((x: any) => x.id === affVa2.id && x.etat === 'recused'));
+  assert.equal((await appeler(r1, 'GET', `elements/${va2.id}/audio`)).code, 404);
+  const refusRecuse = await appeler(r1, 'POST', `elements/${va2.id}/decision`, { accepte: true, motif: '' });
+  assert.equal(refusRecuse.code, 403);
+  assert.match(refusRecuse.corps.message, /récusé/);
+  assert.equal((await appeler(r1, 'POST', `affectations/${affVa2.id}/recuser`, { motif: 'Encore' })).code, 409);
+  assert.equal((await appeler(r2, 'POST', `elements/${va2.id}/decision`, { accepte: true, motif: '' })).code, 403);
+
+  // La voix récusée est libre pour r2 ; l'affectation récusée reste présente.
+  const reaffecte = await affecter(a, r2Id);
+  assert.equal(reaffecte.code, 201);
+  assert.equal(reaffecte.corps.affectations.length, 1);
+  assert.deepEqual((await donnees(r2)).elements.map((e: any) => e.id), [va2.id]);
+  assert.equal((await appeler(r2, 'GET', `elements/${va2.id}/audio`)).code, 200);
+  assert.equal((await appeler(r2, 'POST', `elements/${va2.id}/decision`, { accepte: true, motif: '' })).code, 200);
+  const finales = (await donnees(chef)).affectations;
+  assert.ok(finales.some((x: any) => x.id === affVa2.id && x.etat === 'recused'));
+  assert.ok(finales.some((x: any) => x.reviewerId === r2Id && x.elementId === va2.id && x.etat === 'completed'));
+  // Le responsable garde son droit d'annuler une décision, ce qui rouvre l'affectation.
+  assert.equal((await appeler(chef, 'DELETE', `elements/${va2.id}/decision`)).code, 200);
+  const rouverte = (await donnees(chef)).affectations.find((x: any) => x.reviewerId === r2Id && x.elementId === va2.id);
+  assert.equal(rouverte.etat, 'in_progress');
+  assert.deepEqual(rouverte.historique.at(-1).motif, 'Décision annulée');
+  await assert.rejects(base.query("update affectations_reviewers_etats set motif = 'x'"), /ajout seul/);
+  await assert.rejects(base.query('delete from affectations_reviewers'), /ajout seul/);
+});
+
+test('affectation précise : le gestionnaire actif et une révision remplacée sont refusés', async () => {
+  const mgr = await inscrire(await inviter('reviewer'), 'mgr');
+  const contributeur = await inscrire(await inviter('contributeur'), 'c22b');
+  const mgrId = await idDe('mgr');
+  const chefId = await idDe('chef');
+  const camp = await creerCampagne('Gestionnaire reviewer');
+  await ouvrir(camp);
+  assert.equal((await appeler(contributeur, 'POST', `campagnes/${camp}/accord`)).code, 201);
+  const voix = await envoyer(contributeur, 't1', randomUUID(), webm(), camp);
+  assert.equal(voix.code, 201);
+
+  // Un reviewer qui est aussi gestionnaire actif ne peut pas être affecté...
+  await base.query('update campagnes set cree_par = $2 where id = $1', [camp, mgrId]);
+  const refusAffectation = await affecter(camp, mgrId);
+  assert.equal(refusAffectation.code, 403);
+  assert.match(refusAffectation.corps.message, /gestionnaire/);
+
+  // ... ni décider même avec une affectation déjà créée.
+  await base.query('update campagnes set cree_par = $2 where id = $1', [camp, chefId]);
+  assert.equal((await affecter(camp, mgrId)).code, 201);
+  await base.query('update campagnes set cree_par = $2 where id = $1', [camp, mgrId]);
+  const refusDecision = await appeler(mgr, 'POST', `elements/${voix.id}/decision`, { accepte: true, motif: '' });
+  assert.equal(refusDecision.code, 403);
+  assert.match(refusDecision.corps.message, /gestionnaire/);
+
+  // Une affectation à la révision 1 ne permet pas de décider la révision 2.
+  await base.query('update campagnes set cree_par = $2 where id = $1', [camp, chefId]);
+  assert.equal((await appeler(mgr, 'POST', `elements/${voix.id}/decision`, { resultat: 'a_corriger', motif: 'Bruit de fond' })).code, 200);
+  const r2 = randomUUID();
+  assert.equal((await corriger(contributeur, voix.id, r2)).code, 201);
+  assert.ok(!(await donnees(mgr)).elements.some((e: any) => e.id === voix.id));
+  assert.equal((await appeler(mgr, 'GET', `elements/${voix.id}/audio`)).code, 404);
+  assert.equal((await appeler(mgr, 'POST', `elements/${voix.id}/decision`, { accepte: true, motif: '', revision: r2 })).code, 403);
+  const ancienne = (await donnees(chef)).affectations.find((x: any) => x.elementId === voix.id && x.reviewerId === mgrId);
+  assert.equal(ancienne.etat, 'completed');
+  assert.notEqual(ancienne.revisionId, r2);
+  assert.equal((await affecter(camp, mgrId)).code, 201);
+  const nouvelle = (await donnees(mgr)).elements.find((e: any) => e.id === voix.id);
+  assert.equal(nouvelle.revisionId, r2);
+  assert.equal(nouvelle.affectationEtat, 'assigned');
+  assert.equal((await appeler(mgr, 'POST', `elements/${voix.id}/decision`, { accepte: true, motif: '', revision: r2 })).code, 200);
+});
+
 test('la migration transforme les campagnes existantes en campagnes ouvertes', async () => {
   const nom = `${NOM}_migration`;
   await admin.query(`create database ${nom}`);
@@ -597,7 +770,7 @@ test('la migration transforme les campagnes existantes en campagnes ouvertes', a
   } finally { await client.end(); }
   const pool = ouvrirBase(url.href);
   try {
-    assert.deepEqual(await migrer(pool), ['005_etats_campagnes.sql', '006_revisions.sql', '007_versions_regles.sql']);
+    assert.deepEqual(await migrer(pool), ['005_etats_campagnes.sql', '006_revisions.sql', '007_versions_regles.sql', '008_affectations_reviewers.sql']);
     const { rows: [camp] } = await pool.query(`select etat from campagnes where id = '00000000-0000-0000-0000-000000000001'`);
     assert.equal(camp.etat, 'open');
     const { rows: [version] } = await pool.query(`select numero, statut, prix, accord_texte from campagne_versions
@@ -607,8 +780,9 @@ test('la migration transforme les campagnes existantes en campagnes ouvertes', a
     assert.deepEqual(hist, [{ precedent: null, etat: 'open', auteur_id: null }]);
     const { rows: [tables] } = await pool.query(`select
       (select count(*)::int from contributions) as contributions,
-      (select count(*)::int from revisions) as revisions`);
-    assert.deepEqual(tables, { contributions: 0, revisions: 0 }, 'la migration des révisions suit celle des campagnes');
+      (select count(*)::int from revisions) as revisions,
+      (select count(*)::int from affectations_reviewers) as affectations`);
+    assert.deepEqual(tables, { contributions: 0, revisions: 0, affectations: 0 }, 'la migration des révisions suit celle des campagnes');
   } finally {
     await pool.end();
     await admin.query(`drop database if exists ${nom} with (force)`);

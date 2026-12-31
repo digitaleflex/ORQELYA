@@ -22,7 +22,6 @@ const PAGES = {
   reviewer: { 'a-verifier': file, 'ecoute/': ecoute, decisions, compte: monCompte },
   responsable: {
     apercu: { vue: R.apercu, titre: 'Vue d\'ensemble' }, campagnes: { vue: R.campagnes, titre: 'Campagnes' }, 'campagnes/nouvelle': { vue: R.creation, titre: 'Nouvelle campagne', fixe: true }, 'campagnes/modifier/': { vue: R.modification, titre: 'Modifier la campagne', fixe: true }, 'campagnes/version/': { vue: R.nouvelleVersion, titre: 'Nouvelle version', fixe: true }, 'campagnes/': { vue: R.campagne, titre: 'Campagne' }, sommes: { vue: R.sommes, titre: 'Sommes dues' }, equipe: { vue: R.equipe, titre: 'Équipe' }, compte: monCompte,
-    'a-verifier': file, 'ecoute/': ecoute, decisions,
   },
 };
 // adresse, texte sur ordinateur, texte sur téléphone, icône
@@ -54,7 +53,7 @@ function trouver(role, adresse) {
 function dessinerCoque(role, adresse) {
   const coque = $('coque');
   const racine = adresse.split('/')[0];
-  const lien = ([cible, long, court, i], classe = '') => h('a', { href: `#${cible}`, className: classe, ...((racine === cible || (cible === 'apercu' && ['a-verifier', 'decisions'].includes(racine))) && { 'aria-current': 'page' }) }, h('span', { className: 'rond' }, icone(i)), h('span', { className: 'pc' }, long), h('span', { className: 'tel' }, court));
+  const lien = ([cible, long, court, i], classe = '') => h('a', { href: `#${cible}`, className: classe, ...(racine === cible && { 'aria-current': 'page' }) }, h('span', { className: 'rond' }, icone(i)), h('span', { className: 'pc' }, long), h('span', { className: 'tel' }, court));
   coque.replaceChildren(...(role === 'responsable' ? [h('span', { className: 'pc' }, logo(true)), h('span', { className: 'tel' }, logo())] : [logo()]), h('nav', { 'aria-label': 'Navigation' }, NAV[role].map((n) => lien(n)), lien(['compte', 'Compte', 'Compte', 'pers'], 'tel')),
     h('a', { href: '#compte', className: 'moi', 'aria-label': `Mon compte, ${moi.nom}` }, avatar(moi.nom), h('span', { className: 'pc' }, h('b', {}, moi.nom), role === 'responsable' && h('small', {}, 'Responsable'))));
 }

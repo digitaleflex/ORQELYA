@@ -60,12 +60,15 @@ L'application ne dépend pas d'EFLEX : l'image Docker, PostgreSQL et les variabl
 
 | | Responsable | Reviewer | Contributeur |
 | --- | --- | --- | --- |
-| Créer une campagne, exporter, gérer l'équipe | oui | non | non |
-| Écouter et décider | oui | oui | non |
+| Créer une campagne, affecter les reviewers, exporter, gérer l'équipe | oui | non | non |
+| Écouter et décider | non | oui, si affecté à la révision | non |
+| Se récuser pour un conflit d'intérêts | non | oui | non |
 | Donner ou retirer son accord, envoyer sa voix | non | non | oui |
 | Voir le nom des contributeurs | oui | non | le sien |
 
 - Un responsable ou un reviewer entre toujours par invitation. Avec `INSCRIPTION_OUVERTE=oui`, chacun peut créer un compte contributeur. Personne ne peut juger sa propre voix.
+- Le responsable affecte un reviewer aux voix en attente d'une campagne, révision par révision. Un reviewer ne voit et n'écoute que les révisions qui lui sont affectées. Le gestionnaire de la campagne ne peut jamais y décider.
+- Un reviewer peut se récuser en déclarant un conflit d'intérêts : la voix redevient libre pour un autre reviewer et l'affectation récusée reste dans l'historique.
 - Chaque décision et chaque annulation reste dans un historique que la base refuse de modifier.
 - Une voix rejetée ou à corriger peut être refaite par son contributeur : la nouvelle prise crée une révision du même élément. Un élément accepté n'est payé qu'une fois, même après plusieurs révisions.
 - Retirer son accord efface les voix et leurs copies, et les sort des exports suivants. Une somme déjà acceptée reste due. Cette règle est à valider.
@@ -90,6 +93,6 @@ npm test
 - Le modèle d'accord n'a pas été relu par un juriste.
 - Il faut une adresse électronique pour s'inscrire. L'application n'envoie aucun courriel et ne vérifie pas l'adresse.
 - Les règles d'une campagne (phrases, prix, accord) sont versionnées et non rétroactives : une nouvelle version est proposée par un responsable, approuvée par un autre, puis s'applique à sa date d'effet. Changer le texte de l'accord redemande l'accord aux contributeurs.
-- Le moteur couvre le parcours de base. La spécification du domaine prévoit aussi les recours, les conflits d'intérêts et les paiements par lots : ils ne sont pas encore là.
+- Le moteur couvre le parcours de base. La spécification du domaine prévoit aussi les recours, la double revue et les paiements par lots : ils ne sont pas encore là.
 - L'application calcule les sommes dues. Elle ne paie pas et ne note pas les paiements faits.
 - L'export est préparé dans le navigateur du responsable. Au-delà de quelques milliers de voix, il faudra le faire sur le serveur.

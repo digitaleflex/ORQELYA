@@ -47,6 +47,10 @@ stateDiagram-v2
 | Un élément ne peut avoir qu'une révision acceptée | Index unique de la base |
 | Un élément accepté crée au plus une somme due, même après plusieurs révisions | Index unique et calcul dédupliqué par élément |
 | Personne ne juge sa propre voix | API |
+| Chaque affectation vise une révision précise, avec un état et un historique en ajout seul | Base et API |
+| Un reviewer ne voit, n'écoute et ne décide que les révisions qui lui sont affectées | API |
+| Le gestionnaire actif d'une campagne ne peut pas y décider ni y être affecté | API |
+| Une récusation motivée libère la voix pour un autre reviewer et reste dans l'historique | Base et API |
 | Deux reviewers ne décident pas en même temps | Verrou dans la base |
 | Un rejet et une demande de correction ont un motif | Règles du parcours |
 | Une campagne suit `draft → configured → open → paused → completed`, plus `cancelled` et `archived` | Règles du parcours, API et base |
@@ -70,7 +74,7 @@ L'écran bloque aussi la décision avant la fin de l'écoute. C'est une aide au 
 
 | Sujet | Aujourd'hui | Attendu | Issue |
 |---|---|---|---|
-| Revue | Tous les reviewers voient tout, et le responsable peut décider dans sa campagne | Affectation, et exclusion du gestionnaire (#10) | [#22](https://github.com/digitaleflex/ORQELYA/issues/22) |
+| Revue | Affectation par révision, exclusion du gestionnaire et récusation | Double revue et recours (#10) | [#34](https://github.com/digitaleflex/ORQELYA/issues/34) |
 | Personne concernée | Toujours le contributeur | Personne, base juridique et consentement séparés (#5) | [#23](https://github.com/digitaleflex/ORQELYA/issues/23) |
 | Traces | Décisions seulement | Toute action sensible | [#24](https://github.com/digitaleflex/ORQELYA/issues/24) |
 | Contrôles du son | Format et taille | Durée, silence et volume mesurés par le serveur | [#27](https://github.com/digitaleflex/ORQELYA/issues/27) |

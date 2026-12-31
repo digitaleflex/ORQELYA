@@ -51,6 +51,8 @@ export function ouvrirApi() {
     proposerVersion: async (id, champs) => (await ecrire('POST', `campagnes/${id}/versions`, champs)).id,
     approuverVersion: (id, versionId) => ecrire('POST', `campagnes/${id}/versions/${versionId}/approuver`),
     changerEtatCampagne: (id, etat) => ecrire('POST', `campagnes/${id}/etat`, { etat }),
+    affecterReviewer: (campagneId, reviewerId) => ecrire('POST', `campagnes/${campagneId}/reviewers`, { reviewerId }),
+    recuserAffectation: (affectationId, motif) => ecrire('POST', `affectations/${affectationId}/recuser`, { motif }),
     donnerAccord: (campagne) => ecrire('POST', `campagnes/${campagne.id}/accord`),
     retirerAccord: (campagneId) => ecrire('DELETE', `campagnes/${campagneId}/accord`),
     envoyer: ({ id, campagne, tacheId, audio }) => ecrire('PUT', `elements/${id}?${new URLSearchParams({

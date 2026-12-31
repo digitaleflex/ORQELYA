@@ -20,6 +20,8 @@ export function file({ donnees }) {
 }
 
 let ecoute = null; // { id, revisionId, entendu, mode: null | 'rejeter' | 'corriger' }
+let recusation = null; // { id, motif } pendant la déclaration d'un conflit d'intérêts
+addEventListener('hashchange', () => { recusation = null; });
 export function poste({ donnees, api, args, aller, actualiser }) {
   const e = donnees.elements.find((x) => x.id === args[0] && !x.retireLe && !x.effaceLe);
   const c = e && M.campagneDe(donnees, e.campagneId);
@@ -27,6 +29,7 @@ export function poste({ donnees, api, args, aller, actualiser }) {
   if (ecoute?.id !== e.id || ecoute?.revisionId !== e.revisionId) {
     arreterLecture();
     ecoute = { id: e.id, revisionId: e.revisionId, entendu: false, mode: null };
+    recusation = null;
   }
   const t = phraseDe(donnees, e);
   const file1 = enAttente(donnees, args[1]);
@@ -44,6 +47,19 @@ export function poste({ donnees, api, args, aller, actualiser }) {
       dire(message, { libelle: 'Annuler', faire: () => essayer(async () => { await api.annuler(e.id); aller(`ecoute/${e.id}`); }) });
       aller(suivante ? `ecoute/${suivante.id}${args[1] ? `/${args[1]}` : ''}` : 'a-verifier');
     } finally { if (ecoute) ecoute.occupe = false; }
+  });
+  const confirmerRecusation = (ev) => essayer(async () => {
+    if (!recusation?.motif.trim()) { dire('Expliquez le conflit d\'intérêts.'); return; }
+    const b = ev.currentTarget;
+    b.disabled = true;
+    try {
+      await api.recuserAffectation(e.affectationId, recusation.motif);
+      ecoute = null;
+      recusation = null;
+      arreterLecture();
+      dire('Vous êtes récusé pour cette voix. Elle est libre pour un autre reviewer.');
+      aller('a-verifier');
+    } finally { b.disabled = false; }
   });
   const { entendu, mode } = ecoute;
   return h('section', { className: 'poste' },
@@ -63,7 +79,17 @@ export function poste({ donnees, api, args, aller, actualiser }) {
           : [h('div', { className: 'paire' }, bouton('Rejeter', { id: 'rejeter', genre: 'contour grand', i: 'non', disabled: !entendu, clic: () => { ecoute.mode = 'rejeter'; actualiser(); $('motif-0')?.focus({ preventScroll: true }); } }),
             bouton('Accepter', { id: 'accepter', genre: 'grand', i: 'oui', disabled: !entendu, clic: () => trancher({ resultat: 'accepte' }) })),
             bouton('À corriger', { id: 'corriger', genre: 'contour', i: 'refaire', disabled: !entendu, clic: () => { ecoute.mode = 'corriger'; actualiser(); $('motif-0')?.focus({ preventScroll: true }); } })],
-        h('p', { className: 'doux pc' }, 'Au clavier : Espace pour écouter, A pour accepter, R pour rejeter, C pour demander une correction')));
+        h('p', { className: 'doux pc' }, 'Au clavier : Espace pour écouter, A pour accepter, R pour rejeter, C pour demander une correction')),
+    ouverte && e.affectationId && e.affectationEtat !== 'completed' && h('div', { className: 'recusation' },
+      recusation?.id === e.id
+        ? h('div', { className: 'pile' },
+          h('label', { htmlFor: 'motifRecusation' }, 'Conflit d\'intérêts'),
+          h('textarea', { id: 'motifRecusation', rows: 2, maxLength: 500, placeholder: 'Décrivez le lien qui vous empêche de juger cette voix.',
+            oninput: (ev) => { recusation = { id: e.id, motif: ev.currentTarget.value }; } }, recusation.motif),
+          h('div', { className: 'rang' },
+            bouton('Confirmer la récusation', { id: 'confirmerRecusation', genre: 'encre', clic: confirmerRecusation }),
+            bouton('Annuler', { id: 'annulerRecusation', genre: 'texte', clic: () => { recusation = null; actualiser(); } })))
+        : bouton('Me récuser pour conflit d\'intérêts', { id: 'recuser', genre: 'texte', clic: () => { recusation = { id: e.id, motif: '' }; actualiser(); } })));
 }
 addEventListener('keydown', (ev) => {
   if (!location.hash.startsWith('#ecoute/') || ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey) return;

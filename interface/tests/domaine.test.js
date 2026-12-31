@@ -12,6 +12,13 @@ const element = (id, tacheId = 't1') => M.creerElement({ campagne, tacheId, cont
 const oui = (e) => M.decider(e, { accepte: true }, T);
 const non = (e) => M.decider(e, { accepte: false, motif: 'Bruit de fond' }, T);
 
+test('une affectation récusée ne donne plus accès à la voix, les autres états oui', () => {
+  assert.deepEqual(M.ETATS_AFFECTATION, ['assigned', 'in_progress', 'completed', 'recused']);
+  for (const etat of ['assigned', 'in_progress', 'completed']) assert.equal(M.affectationActive({ etat }), true);
+  assert.equal(M.affectationActive({ etat: 'recused' }), false);
+  assert.equal(M.affectationActive(null), false);
+  assert.equal(M.libelleAffectation('recused'), 'Récusé');
+});
 test('les phrases vides ou en double sont ignorées', () => {
   assert.deepEqual(M.lirePhrases(' a | b \n\n a\nc').map((t) => [t.id, t.texte, t.traduction]), [['t1', 'a', 'b'], ['t2', 'c', '']]);
 });

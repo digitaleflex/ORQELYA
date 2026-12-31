@@ -50,6 +50,35 @@ export function campagne({ donnees, api, args, actualiser, moi }) {
   const dues = M.sommesDues(miens);
   const retires = donnees.accords.filter((a) => a.campagneId === c.id && a.retireLe);
   const versions = (donnees.versions || []).filter((v) => v.campagneId === c.id);
+  const affectations = donnees.affectations.filter((a) => a.campagneId === c.id);
+  const reviewers = donnees.membres.filter((m) => m.role === 'reviewer');
+  const choixReviewer = h('select', { id: 'reviewerAChoisir', 'aria-label': 'Reviewer à affecter' },
+    reviewers.map((m) => h('option', { value: m.id }, m.nom)));
+  const boutonAffecter = bouton('Affecter les voix en attente', {
+    id: 'affecterReviewer', genre: 'encre', i: 'plus', disabled: !reviewers.length,
+    clic: (ev) => essayer(async () => {
+      const b = ev.currentTarget;
+      b.disabled = true;
+      try {
+        const r = await api.affecterReviewer(c.id, choixReviewer.value);
+        dire(`${pluriel(r.affectations.length, 'voix')} affectée${r.affectations.length > 1 ? 's' : ''}.`);
+      } finally { b.disabled = false; }
+    }),
+  });
+  const carteAffectations = carte('Reviewers',
+    !reviewers.length
+      ? h('p', { className: 'doux' }, 'Invitez un reviewer dans l\'équipe pour affecter les voix.')
+      : [h('div', { className: 'rang' }, choixReviewer, boutonAffecter),
+         affectations.length
+           ? h('ul', { className: 'lignes' }, affectations.map((a) => {
+             const tache = c.taches.find((t) => t.id === a.tacheId);
+             return h('li', {},
+               h('span', { className: 'txt' },
+                 h('b', {}, `${a.reviewerNom} — ${M.libelleAffectation(a.etat)}`),
+                 h('small', {}, `${tache?.texte || a.tacheId}, révision ${a.revisionNumero}${a.motifRecusation ? ` — ${a.motifRecusation}` : ''}`),
+                 h('small', {}, a.historique.map((ev) => `${M.libelleAffectation(ev.etat)} : ${jour(ev.le)}`).join(' • '))));
+           }))
+           : h('p', { className: 'doux' }, 'Aucune voix affectée pour le moment.')]);
   const libelle = M.libelleEtatCampagne(c.etat);
   const actionEtat = (vers, texte, genre = 'contour') => bouton(texte, {
     id: `etat-${vers}`, genre,
@@ -101,6 +130,7 @@ export function campagne({ donnees, api, args, actualiser, moi }) {
         try { await api.approuverVersion(c.id, v.id); dire(`Version ${v.numero} approuvée.`); } finally { b.disabled = false; }
       }) })))) : h('p', { className: 'doux' }, 'Les versions des règles apparaîtront ici.')),
     carte('Historique', historique.length ? h('ul', { className: 'lignes', id: 'historique' }, historique) : h('p', { className: 'doux' }, 'Aucun changement enregistré.')),
+    carteAffectations,
     carte('L\'export', h('p', { className: 'doux' }, sonsGardes(donnees)), !retires.length && h('p', { className: 'doux' }, 'Aucun accord retiré sur cette campagne.'))];
 }
 

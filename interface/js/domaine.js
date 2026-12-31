@@ -12,6 +12,13 @@ export const DUREE_MAX_MS = 20000;
 export const MOTIFS = ['Bruit de fond', 'Voix trop faible', 'Phrase incomplète', 'Mauvaise phrase', 'Mauvaise prononciation'];
 export const RESULTATS = ['accepte', 'rejete', 'a_corriger'];
 
+// ---------- Affectations des reviewers ----------
+export const ETATS_AFFECTATION = ['assigned', 'in_progress', 'completed', 'recused'];
+export const LIBELLES_AFFECTATION = { assigned: 'Affecté', in_progress: 'En cours', completed: 'Terminé', recused: 'Récusé' };
+export const libelleAffectation = (etat) => LIBELLES_AFFECTATION[etat] || etat;
+/** Une affectation récusée ne donne plus accès à la voix. */
+export const affectationActive = (affectation) => Boolean(affectation) && !['recused'].includes(affectation.etat);
+
 // ---------- États d'une campagne ----------
 export const ETATS_CAMPAGNE = ['draft', 'configured', 'open', 'paused', 'completed', 'cancelled', 'archived'];
 export const LIBELLES_ETATS_CAMPAGNE = {

@@ -32,7 +32,7 @@ Liste des pages de la première version, avec leur rôle et leur adresse. Elles 
 
 ## Responsable
 
-Le responsable a aussi les trois pages du reviewer.
+Le responsable ne décide pas dans ses campagnes : il affecte les reviewers aux voix en attente.
 
 | Page | Adresse | Ce qu'on y fait |
 |---|---|---|
@@ -64,7 +64,6 @@ Chaque rôle a la page **Compte** (`#compte`) : profil, mot de passe, et accords
 | Changer l'état d'une campagne | [#20](https://github.com/digitaleflex/ORQELYA/issues/20) |
 | Versionner les règles d'une campagne | [#21](https://github.com/digitaleflex/ORQELYA/issues/21) |
 | Corriger une voix à la demande du reviewer | [#19](https://github.com/digitaleflex/ORQELYA/issues/19) |
-| Affecter les reviewers | [#22](https://github.com/digitaleflex/ORQELYA/issues/22) |
 | Historique des actions | [#24](https://github.com/digitaleflex/ORQELYA/issues/24) |
 | Retrouver son mot de passe par e-mail | [#25](https://github.com/digitaleflex/ORQELYA/issues/25) |
 | Recours, lots de paiement, datasets et versions | [#34](https://github.com/digitaleflex/ORQELYA/issues/34) à [#38](https://github.com/digitaleflex/ORQELYA/issues/38) |

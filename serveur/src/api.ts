@@ -275,13 +275,15 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
     const revision = `${moi.role}-${(await base.query('select last_value from revision')).rows[0].last_value}`;
     if (req.query.depuis === revision) return rep.code(204).send();
     const chef = moi.role === 'responsable';
-    const [campagnes, etatsCampagnes, accords, elements, contributions, revisions, versions, membres, invitations] = await Promise.all([
+    const reviewer = moi.role === 'reviewer';
+    const [campagnes, etatsCampagnes, accords, elements, contributions, revisions, versions, membres, invitations, affectations, etatsAffectations] = await Promise.all([
       // Un brouillon ou une campagne seulement configurée reste invisible aux autres rôles.
       // Le contenu affiché est celui de la version des règles applicable maintenant.
+      // Un reviewer ne voit que les campagnes où il a une affectation active.
       base.query(`select c.id, coalesce(v.titre, c.titre) as titre, coalesce(v.description, c.description) as description,
           coalesce(v.langue, c.langue) as langue, coalesce(v.prix, c.prix) as prix, coalesce(v.devise, c.devise) as devise,
           coalesce(v.textes_relus, c.textes_relus) as "textesRelus", coalesce(v.taches, c.taches) as taches,
-          coalesce(v.accord_texte, c.accord_texte) as "accordTexte", c.etat, c.cree_le as "creeLe",
+          coalesce(v.accord_texte, c.accord_texte) as "accordTexte", c.etat, c.cree_par as "creePar", c.cree_le as "creeLe",
           v.id as "versionId", v.numero as "versionNumero"
         from campagnes c
         left join lateral (
@@ -289,39 +291,67 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
           where cv.campagne_id = c.id and cv.statut in ('approved', 'active') and cv.date_effet <= now()
           order by cv.date_effet desc, cv.numero desc limit 1
         ) v on true
-        where c.espace_id = $1 and ($2 or c.etat not in ('draft', 'configured')) order by c.cree_le`, [moi.espaceId, chef]),
+        where c.espace_id = $1 and ($2 or c.etat not in ('draft', 'configured'))
+          and (not $4 or exists (
+            select 1 from affectations_reviewers a join revisions r on r.id = a.revision_id join elements e on e.id = r.element_id
+            where a.campagne_id = c.id and a.reviewer_id = $3 and a.etat <> 'recused'))
+        order by c.cree_le`, [moi.espaceId, chef, moi.id, reviewer]),
       base.query(`select e.campagne_id as "campagneId", e.etat, e.precedent, e.le, e.auteur_id as "auteurId", m.nom as "auteurNom"
         from campagne_etats e join campagnes c on c.id = e.campagne_id left join membres m on m.id = e.auteur_id
-        where c.espace_id = $1 and ($2 or c.etat not in ('draft', 'configured')) order by e.id`, [moi.espaceId, chef]),
+        where c.espace_id = $1 and ($2 or c.etat not in ('draft', 'configured'))
+          and (not $4 or exists (
+            select 1 from affectations_reviewers a join revisions r on r.id = a.revision_id join elements el on el.id = r.element_id
+            where a.campagne_id = c.id and a.reviewer_id = $3 and a.etat <> 'recused'))
+        order by e.id`, [moi.espaceId, chef, moi.id, reviewer]),
       base.query(`select a.id, a.campagne_id as "campagneId", a.contributeur_id as "contributeurId", m.nom as "contributeurNom", a.version, a.texte,
           a.version_id as "versionId", a.donne_le as "donneLe", a.retire_le as "retireLe"
         from accords a join membres m on m.id = a.contributeur_id join campagnes c on c.id = a.campagne_id
         where c.espace_id = $1 and ($2 or a.contributeur_id = $3) order by a.donne_le`, [moi.espaceId, chef, moi.id]),
       // Le reviewer juge une voix, pas une personne : il ne reçoit ni le nom ni l'identité complète.
+      // Il ne reçoit aussi que les révisions qui lui sont affectées.
       base.query(`select e.id, e.contribution_id as "contributionId", e.revision_courante_id as "revisionId", r.numero as "revisionNumero",
           (select count(*)::int from revisions rr where rr.element_id = e.id) as "nombreRevisions",
           e.version_id as "versionId", ev.numero as "versionNumero",
           e.campagne_id as "campagneId", e.tache_id as "tacheId", e.type, e.contributeur_id as "contributeurId",
-          case when $4 = 'reviewer' then 'Contributeur ' || left(md5(e.contributeur_id), 4) else m.nom end as "contributeurNom",
+          case when $4 then 'Contributeur ' || left(md5(e.contributeur_id), 4) else m.nom end as "contributeurNom",
           e.accord_id as "accordId", e.prix, e.devise, r.statut, r.motif, 'microphone' as source, r.mime, r.duree_ms as "dureeMs",
           r.octets, r.sha256, r.cretes, r.soumise_le as "creeLe", e.retire_le as "retireLe", r.fichier_efface_le as "effaceLe",
+          af.id as "affectationId", af.etat as "affectationEtat",
           case when r.statut = 'envoye' then null else json_build_object('resultat', r.statut, 'motif', coalesce(r.motif, ''), 'le', r.decide_le,
             'revisionId', r.id,
             'parMoi', (select d.auteur_id from decisions d where d.revision_id = r.id order by d.id desc limit 1) is not distinct from $3) end as decision
         from elements e join revisions r on r.id = e.revision_courante_id join membres m on m.id = e.contributeur_id
           join campagnes c on c.id = e.campagne_id left join campagne_versions ev on ev.id = e.version_id
-        where c.espace_id = $1 and ($2 or e.contributeur_id = $3) order by r.soumise_le`, [moi.espaceId, moi.role !== 'contributeur', moi.id, moi.role]),
+          left join lateral (
+            select a.id, a.etat from affectations_reviewers a
+            where a.revision_id = r.id and a.reviewer_id = $3 and a.etat <> 'recused'
+            order by a.affectee_le desc, a.id desc limit 1
+          ) af on true
+        where c.espace_id = $1
+          and ($2 or ($4 and af.id is not null) or (not $4 and e.contributeur_id = $3))
+        order by r.soumise_le`, [moi.espaceId, chef, moi.id, reviewer]),
       base.query(`select co.id, co.campagne_id as "campagneId", co.tache_id as "tacheId", co.contributeur_id as "contributeurId",
           co.accord_id as "accordId", co.version_id as "versionId", cv.numero as "versionNumero", co.soumise_le as "soumiseLe"
         from contributions co join campagnes c on c.id = co.campagne_id left join campagne_versions cv on cv.id = co.version_id
-        where c.espace_id = $1 and ($2 or co.contributeur_id = $3) order by co.soumise_le`, [moi.espaceId, moi.role !== 'contributeur', moi.id]),
+        where c.espace_id = $1
+          and ($2 or ($4 and exists (
+            select 1 from elements e join affectations_reviewers a on a.revision_id = e.revision_courante_id
+            where e.contribution_id = co.id and a.reviewer_id = $3 and a.etat <> 'recused'))
+            or (not $4 and co.contributeur_id = $3))
+        order by co.soumise_le`, [moi.espaceId, chef, moi.id, reviewer]),
       base.query(`select r.id, r.element_id as "elementId", r.numero, r.est_courante as "estCourante", r.statut, r.motif,
           r.motif_changement as "motifChangement", r.sha256, r.duree_ms as "dureeMs", r.octets, r.mime,
           r.version_id as "versionId", rv.numero as "versionNumero",
           r.soumise_le as "soumiseLe", r.decide_le as "decideLe", r.fichier_efface_le as "effaceLe"
         from revisions r join elements e on e.id = r.element_id join campagnes c on c.id = e.campagne_id
           left join campagne_versions rv on rv.id = r.version_id
-        where c.espace_id = $1 and ($2 or e.contributeur_id = $3) order by r.element_id, r.numero`, [moi.espaceId, moi.role !== 'contributeur', moi.id]),
+          left join lateral (
+            select a.id from affectations_reviewers a
+            where a.revision_id = e.revision_courante_id and a.reviewer_id = $3 and a.etat <> 'recused' limit 1
+          ) af on true
+        where c.espace_id = $1
+          and ($2 or ($4 and r.id = e.revision_courante_id and af.id is not null) or (not $4 and e.contributeur_id = $3))
+        order by r.element_id, r.numero`, [moi.espaceId, chef, moi.id, reviewer]),
       base.query(`select v.id, v.campagne_id as "campagneId", v.numero, v.titre, v.description, v.langue, v.prix, v.devise,
           v.textes_relus as "textesRelus", v.taches, v.accord_texte as "accordTexte",
           v.auteur_id as "auteurId", m.nom as "auteurNom", v.motif, v.date_effet as "dateEffet", v.statut,
@@ -329,11 +359,28 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
         from campagne_versions v join campagnes c on c.id = v.campagne_id
           join membres m on m.id = v.auteur_id left join membres ma on ma.id = v.approuve_par
         where c.espace_id = $1 and ($2 or c.etat not in ('draft', 'configured'))
-        order by v.campagne_id, v.numero`, [moi.espaceId, chef]),
+          and (not $4 or exists (
+            select 1 from affectations_reviewers a join revisions r on r.id = a.revision_id join elements e on e.id = r.element_id
+            where a.campagne_id = c.id and a.reviewer_id = $3 and a.etat <> 'recused'))
+        order by v.campagne_id, v.numero`, [moi.espaceId, chef, moi.id, reviewer]),
       chef ? base.query(`select m.id, m.nom, a.role, u.email as courriel from membres m join appartenances a on a.membre_id = m.id join auth_user u on u.id = m.id
         where a.espace_id = $1 and m.desactive_le is null order by m.cree_le`, [moi.espaceId]) : null,
       chef ? base.query(`select code, role, places, utilisees, expire_le as "expireLe" from invitations
         where espace_id = $1 and expire_le > now() and utilisees < places order by cree_le desc`, [moi.espaceId]) : null,
+      chef || reviewer ? base.query(`select a.id, a.campagne_id as "campagneId", a.revision_id as "revisionId", a.reviewer_id as "reviewerId",
+          m.nom as "reviewerNom", a.etat, a.affectee_par as "affecteePar", ap.nom as "affecteeParNom", a.affectee_le as "affecteeLe",
+          a.mise_a_jour_le as "miseAJourLe", a.motif_recusation as "motifRecusation", a.recusee_le as "recuseeLe", a.terminee_le as "termineeLe",
+          e.id as "elementId", e.tache_id as "tacheId", r.numero as "revisionNumero"
+        from affectations_reviewers a join campagnes c on c.id = a.campagne_id join revisions r on r.id = a.revision_id
+          join elements e on e.id = r.element_id join membres m on m.id = a.reviewer_id left join membres ap on ap.id = a.affectee_par
+        where c.espace_id = $1 and ($2 or a.reviewer_id = $3)
+        order by a.affectee_le, a.id`, [moi.espaceId, chef, moi.id]) : null,
+      chef || reviewer ? base.query(`select h.id, h.affectation_id as "affectationId", h.precedent, h.etat, h.motif,
+          h.auteur_id as "auteurId", am.nom as "auteurNom", h.le
+        from affectations_reviewers_etats h join affectations_reviewers a on a.id = h.affectation_id join campagnes c on c.id = a.campagne_id
+          left join membres am on am.id = h.auteur_id
+        where c.espace_id = $1 and ($2 or a.reviewer_id = $3)
+        order by h.id`, [moi.espaceId, chef, moi.id]) : null,
     ]);
     const historique = new Map<string, any[]>();
     for (const { campagneId, ...evenement } of etatsCampagnes.rows) {
@@ -341,6 +388,12 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
       historique.get(campagneId)!.push(evenement);
     }
     const campagnesAvecHistorique = campagnes.rows.map((c: any) => ({ ...c, historique: historique.get(c.id) ?? [] }));
+    const historiqueAffectations = new Map<string, any[]>();
+    for (const { affectationId, ...evenement } of etatsAffectations?.rows ?? []) {
+      if (!historiqueAffectations.has(affectationId)) historiqueAffectations.set(affectationId, []);
+      historiqueAffectations.get(affectationId)!.push(evenement);
+    }
+    const affectationsAvecHistorique = (affectations?.rows ?? []).map((a: any) => ({ ...a, historique: historiqueAffectations.get(a.id) ?? [] }));
     const parContribution = new Map<string, any[]>();
     for (const e of elements.rows) {
       const liste = parContribution.get(e.contributionId) || [];
@@ -362,7 +415,8 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
       return { ...v, statut: applicables[0]?.id === v.id ? 'active' : 'superseded' };
     });
     return { revision, copieDeSecours: Boolean(copies), conserverVoix: config.conserverVoix, campagnes: campagnesAvecHistorique, accords: accords.rows,
-      contributions: avecEtat, elements: elements.rows, revisions: revisions.rows, versions: versionsAvecStatut, membres: membres?.rows ?? [], invitations: invitations?.rows ?? [] };
+      contributions: avecEtat, elements: elements.rows, revisions: revisions.rows, versions: versionsAvecStatut,
+      affectations: affectationsAvecHistorique, membres: membres?.rows ?? [], invitations: invitations?.rows ?? [] };
   });
 
   // ---------- Campagnes et accords ----------
@@ -463,6 +517,66 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
       if (v.statut !== 'pending_approval') throw new Refus(409, 'Cette version n\'attend pas d\'approbation.');
       if (new Date(v.date_effet).getTime() <= Date.now()) throw new Refus(400, 'La date d\'effet est passée. Proposez une nouvelle version.');
       await t.query("update campagne_versions set statut = 'approved', approuve_par = $2, approuve_le = now() where id = $1", [v.id, moi.id]);
+    });
+    return { ok: true };
+  });
+
+  // Le responsable affecte un reviewer aux voix en attente de sa campagne, une par une révision.
+  app.post<{ Params: { id: string }; Body: { reviewerId: string } }>('/api/campagnes/:id/reviewers', {
+    schema: { params: avecId, body: corps({ reviewerId: texte(100) }) },
+  }, async (req, rep) => {
+    const moi = await exiger(req, 'responsable');
+    const { rows: [camp] } = await base.query('select cree_par from campagnes where id = $1 and espace_id = $2', [req.params.id, moi.espaceId]);
+    if (!camp) throw new Refus(404, 'Cette campagne n\'existe pas.');
+    if (camp.cree_par === req.body.reviewerId) throw new Refus(403, 'Le gestionnaire de la campagne ne peut pas être reviewer de sa campagne.');
+    const { rows: [rev] } = await base.query(`select m.id from membres m join appartenances a on a.membre_id = m.id
+      where m.id = $1 and a.espace_id = $2 and a.role = 'reviewer' and m.desactive_le is null`, [req.body.reviewerId, moi.espaceId]);
+    if (!rev) throw new Refus(400, 'Cette personne n\'est pas reviewer dans cet espace.');
+    const ids = await ecrire(async (c) => {
+      // Le verrou sur la campagne sérialise deux affectations simultanées.
+      const { rows: [campagne] } = await c.query('select cree_par from campagnes where id = $1 and espace_id = $2 for update', [req.params.id, moi.espaceId]);
+      if (!campagne) throw new Refus(404, 'Cette campagne n\'existe pas.');
+      if (campagne.cree_par === req.body.reviewerId) throw new Refus(403, 'Le gestionnaire de la campagne ne peut pas être reviewer de sa campagne.');
+      const { rows } = await c.query(`select r.id as revision_id
+        from elements e join revisions r on r.id = e.revision_courante_id
+        where e.campagne_id = $1 and e.retire_le is null and r.fichier_efface_le is null and r.statut = 'envoye'
+          and e.contributeur_id <> $2 and r.soumise_par <> $2
+          and not exists (select 1 from affectations_reviewers a where a.revision_id = r.id and a.etat <> 'recused')
+        order by r.soumise_le for update of e, r`, [req.params.id, req.body.reviewerId]);
+      if (!rows.length) {
+        const { rowCount } = await c.query(`select 1 from elements e join revisions r on r.id = e.revision_courante_id
+          where e.campagne_id = $1 and e.retire_le is null and r.fichier_efface_le is null and r.statut = 'envoye' limit 1`, [req.params.id]);
+        throw new Refus(409, rowCount ? 'Ces voix sont déjà affectées ou ne peuvent pas l\'être.' : 'Aucune voix en attente à affecter.');
+      }
+      const creees = [];
+      for (const { revision_id: revisionId } of rows) {
+        const id = randomUUID();
+        await c.query(`insert into affectations_reviewers (id, campagne_id, revision_id, reviewer_id, affectee_par)
+          values ($1, $2, $3, $4, $5)`, [id, req.params.id, revisionId, req.body.reviewerId, moi.id]);
+        await c.query(`insert into affectations_reviewers_etats (affectation_id, etat, auteur_id) values ($1, 'assigned', $2)`, [id, moi.id]);
+        creees.push(id);
+      }
+      return creees;
+    });
+    return rep.code(201).send({ ok: true, affectations: ids });
+  });
+
+  app.post<{ Params: { id: string }; Body: { motif: string } }>('/api/affectations/:id/recuser', {
+    schema: { params: avecId, body: corps({ motif: texte(500) }) },
+  }, async (req) => {
+    const moi = await exiger(req, 'reviewer');
+    const motif = req.body.motif.trim();
+    if (!motif) throw new Refus(400, 'Expliquez le conflit d\'intérêts.');
+    await ecrire(async (c) => {
+      const { rows: [a] } = await c.query(`select a.id, a.etat, a.reviewer_id from affectations_reviewers a
+        join campagnes c on c.id = a.campagne_id where a.id = $1 and c.espace_id = $2 for update of a`, [req.params.id, moi.espaceId]);
+      if (!a || a.reviewer_id !== moi.id) throw new Refus(404, 'Cette affectation n\'existe pas.');
+      if (a.etat === 'recused') throw new Refus(409, 'Vous êtes déjà récusé pour cette voix.');
+      if (a.etat === 'completed') throw new Refus(409, 'Une décision a déjà été rendue sur cette voix.');
+      await c.query(`update affectations_reviewers set etat = 'recused', motif_recusation = $2, recusee_le = now(), mise_a_jour_le = now()
+        where id = $1`, [a.id, motif]);
+      await c.query(`insert into affectations_reviewers_etats (affectation_id, precedent, etat, motif, auteur_id)
+        values ($1, $2, 'recused', $3, $4)`, [a.id, a.etat, motif, moi.id]);
     });
     return { ok: true };
   });
@@ -630,28 +744,60 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
 
   app.get<{ Params: { id: string } }>('/api/elements/:id/audio', { schema: { params: avecId } }, async (req, rep) => {
     const moi = await exiger(req);
-    const { rows: [e] } = await base.query(`select r.fichier, r.mime, e.contributeur_id
+    const { rows: [e] } = await base.query(`select r.id as revision_id, r.fichier, r.mime, e.contributeur_id
       from elements e join revisions r on r.id = e.revision_courante_id join campagnes c on c.id = e.campagne_id
       where e.id = $1 and c.espace_id = $2 and e.retire_le is null and r.fichier_efface_le is null`, [req.params.id, moi.espaceId]);
     if (!e || (moi.role === 'contributeur' && e.contributeur_id !== moi.id)) throw new Refus(404, 'Cet enregistrement n\'est pas disponible.');
+    if (moi.role === 'reviewer') {
+      // Un reviewer n'écoute que la révision précise qui lui est affectée et non récusée.
+      await transaction(base, async (c) => {
+        const { rows: [a] } = await c.query(`select id, etat from affectations_reviewers
+          where revision_id = $1 and reviewer_id = $2 and etat <> 'recused'
+          order by affectee_le desc, id desc limit 1 for update`, [e.revision_id, moi.id]);
+        if (!a) throw new Refus(404, 'Cet enregistrement n\'est pas disponible.');
+        if (a.etat === 'assigned') {
+          await c.query("update affectations_reviewers set etat = 'in_progress', mise_a_jour_le = now() where id = $1", [a.id]);
+          await c.query(`insert into affectations_reviewers_etats (affectation_id, precedent, etat, auteur_id)
+            values ($1, 'assigned', 'in_progress', $2)`, [a.id, moi.id]);
+        }
+      });
+    }
     return rep.type(e.mime).send(await voix.lire(e.fichier));
   });
 
   /** Relit la révision courante en la verrouillant : deux reviewers ne peuvent pas décider en même temps. */
-  async function verrouiller(c: Client, id: string, moi: Membre) {
-    const { rows: [e] } = await c.query(`select e.id, e.contributeur_id, r.id as revision_id, r.statut, r.motif, r.fichier_efface_le
+  async function verrouiller(c: Client, id: string, moi: Membre, action: 'decider' | 'annuler') {
+    const { rows: [e] } = await c.query(`select e.id, e.contributeur_id, r.id as revision_id, r.statut, r.motif, r.fichier_efface_le,
+        c.cree_par
       from elements e join revisions r on r.id = e.revision_courante_id join campagnes c on c.id = e.campagne_id
       where e.id = $1 and c.espace_id = $2 and e.retire_le is null for update of e, r`, [id, moi.espaceId]);
     if (!e) throw new Refus(404, 'Cet enregistrement n\'est plus disponible.');
     if (e.contributeur_id === moi.id) throw new Refus(403, 'Vous ne pouvez pas vérifier votre propre voix.');
-    return e;
+    if (action === 'decider') {
+      if (moi.role === 'responsable' || e.cree_par === moi.id) throw new Refus(403, 'Le gestionnaire de la campagne ne peut pas y décider.');
+      if (moi.role !== 'reviewer') throw new Refus(403, 'Votre rôle ne permet pas cette action.');
+    }
+    const { rows: [aff] } = action === 'annuler' && moi.role === 'responsable'
+      ? await c.query(`select id, etat from affectations_reviewers
+          where revision_id = $1 and etat <> 'recused'
+          order by affectee_le desc, id desc limit 1 for update`, [e.revision_id])
+      : await c.query(`select id, etat from affectations_reviewers
+          where revision_id = $1 and reviewer_id = $2 and etat <> 'recused'
+          order by affectee_le desc, id desc limit 1 for update`, [e.revision_id, moi.id]);
+    if ((action === 'decider' || moi.role !== 'responsable') && !aff) {
+      const { rowCount: recuse } = await c.query(`select 1 from affectations_reviewers
+        where revision_id = $1 and reviewer_id = $2 and etat = 'recused' limit 1`, [e.revision_id, moi.id]);
+      throw new Refus(403, recuse ? 'Vous vous êtes récusé pour cette voix.' : 'Cette révision ne vous est pas affectée.');
+    }
+    return { ...e, affectation: aff || null };
   }
   app.post<{ Params: { id: string }; Body: { accepte?: boolean; resultat?: string; motif?: string; revision?: string } }>('/api/elements/:id/decision', {
     schema: { params: avecId, body: corps({ accepte: { type: 'boolean' }, resultat: { enum: M.RESULTATS }, motif: texte(200, 0), revision: UUID }, []) },
   }, async (req) => {
-    const moi = await exiger(req, ...EQUIPE);
+    const moi = await exiger(req);
+    if (moi.role === 'contributeur') throw new Refus(403, 'Votre rôle ne permet pas cette action.');
     await ecrire(async (c) => {
-      const e = await verrouiller(c, req.params.id, moi);
+      const e = await verrouiller(c, req.params.id, moi, 'decider');
       if (req.body.revision && req.body.revision !== e.revision_id) throw new Refus(409, 'Cette voix a changé de révision. Rechargez la page.');
       const { statut, decision } = M.decider(e, {
         accepte: req.body.accepte, resultat: req.body.resultat, motif: (req.body.motif || '').trim(),
@@ -662,13 +808,19 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
         [e.id, statut, decision.motif || null, decision.le]);
       await c.query('insert into decisions (element_id, revision_id, auteur_id, resultat, motif) values ($1, $2, $3, $4, $5)',
         [e.id, e.revision_id, moi.id, statut, decision.motif || null]);
+      if (e.affectation.etat !== 'completed') {
+        await c.query("update affectations_reviewers set etat = 'completed', terminee_le = now(), mise_a_jour_le = now() where id = $1",
+          [e.affectation.id]);
+        await c.query(`insert into affectations_reviewers_etats (affectation_id, precedent, etat, motif, auteur_id)
+          values ($1, $2, 'completed', $3, $4)`, [e.affectation.id, e.affectation.etat, statut, moi.id]);
+      }
     });
     return { ok: true };
   });
   app.delete<{ Params: { id: string } }>('/api/elements/:id/decision', { schema: { params: avecId } }, async (req) => {
     const moi = await exiger(req, ...EQUIPE);
     await ecrire(async (c) => {
-      const e = await verrouiller(c, req.params.id, moi);
+      const e = await verrouiller(c, req.params.id, moi, 'annuler');
       if (e.statut === 'envoye') throw new Refus(409, 'Il n\'y a pas de décision à annuler.');
       if (e.fichier_efface_le) throw new Refus(409, 'La voix est déjà effacée. Cette décision ne peut plus être annulée.');
       const { rows: [derniere] } = await c.query('select auteur_id from decisions where revision_id = $1 order by id desc limit 1', [e.revision_id]);
@@ -676,6 +828,12 @@ export async function creerApi({ config, base, comptes, voix, copies }: Outils, 
       await c.query("update revisions set statut = 'envoye', motif = null, decide_le = null where id = $1", [e.revision_id]);
       await c.query("update elements set statut = 'envoye', motif = null, decide_le = null where id = $1", [e.id]);
       await c.query("insert into decisions (element_id, revision_id, auteur_id, resultat) values ($1, $2, $3, 'annule')", [e.id, e.revision_id, moi.id]);
+      if (e.affectation?.etat === 'completed') {
+        await c.query("update affectations_reviewers set etat = 'in_progress', terminee_le = null, mise_a_jour_le = now() where id = $1",
+          [e.affectation.id]);
+        await c.query(`insert into affectations_reviewers_etats (affectation_id, precedent, etat, motif, auteur_id)
+          values ($1, 'completed', 'in_progress', 'Décision annulée', $2)`, [e.affectation.id, moi.id]);
+      }
     });
     return { ok: true };
   });

@@ -58,7 +58,7 @@ test('la migration 006 des révisions conserve les voix, décisions et retraits 
     await base.query(`insert into decisions (element_id, auteur_id, resultat, motif) values
       ($1, 'u2', 'accepte', null), ($2, 'u2', 'rejete', 'Bruit de fond')`, [e1, e2]);
 
-    assert.deepEqual(await migrer(base), ['006_revisions.sql', '007_versions_regles.sql']);
+    assert.deepEqual(await migrer(base), ['006_revisions.sql', '007_versions_regles.sql', '008_affectations_reviewers.sql']);
     assert.deepEqual(await migrer(base), [], 'une migration ne se joue qu\'une fois');
 
     assert.deepEqual((await base.query('select count(*)::int as n from contributions')).rows[0], { n: 3 });
@@ -72,6 +72,8 @@ test('la migration 006 des révisions conserve les voix, décisions et retraits 
       const resultat: { rows: Array<{ n: number }> } = await base.query(`select count(*)::int as n from ${table} where version_id is distinct from $1`, [versionId]);
       assert.equal(resultat.rows[0].n, 0, `${table} rattachée à la version initiale`);
     }
+    assert.deepEqual((await base.query('select count(*)::int as n from affectations_reviewers')).rows[0], { n: 0 },
+      'les affectations sont explicites : la migration n\'en invente pas');
     assert.deepEqual((await base.query(`select count(*)::int as n from elements
       where contribution_id is null or revision_courante_id is null`)).rows[0], { n: 0 });
     assert.deepEqual((await base.query(`select count(distinct contribution_id)::int as n from elements`)).rows[0], { n: 3 },
