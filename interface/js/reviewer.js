@@ -4,24 +4,36 @@ import { $, affiche, attente, bouton, couleurDe, dire, essayer, fcfa, fon, h, ic
 import { arreterLecture, lecteur } from './lecteur.js';
 
 const phraseDe = (d, e) => M.campagneDe(d, e.campagneId)?.taches.find((t) => t.id === e.tacheId);
-const enAttente = (d, campagneId) => d.elements.filter((e) => e.statut === 'envoye' && !e.retireLe && (!campagneId || e.campagneId === campagneId)).sort((a, b) => (a.creeLe < b.creeLe ? -1 : 1));
+const enAttente = (d, campagneId) => d.elements.filter((e) => e.statut === 'envoye' && !e.retireLe && e.affectationEtat !== 'completed' && (!campagneId || e.campagneId === campagneId)).sort((a, b) => (a.creeLe < b.creeLe ? -1 : 1));
 const jouer = (href, texte) => h('a', { className: 'jouer', href, 'aria-label': `Écouter ${texte}` }, icone('lire'));
+const carteRecours = (donnees, moi) => {
+  const liste = (donnees.recours || []).filter((r) => r.reviewerId === moi?.id && r.statut === 'en_examen');
+  if (!liste.length) return null;
+  return h('section', { className: 'carte' }, h('h2', {}, 'Recours à examiner'),
+    h('ul', { className: 'lignes' }, liste.map((r) => h('li', {}, h('span', { className: 'txt' },
+      h('b', {}, `Recours ${M.libelleStatutRecours(r.statut).toLowerCase()}`),
+      h('small', {}, `Déposé le ${Quand(r.deposeLe)} · ${M.libelleMotifRecours(r.typeMotif)}`)),
+      bouton('Examiner', { href: `#recours/${r.id}`, genre: 'encre' })))));
+};
 
-export function file({ donnees }) {
+export function file({ donnees, moi }) {
   const liste = enAttente(donnees);
-  if (!liste.length) return affiche('soleil', 'soleil', 'Tout est vérifié', 'Les nouvelles voix apparaîtront ici dès leur envoi.', bouton('Voir mes décisions', { href: '#decisions', genre: 'encre grand' }));
+  const recours = carteRecours(donnees, moi);
+  if (!liste.length) return recours || affiche('soleil', 'soleil', 'Tout est vérifié', 'Les nouvelles voix apparaîtront ici dès leur envoi.', bouton('Voir mes décisions', { href: '#decisions', genre: 'encre grand' }));
   const parCampagne = donnees.campagnes.map((c) => ({ c, liste: enAttente(donnees, c.id) })).filter((x) => x.liste.length);
   return [h('section', { className: 'reprise f-cobalt' }, h('div', {}, h('h1', {}, `${liste.length} voix à écouter`), h('p', {}, `La plus ancienne attend depuis ${attente(liste[0].creeLe)}.`)),
     bouton('Commencer l\'écoute', { id: 'commencer', href: `#ecoute/${liste[0].id}`, genre: 'orange grand', i: 'casque' })),
   parCampagne.length > 1 && h('div', { className: 'grille deux' }, parCampagne.map(({ c, liste: l }) => h('a', { className: `lot f-${couleurDe(donnees.campagnes, c.id)}`, href: `#ecoute/${l[0].id}/${c.id}` }, h('b', {}, c.titre), h('strong', {}, String(l.length)), icone('fleche')))),
   h('section', { className: 'carte' }, h('h2', {}, 'Dernières arrivées'), tableau(['Phrase attendue', { titre: 'Campagne', classe: 'pc' }, { titre: 'Durée', classe: 'pc' }, { titre: 'Arrivée', classe: 'pc' }, h('span', { className: 'cache' }, 'Écouter')],
     [...liste].reverse().slice(0, 20).map((e) => { const c = M.campagneDe(donnees, e.campagneId); const t = phraseDe(donnees, e); return h('tr', {}, h('th', { scope: 'row' }, fon(c, t.texte), t.traduction && h('small', {}, t.traduction), h('small', { className: 'tel' }, `${secondes(e.dureeMs)}, ${quand(e.creeLe)}`)),
-      h('td', { className: 'pc' }, c.titre), h('td', { className: 'pc' }, secondes(e.dureeMs)), h('td', { className: 'pc' }, Quand(e.creeLe)), h('td', { className: 'fin' }, jouer(`#ecoute/${e.id}`, t.texte))); })))];
+      h('td', { className: 'pc' }, c.titre), h('td', { className: 'pc' }, secondes(e.dureeMs)), h('td', { className: 'pc' }, Quand(e.creeLe)), h('td', { className: 'fin' }, jouer(`#ecoute/${e.id}`, t.texte))); }))),
+  ...(recours ? [recours] : [])];
 }
 
 let ecoute = null; // { id, revisionId, entendu, mode: null | 'rejeter' | 'corriger' }
 let recusation = null; // { id, motif } pendant la déclaration d'un conflit d'intérêts
-addEventListener('hashchange', () => { recusation = null; });
+let recoursDecision = null; // { id, decision, resultat, motif }
+addEventListener('hashchange', () => { recusation = null; recoursDecision = null; });
 export function poste({ donnees, api, args, aller, actualiser }) {
   const e = donnees.elements.find((x) => x.id === args[0] && !x.retireLe && !x.effaceLe);
   const c = e && M.campagneDe(donnees, e.campagneId);
@@ -39,11 +51,12 @@ export function poste({ donnees, api, args, aller, actualiser }) {
     ecoute.occupe = true;
     try {
       const suivante = file1.find((x) => x.id !== e.id); // choisie avant la décision : la file change ensuite
-      await api.decider(e.id, { ...choix, revision: e.revisionId });
+      const reponse = await api.decider(e.id, { ...choix, revision: e.revisionId });
       arreterLecture();
-      const message = choix.resultat === 'accepte' ? `Voix acceptée, ${fcfa(e.prix)}.`
-        : choix.resultat === 'a_corriger' ? `Correction demandée : ${choix.motif.toLowerCase()}.`
-          : `Voix rejetée : ${choix.motif.toLowerCase()}.`;
+      const message = reponse?.enAttente ? 'Avis enregistré. Un deuxième reviewer doit se prononcer.'
+        : choix.resultat === 'accepte' ? `Voix acceptée, ${fcfa(e.prix)}.`
+          : choix.resultat === 'a_corriger' ? `Correction demandée : ${choix.motif.toLowerCase()}.`
+            : `Voix rejetée : ${choix.motif.toLowerCase()}.`;
       dire(message, { libelle: 'Annuler', faire: () => essayer(async () => { await api.annuler(e.id); aller(`ecoute/${e.id}`); }) });
       aller(suivante ? `ecoute/${suivante.id}${args[1] ? `/${args[1]}` : ''}` : 'a-verifier');
     } finally { if (ecoute) ecoute.occupe = false; }
@@ -99,6 +112,59 @@ addEventListener('keydown', (ev) => {
   ev.preventDefault();
   $(cible)?.click();
 });
+
+const LIBELLES_RESULTAT = { accepte: 'Acceptée', rejete: 'Rejetée', a_corriger: 'À corriger' };
+
+export function recours({ donnees, api, args, aller, actualiser, moi }) {
+  const r = (donnees.recours || []).find((x) => x.id === args[0]);
+  if (!r) return affiche('ciel', 'ciel', 'Ce recours n\'est plus là', 'Revenez à votre file de revue.', bouton('Revenir à la file', { href: '#a-verifier', genre: 'encre grand' }));
+  const e = donnees.elements.find((x) => x.id === r.elementId);
+  const c = e && M.campagneDe(donnees, e.campagneId);
+  const t = e && phraseDe(donnees, e);
+  const initiale = (donnees.decisions || []).find((d) => d.id === r.decisionId);
+  const retour = h('a', { className: 'retour', href: '#a-verifier' }, icone('retour'), 'Retour');
+  if (r.reviewerId !== moi.id || r.statut !== 'en_examen' || !e || !c || !t) {
+    return [retour, h('h1', {}, 'Recours'), h('p', { className: 'doux' }, M.libelleStatutRecours(r.statut))];
+  }
+  if (recoursDecision?.id !== r.id) recoursDecision = { id: r.id, decision: 'confirme', resultat: '', motif: '' };
+  const etat = recoursDecision;
+  const envoyer = (ev) => essayer(async () => {
+    const b = ev.currentTarget;
+    if (!etat.motif.trim()) { dire('Motivez la décision du recours.'); return; }
+    if (etat.decision !== 'confirme' && !etat.resultat) { dire('Indiquez le nouveau résultat de la voix.'); return; }
+    b.disabled = true;
+    try {
+      await api.deciderRecours(r.id, {
+        decision: etat.decision, motif: etat.motif.trim(),
+        ...(etat.decision !== 'confirme' && { resultat: etat.resultat }),
+      });
+      dire('Décision du recours enregistrée.');
+      aller('a-verifier');
+    } finally { b.disabled = false; }
+  });
+  const libelle = (res) => LIBELLES_RESULTAT[res] || res;
+  return [retour, h('h1', {}, 'Recours à examiner'),
+    h('section', { className: 'carte' },
+      h('p', {}, h('strong', {}, `${c.titre} · ${t.texte}`)),
+      h('p', { className: 'doux' }, `Déposé le ${Quand(r.deposeLe)} · ${M.libelleMotifRecours(r.typeMotif)}`),
+      h('p', {}, r.motif),
+      h('p', { className: 'doux' }, `Décision initiale : ${initiale ? libelle(initiale.resultat) : libelle(e.statut)}${initiale?.motif ? ` — ${initiale.motif}` : ''}`),
+      bouton('Écouter la voix', { href: `#ecoute/${e.id}`, genre: 'contour', i: 'casque' })),
+    h('section', { className: 'carte' },
+      h('label', { htmlFor: 'decisionRecours' }, 'Décision du recours'),
+      h('select', { id: 'decisionRecours', onchange: (ev) => { etat.decision = ev.currentTarget.value; actualiser(); } },
+        h('option', { value: 'confirme', selected: etat.decision === 'confirme' }, 'Confirmer la décision initiale'),
+        h('option', { value: 'infirme', selected: etat.decision === 'infirme' }, 'Infirmer la décision initiale'),
+        h('option', { value: 'renvoie', selected: etat.decision === 'renvoie' }, 'Renvoyer avec une nouvelle décision')),
+      etat.decision !== 'confirme' && h('div', {}, h('label', { htmlFor: 'resultatRecours' }, 'Nouveau résultat'),
+        h('select', { id: 'resultatRecours', onchange: (ev) => { etat.resultat = ev.currentTarget.value; } },
+          h('option', { value: '' }, 'Choisir…'),
+          M.RESULTATS.map((res) => h('option', { value: res, selected: etat.resultat === res }, libelle(res))))),
+      h('label', { htmlFor: 'motifRecoursDecision' }, 'Motivation'),
+      h('textarea', { id: 'motifRecoursDecision', rows: 3, maxLength: 2000, value: etat.motif,
+        oninput: (ev) => { etat.motif = ev.currentTarget.value; } }),
+      bouton('Enregistrer la décision', { id: 'enregistrerRecours', genre: 'encre grand', clic: envoyer }))];
+}
 
 export function decisions({ donnees, api }) {
   const liste = donnees.elements.filter((e) => e.decision?.parMoi && !e.retireLe && phraseDe(donnees, e)).sort((a, b) => (a.decision.le < b.decision.le ? 1 : -1));

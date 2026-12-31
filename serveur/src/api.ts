@@ -233,6 +233,79 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
     }
   }
 
+  /** Change l'état d'une somme due et garde chaque étape dans l'historique. */
+  async function changerEtatSomme(c: Client, sommeId: string, nouveau: string,
+    { motif = null, acteurId = null, recoursId = null }: { motif?: string | null; acteurId?: string | null; recoursId?: string | null } = {}) {
+    const { rows: [s] } = await c.query('select id, statut from sommes_dues where id = $1 for update', [sommeId]);
+    if (!s || s.statut === nouveau) return false;
+    await c.query('update sommes_dues set statut = $2 where id = $1', [sommeId, nouveau]);
+    await c.query(`insert into sommes_dues_etats (somme_due_id, precedent, statut, motif, recours_id, auteur_id)
+      values ($1, $2, $3, $4, $5, $6)`, [sommeId, s.statut, nouveau, motif, recoursId, acteurId]);
+    return true;
+  }
+
+  /** Applique le résultat final d'une décision à la révision, à l'élément et à la somme due. */
+  async function appliquerResultatFinal(c: Client, e: any,
+    { resultat, motif, le, acteurId, espaceId, recoursId = null }: { resultat: string; motif: string | null; le: string; acteurId: string; espaceId: string; recoursId?: string | null }) {
+    await c.query('update revisions set statut = $2, motif = $3, decide_le = $4 where id = $1 and element_id = $5',
+      [e.revision_id, resultat, motif, le, e.id]);
+    await c.query('update elements set statut = $2, motif = $3, decide_le = $4 where id = $1',
+      [e.id, resultat, motif, le]);
+    if (resultat === 'accepte') {
+      // Une somme due, avec le barème exact de la révision acceptée : une seule active par élément.
+      const { rows: [somme] } = await c.query(`insert into sommes_dues (element_id, revision_id, beneficiaire_id, montant, devise, version_id)
+        values ($1, $2, $3, $4, $5, $6)
+        on conflict do nothing
+        returning id`, [e.id, e.revision_id, e.contributeur_id, e.prix, e.devise, e.version_id]);
+      if (somme) {
+        await c.query(`insert into sommes_dues_etats (somme_due_id, precedent, statut, motif, recours_id, auteur_id)
+          values ($1, null, 'du', $2, $3, $4)`,
+        [somme.id, recoursId ? 'Décision d\'appel' : 'Décision acceptée', recoursId, acteurId]);
+        await tracer(c, { espaceId, acteurId, action: 'somme.creee', ressource: `somme:${somme.id}`,
+          details: { campagne: e.campagne, montant: e.prix, devise: e.devise } });
+      }
+    }
+  }
+
+  async function suspendreSommeElement(c: Client, elementId: string, recoursId: string,
+    { acteurId, espaceId, campagne }: { acteurId: string; espaceId: string; campagne: string }) {
+    const { rows } = await c.query(`select id, statut, montant, devise from sommes_dues
+      where element_id = $1 and statut in ('du', 'en_lot') for update`, [elementId]);
+    for (const s of rows) {
+      if (await changerEtatSomme(c, s.id, 'suspendu', { motif: 'Recours déposé', acteurId, recoursId })) {
+        await tracer(c, { espaceId, acteurId, action: 'somme.suspendue', ressource: `somme:${s.id}`,
+          details: { campagne, montant: s.montant, devise: s.devise } });
+      }
+    }
+  }
+
+  async function reactiverSommeElement(c: Client, elementId: string, recoursId: string,
+    { acteurId, espaceId, campagne }: { acteurId: string; espaceId: string; campagne: string }) {
+    const { rows } = await c.query(`select id, montant, devise from sommes_dues
+      where element_id = $1 and statut = 'suspendu' for update`, [elementId]);
+    for (const s of rows) {
+      const { rowCount } = await c.query(`select 1 from lots_paiement_items i join lots_paiement l on l.id = i.lot_id
+        where i.somme_due_id = $1 and i.actif and l.statut = 'ouvert' limit 1`, [s.id]);
+      const cible = rowCount ? 'en_lot' : 'du';
+      if (await changerEtatSomme(c, s.id, cible, { motif: 'Recours confirmé', acteurId, recoursId })) {
+        await tracer(c, { espaceId, acteurId, action: 'somme.reactivee', ressource: `somme:${s.id}`,
+          details: { campagne, montant: s.montant, devise: s.devise } });
+      }
+    }
+  }
+
+  async function annulerSommeElement(c: Client, elementId: string, recoursId: string,
+    { acteurId, espaceId, campagne }: { acteurId: string; espaceId: string; campagne: string }) {
+    const { rows } = await c.query(`select id, montant, devise from sommes_dues
+      where element_id = $1 and statut <> 'annule' for update`, [elementId]);
+    for (const s of rows) {
+      if (await changerEtatSomme(c, s.id, 'annule', { motif: 'Décision d\'appel', acteurId, recoursId })) {
+        await tracer(c, { espaceId, acteurId, action: 'somme.annulee', ressource: `somme:${s.id}`,
+          details: { campagne, montant: s.montant, devise: s.devise } });
+      }
+    }
+  }
+
   // ---------- Interface et santé ----------
   for (const [url, f] of await chargerInterface()) {
     app.get(url, async (req, rep) => {
@@ -495,7 +568,8 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
     const reviewer = moi.role === 'reviewer';
     const [campagnes, etatsCampagnes, accords, elements, contributions, revisions, versions, membres, invitations, affectations, etatsAffectations, audit,
       gestionnairesCampagne, commanditairesCampagne, autorisationsAcces, controlesAudio,
-      sommesDues, reglements, lotsPaiement, lotsPaiementItems, tentativesPaiement, rapprochementsPaiement, correctionsReglement] = await Promise.all([
+      sommesDues, reglements, lotsPaiement, lotsPaiementItems, tentativesPaiement, rapprochementsPaiement, correctionsReglement,
+      decisionsRevue, recours] = await Promise.all([
       // Un brouillon ou une campagne seulement configurée reste invisible aux autres rôles.
       // Le contenu affiché est celui de la version des règles applicable maintenant.
       // Un reviewer ne voit que les campagnes où il a une affectation active.
@@ -504,7 +578,8 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
           coalesce(v.textes_relus, c.textes_relus) as "textesRelus", coalesce(v.taches, c.taches) as taches,
           coalesce(v.accord_texte, c.accord_texte) as "accordTexte", c.etat, c.cree_par as "creePar", c.cree_le as "creeLe",
           c.initiateur_type as "initiateurType", c.initiateur_membre_id as "initiateurMembreId", c.initiateur_espace_id as "initiateurEspaceId",
-          v.id as "versionId", v.numero as "versionNumero"
+          v.id as "versionId", v.numero as "versionNumero",
+          coalesce(v.reviewers_requis, 1) as "reviewersRequis", coalesce(v.delai_recours_jours, 14) as "delaiRecoursJours"
         from campagnes c
         left join lateral (
           select cv.* from campagne_versions cv
@@ -536,14 +611,21 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
           case when $4 then 'Contributeur ' || left(md5(e.contributeur_id), 4) else m.nom end as "contributeurNom",
           e.accord_id as "accordId", e.prix, e.devise, r.statut, r.motif, 'microphone' as source, r.mime, r.duree_ms as "dureeMs",
           r.octets, r.sha256, r.cretes, r.soumise_le as "creeLe", e.retire_le as "retireLe", r.fichier_efface_le as "effaceLe",
-          af.id as "affectationId", af.etat as "affectationEtat",
+          af.id as "affectationId", af.etat as "affectationEtat", af.tour as "affectationTour",
+          exists (select 1 from recours rc where rc.element_id = e.id and rc.statut in ('soumis', 'en_examen')) as suspendu,
+          (r.statut = 'envoye' and (
+            select count(distinct d.resultat) from decisions d
+            where d.revision_id = r.id and d.tour in ('initial', 'second_reviewer') and d.resultat <> 'annule'
+          ) > 1) as "tieBreakerRequis",
           case when r.statut = 'envoye' then null else json_build_object('resultat', r.statut, 'motif', coalesce(r.motif, ''), 'le', r.decide_le,
             'revisionId', r.id,
-            'parMoi', (select d.auteur_id from decisions d where d.revision_id = r.id order by d.id desc limit 1) is not distinct from $3) end as decision
+            'decisionId', (select d.id from decisions d where d.revision_id = r.id and d.resultat <> 'annule' order by d.id desc limit 1),
+            'tour', (select d.tour from decisions d where d.revision_id = r.id and d.resultat <> 'annule' order by d.id desc limit 1),
+            'parMoi', exists (select 1 from decisions d where d.revision_id = r.id and d.auteur_id = $3 and d.resultat <> 'annule')) end as decision
         from elements e join revisions r on r.id = e.revision_courante_id join membres m on m.id = e.contributeur_id
           join campagnes c on c.id = e.campagne_id left join campagne_versions ev on ev.id = e.version_id
           left join lateral (
-            select a.id, a.etat from affectations_reviewers a
+            select a.id, a.etat, a.tour from affectations_reviewers a
             where a.revision_id = r.id and a.reviewer_id = $3 and a.etat <> 'recused'
             order by a.affectee_le desc, a.id desc limit 1
           ) af on true
@@ -574,6 +656,7 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
         order by r.element_id, r.numero`, [moi.espaceId, chef, moi.id, reviewer]),
       base.query(`select v.id, v.campagne_id as "campagneId", v.numero, v.titre, v.description, v.langue, v.prix, v.devise,
           v.textes_relus as "textesRelus", v.taches, v.accord_texte as "accordTexte",
+          v.reviewers_requis as "reviewersRequis", v.delai_recours_jours as "delaiRecoursJours",
           v.auteur_id as "auteurId", m.nom as "auteurNom", v.motif, v.date_effet as "dateEffet", v.statut,
           v.approuve_par as "approuvePar", ma.nom as "approuveParNom", v.approuve_le as "approuveLe", v.cree_le as "creeLe"
         from campagne_versions v join campagnes c on c.id = v.campagne_id
@@ -588,7 +671,7 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
       chef ? base.query(`select code, role, places, utilisees, expire_le as "expireLe" from invitations
         where espace_id = $1 and expire_le > now() and utilisees < places order by cree_le desc`, [moi.espaceId]) : null,
       chef || reviewer ? base.query(`select a.id, a.campagne_id as "campagneId", a.revision_id as "revisionId", a.reviewer_id as "reviewerId",
-          m.nom as "reviewerNom", a.etat, a.affectee_par as "affecteePar", ap.nom as "affecteeParNom", a.affectee_le as "affecteeLe",
+          m.nom as "reviewerNom", a.etat, a.tour, a.version_id as "versionId", a.affectee_par as "affecteePar", ap.nom as "affecteeParNom", a.affectee_le as "affecteeLe",
           a.mise_a_jour_le as "miseAJourLe", a.motif_recusation as "motifRecusation", a.recusee_le as "recuseeLe", a.terminee_le as "termineeLe",
           e.id as "elementId", e.tache_id as "tacheId", r.numero as "revisionNumero"
         from affectations_reviewers a join campagnes c on c.id = a.campagne_id join revisions r on r.id = a.revision_id
@@ -677,6 +760,41 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
         from corrections_reglement c join reglements r on r.id = c.reglement_id
           join lots_paiement_items i on i.id = r.item_id join lots_paiement l on l.id = i.lot_id
         where l.espace_id = $1 order by c.cree_le, c.id`, [moi.espaceId]) : null,
+      // Un reviewer ne voit les décisions des autres qu'une fois la révision tranchée,
+      // ou lorsqu'il examine lui-même le recours (la décision initiale reste alors lisible).
+      base.query(`select d.id, d.element_id as "elementId", d.revision_id as "revisionId", d.auteur_id as "auteurId",
+          m.nom as "auteurNom", d.resultat, d.motif, d.le, d.tour, d.affectation_id as "affectationId",
+          d.statut, d.remplacee_par_id as "remplaceeParId", d.recours_id as "recoursId",
+          d.decision_appel as "decisionAppel"
+        from decisions d join revisions r on r.id = d.revision_id join elements e on e.id = r.element_id
+          join campagnes c on c.id = e.campagne_id left join membres m on m.id = d.auteur_id
+        where c.espace_id = $1
+          and ($2 or (not $4 and e.contributeur_id = $3)
+            or ($4 and (d.auteur_id = $3 or exists (
+              select 1 from affectations_reviewers a where a.revision_id = d.revision_id
+                and a.reviewer_id = $3 and a.etat <> 'recused'))
+              and (r.statut <> 'envoye' or d.auteur_id = $3 or exists (
+                select 1 from affectations_reviewers a where a.revision_id = d.revision_id
+                  and a.reviewer_id = $3 and a.tour in ('tie_breaker', 'appel') and a.etat <> 'recused'))))
+        order by d.id`, [moi.espaceId, chef, moi.id, reviewer]),
+      base.query(`select rc.id, rc.decision_id as "decisionId", rc.element_id as "elementId", rc.revision_id as "revisionId",
+          rc.appelant_id as "appelantId",
+          case when $4 then 'Contributeur ' || left(md5(rc.appelant_id), 4) else ma.nom end as "appelantNom",
+          rc.type_motif as "typeMotif", rc.motif,
+          rc.decouvert_le as "decouvertLe", rc.depose_le as "deposeLe", rc.delai_le as "delaiLe", rc.statut,
+          rc.affectation_id as "affectationId", rc.decision_appel_id as "decisionAppelId", rc.resultat,
+          rc.motif_decision as "motifDecision", rc.decide_le as "decideLe",
+          ra.reviewer_id as "reviewerId", mr.nom as "reviewerNom"
+        from recours rc join elements e on e.id = rc.element_id join campagnes c on c.id = e.campagne_id
+          left join membres ma on ma.id = rc.appelant_id
+          left join affectations_reviewers ra on ra.id = rc.affectation_id
+          left join membres mr on mr.id = ra.reviewer_id
+        where c.espace_id = $1
+          and ($2 or (not $4 and e.contributeur_id = $3)
+            or ($4 and (rc.appelant_id = $3 or exists (
+              select 1 from affectations_reviewers a where a.revision_id = rc.revision_id
+                and a.reviewer_id = $3 and a.etat <> 'recused'))))
+        order by rc.depose_le desc, rc.id`, [moi.espaceId, chef, moi.id, reviewer]),
     ]);
     const historique = new Map<string, any[]>();
     for (const { campagneId, ...evenement } of etatsCampagnes.rows) {
@@ -727,13 +845,18 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
       lotsPaiement: lotsPaiement?.rows ?? [], lotsPaiementItems: lotsPaiementItems?.rows ?? [],
       tentativesPaiement: tentativesPaiement?.rows ?? [], rapprochementsPaiement: rapprochementsPaiement?.rows ?? [],
       correctionsReglement: correctionsReglement?.rows ?? [],
+      decisions: decisionsRevue.rows, recours: recours.rows,
       ...(chef && { audit: audit?.rows ?? [] }) }; // l'historique n'est envoyé qu'au responsable
   });
 
   // ---------- Campagnes et accords ----------
   const champsInitiateur = { initiateurType: { enum: ['plateforme', 'membre', 'espace'] }, initiateurId: texte(100) };
-  app.post<{ Body: { titre: string; description: string; langue: string; prix: string; phrases: string; textesRelus: boolean; accordTexte: string; initiateurType?: string; initiateurId?: string } }>('/api/campagnes', {
-    schema: { body: corps({ titre: texte(100, 0), description: texte(160, 0), langue: texte(40, 0), prix: texte(20, 0), phrases: texte(200_000, 0), textesRelus: { type: 'boolean' }, accordTexte: texte(5000, 0), ...champsInitiateur }, ['titre', 'description', 'langue', 'prix', 'phrases', 'textesRelus', 'accordTexte']) },
+  const champsPolitique = {
+    reviewersRequis: { type: 'integer', minimum: 1, maximum: 2 },
+    delaiRecoursJours: { type: 'integer', minimum: 1, maximum: 30 },
+  };
+  app.post<{ Body: { titre: string; description: string; langue: string; prix: string; phrases: string; textesRelus: boolean; accordTexte: string; initiateurType?: string; initiateurId?: string; reviewersRequis?: number; delaiRecoursJours?: number } }>('/api/campagnes', {
+    schema: { body: corps({ titre: texte(100, 0), description: texte(160, 0), langue: texte(40, 0), prix: texte(20, 0), phrases: texte(200_000, 0), textesRelus: { type: 'boolean' }, accordTexte: texte(5000, 0), ...champsInitiateur, ...champsPolitique }, ['titre', 'description', 'langue', 'prix', 'phrases', 'textesRelus', 'accordTexte']) },
   }, async (req, rep) => {
     const moi = await exiger(req, 'responsable', 'campagne');
     const c = M.creerCampagne({ ...req.body, accordTexte: M.verifierTexteAccord(req.body.accordTexte) }, { id: randomUUID(), maintenant: new Date().toISOString() });
@@ -746,16 +869,17 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
         initiateur.type, initiateur.membreId, initiateur.espaceId]);
       await t.query('insert into campagne_etats (campagne_id, etat, auteur_id) values ($1, $2, $3)', [c.id, c.etat, moi.id]);
       await t.query(`insert into campagne_versions (campagne_id, numero, titre, description, langue, prix, devise, textes_relus,
-          taches, accord_texte, auteur_id, motif, date_effet, statut)
-        values ($1, 1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'Version initiale', now(), 'draft')`,
-      [c.id, c.titre, req.body.description.trim(), c.langue, c.prix, c.devise, c.textesRelus, JSON.stringify(c.taches), c.accordTexte, moi.id]);
+          taches, accord_texte, auteur_id, motif, date_effet, statut, reviewers_requis, delai_recours_jours)
+        values ($1, 1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'Version initiale', now(), 'draft', $11, $12)`,
+      [c.id, c.titre, req.body.description.trim(), c.langue, c.prix, c.devise, c.textesRelus, JSON.stringify(c.taches), c.accordTexte, moi.id,
+        c.reviewersRequis, c.delaiRecoursJours]);
       await tracer(t, { espaceId: moi.espaceId, acteurId: moi.id, action: 'campagne.creee', ressource: `campagne:${c.id}`, details: { campagne: c.titre } });
     });
     return rep.code(201).send({ id: c.id });
   });
 
-  app.patch<{ Params: { id: string }; Body: { titre: string; description: string; langue: string; prix: string; phrases: string; textesRelus: boolean; accordTexte: string; initiateurType?: string; initiateurId?: string } }>('/api/campagnes/:id', {
-    schema: { params: avecId, body: corps({ titre: texte(100, 0), description: texte(160, 0), langue: texte(40, 0), prix: texte(20, 0), phrases: texte(200_000, 0), textesRelus: { type: 'boolean' }, accordTexte: texte(5000, 0), ...champsInitiateur }, ['titre', 'description', 'langue', 'prix', 'phrases', 'textesRelus', 'accordTexte']) },
+  app.patch<{ Params: { id: string }; Body: { titre: string; description: string; langue: string; prix: string; phrases: string; textesRelus: boolean; accordTexte: string; initiateurType?: string; initiateurId?: string; reviewersRequis?: number; delaiRecoursJours?: number } }>('/api/campagnes/:id', {
+    schema: { params: avecId, body: corps({ titre: texte(100, 0), description: texte(160, 0), langue: texte(40, 0), prix: texte(20, 0), phrases: texte(200_000, 0), textesRelus: { type: 'boolean' }, accordTexte: texte(5000, 0), ...champsInitiateur, ...champsPolitique }, ['titre', 'description', 'langue', 'prix', 'phrases', 'textesRelus', 'accordTexte']) },
   }, async (req) => {
     const moi = await exiger(req, undefined, 'campagne');
     const c = M.creerCampagne({ ...req.body, accordTexte: M.verifierTexteAccord(req.body.accordTexte) }, { id: req.params.id, maintenant: new Date().toISOString() });
@@ -772,10 +896,16 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
         await t.query(`update campagnes set initiateur_type = $3, initiateur_membre_id = $4, initiateur_espace_id = $5
           where id = $1 and espace_id = $2`, [req.params.id, moi.espaceId, initiateur.type, initiateur.membreId, initiateur.espaceId]);
       }
+      const { rows: [actuelle] } = await t.query(`select reviewers_requis, delai_recours_jours from campagne_versions
+        where campagne_id = $1 and numero = 1 and statut = 'draft'`, [req.params.id]);
+      const reviewersRequis = req.body.reviewersRequis ?? actuelle?.reviewers_requis ?? c.reviewersRequis;
+      const delaiRecoursJours = req.body.delaiRecoursJours ?? actuelle?.delai_recours_jours ?? c.delaiRecoursJours;
       await t.query(`update campagne_versions set titre = $2, description = $3, langue = $4, prix = $5, devise = $6,
-          textes_relus = $7, taches = $8, accord_texte = $9, date_effet = now()
+          textes_relus = $7, taches = $8, accord_texte = $9, date_effet = now(),
+          reviewers_requis = $10, delai_recours_jours = $11
         where campagne_id = $1 and numero = 1 and statut = 'draft'`,
-      [req.params.id, c.titre, req.body.description.trim(), c.langue, c.prix, c.devise, c.textesRelus, JSON.stringify(c.taches), c.accordTexte]);
+      [req.params.id, c.titre, req.body.description.trim(), c.langue, c.prix, c.devise, c.textesRelus, JSON.stringify(c.taches), c.accordTexte,
+        reviewersRequis, delaiRecoursJours]);
       await tracer(t, { espaceId: moi.espaceId, acteurId: moi.id, action: 'campagne.modifiee', ressource: `campagne:${req.params.id}`, details: { campagne: c.titre } });
     });
     return { ok: true };
@@ -803,10 +933,11 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
   });
 
   // ---------- Versions des règles ----------
-  app.post<{ Params: { id: string }; Body: { titre: string; description: string; langue: string; prix: string; phrases: string; textesRelus: boolean; accordTexte: string; motif: string; dateEffet?: string; effectiveFrom?: string } }>('/api/campagnes/:id/versions', {
+  app.post<{ Params: { id: string }; Body: { titre: string; description: string; langue: string; prix: string; phrases: string; textesRelus: boolean; accordTexte: string; motif: string; dateEffet?: string; effectiveFrom?: string; reviewersRequis?: number; delaiRecoursJours?: number } }>('/api/campagnes/:id/versions', {
     schema: { params: avecId, body: corps({
       titre: texte(100, 0), description: texte(160, 0), langue: texte(40, 0), prix: texte(20, 0), phrases: texte(200_000, 0),
       textesRelus: { type: 'boolean' }, accordTexte: texte(5000, 0), motif: texte(500), dateEffet: texte(40), effectiveFrom: texte(40),
+      ...champsPolitique,
     }, ['titre', 'description', 'langue', 'prix', 'phrases', 'textesRelus', 'accordTexte', 'motif']) },
   }, async (req, rep) => {
     const moi = await exiger(req, undefined, 'campagne');
@@ -821,11 +952,15 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
       if (!camp) throw new Refus(404, 'Cette campagne n\'existe pas.');
       if (!['open', 'paused'].includes(camp.etat)) throw new Refus(409, 'Une nouvelle version s\'ajoute à une campagne ouverte ou en pause.');
       const { rows: [{ numero }] } = await t.query('select coalesce(max(numero), 0) + 1 as numero from campagne_versions where campagne_id = $1', [req.params.id]);
+      const { rows: [actuelle] } = await t.query(`select reviewers_requis, delai_recours_jours from campagne_versions
+        where campagne_id = $1 order by numero desc limit 1`, [req.params.id]);
+      const reviewersRequis = req.body.reviewersRequis ?? actuelle?.reviewers_requis ?? c.reviewersRequis;
+      const delaiRecoursJours = req.body.delaiRecoursJours ?? actuelle?.delai_recours_jours ?? c.delaiRecoursJours;
       await t.query(`insert into campagne_versions (id, campagne_id, numero, titre, description, langue, prix, devise, textes_relus,
-          taches, accord_texte, auteur_id, motif, date_effet, statut)
-        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'pending_approval')`,
+          taches, accord_texte, auteur_id, motif, date_effet, statut, reviewers_requis, delai_recours_jours)
+        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'pending_approval', $15, $16)`,
       [id, req.params.id, numero, c.titre, req.body.description.trim(), c.langue, c.prix, c.devise, c.textesRelus,
-        JSON.stringify(c.taches), c.accordTexte, moi.id, motif, dateEffet]);
+        JSON.stringify(c.taches), c.accordTexte, moi.id, motif, dateEffet, reviewersRequis, delaiRecoursJours]);
       await tracer(t, { espaceId: moi.espaceId, acteurId: moi.id, action: 'version.proposee', ressource: `campagne:${req.params.id}`,
         details: { campagne: camp.titre, version: numero } });
     });
@@ -995,13 +1130,22 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
         'Contributeur ' || left(md5(e.contributeur_id), 4) as contributeur
       from elements e join revisions r on r.id = e.revision_courante_id
       where e.campagne_id = $1 and e.statut = 'accepte' and e.retire_le is null
+        and not exists (select 1 from recours rc where rc.element_id = e.id and rc.statut in ('soumis', 'en_examen'))
       order by r.decide_le, e.id`, [req.params.id]);
     return { campagne: { id: camp.id, titre: camp.titre, etat: camp.etat }, elements: rows };
   });
 
-  // Le responsable affecte un reviewer aux voix en attente de sa campagne, une par une révision.
-  app.post<{ Params: { id: string }; Body: { reviewerId: string } }>('/api/campagnes/:id/reviewers', {
-    schema: { params: avecId, body: corps({ reviewerId: texte(100) }) },
+  // Le responsable affecte les reviewers aux voix en attente, selon la politique de la campagne.
+  // Une double revue crée deux tours indépendants ; un troisième avis tranche un désaccord.
+  app.post<{ Params: { id: string }; Body: { reviewerId: string; tour?: 'initial' | 'second_reviewer' | 'tie_breaker'; revisionId?: string } }>('/api/campagnes/:id/reviewers', {
+    schema: {
+      params: avecId,
+      body: corps({
+        reviewerId: texte(100),
+        tour: { enum: ['initial', 'second_reviewer', 'tie_breaker'] },
+        revisionId: UUID,
+      }, ['reviewerId']),
+    },
   }, async (req, rep) => {
     const moi = await exiger(req, 'responsable', 'affectation');
     const { rows: [camp] } = await base.query('select cree_par from campagnes where id = $1 and espace_id = $2', [req.params.id, moi.espaceId]);
@@ -1021,27 +1165,57 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
         || await estCommanditaireMembre(c, req.params.id, req.body.reviewerId)) {
         throw new Refus(403, 'Le gestionnaire de la campagne ou un commanditaire ne peut pas être reviewer de sa campagne.');
       }
-      const { rows } = await c.query(`select r.id as revision_id
+      const { rows } = await c.query(`select r.id as revision_id, r.version_id,
+          coalesce(v.reviewers_requis, 1) as requis,
+          (select count(*)::int from affectations_reviewers a where a.revision_id = r.id and a.tour = 'initial' and a.etat <> 'recused') as initial,
+          (select count(*)::int from affectations_reviewers a where a.revision_id = r.id and a.tour = 'second_reviewer' and a.etat <> 'recused') as second,
+          (select count(*)::int from affectations_reviewers a where a.revision_id = r.id and a.tour = 'tie_breaker' and a.etat <> 'recused') as tie,
+          (select count(*)::int from affectations_reviewers a where a.revision_id = r.id and a.etat <> 'recused') as actives,
+          (select count(*)::int from decisions d where d.revision_id = r.id and d.tour in ('initial', 'second_reviewer') and d.resultat <> 'annule') as votes,
+          (select count(distinct d.resultat)::int from decisions d where d.revision_id = r.id and d.tour in ('initial', 'second_reviewer') and d.resultat <> 'annule') as avis
         from elements e join revisions r on r.id = e.revision_courante_id
+          left join campagne_versions v on v.id = r.version_id
         where e.campagne_id = $1 and e.retire_le is null and r.fichier_efface_le is null and r.statut = 'envoye'
           and e.contributeur_id <> $2 and r.soumise_par <> $2
-          and not exists (select 1 from affectations_reviewers a where a.revision_id = r.id and a.etat <> 'recused')
-        order by r.soumise_le for update of e, r`, [req.params.id, req.body.reviewerId]);
-      if (!rows.length) {
+          and ($3::uuid is null or r.id = $3)
+          and not exists (select 1 from affectations_reviewers a where a.revision_id = r.id and a.reviewer_id = $2 and a.etat <> 'recused')
+          and not exists (select 1 from decisions d where d.revision_id = r.id and d.auteur_id = $2 and d.resultat <> 'annule')
+        order by r.soumise_le for update of e, r`, [req.params.id, req.body.reviewerId, req.body.revisionId ?? null]);
+      const aAffecter: Array<{ revision_id: string; version_id: string | null; tour: string }> = [];
+      for (const r of rows) {
+        let tour: string | null = null;
+        if (req.body.tour === 'tie_breaker') {
+          if (r.requis >= 2 && r.votes >= 2 && r.avis > 1 && r.tie === 0) tour = 'tie_breaker';
+        } else if (req.body.tour === 'initial') {
+          if (r.initial === 0 && r.votes === 0) tour = 'initial';
+        } else if (req.body.tour === 'second_reviewer') {
+          if (r.requis >= 2 && r.initial > 0 && r.second === 0 && r.votes < 2) tour = 'second_reviewer';
+        } else if (r.requis <= 1) {
+          if (r.initial === 0 && r.actives === 0 && r.votes === 0) tour = 'initial';
+        } else if (r.initial === 0 && r.votes === 0) {
+          tour = 'initial';
+        } else if (r.initial > 0 && r.second === 0 && r.votes < 2) {
+          tour = 'second_reviewer';
+        }
+        if (tour) aAffecter.push({ revision_id: r.revision_id, version_id: r.version_id, tour });
+      }
+      if (!aAffecter.length) {
         const { rowCount } = await c.query(`select 1 from elements e join revisions r on r.id = e.revision_courante_id
           where e.campagne_id = $1 and e.retire_le is null and r.fichier_efface_le is null and r.statut = 'envoye' limit 1`, [req.params.id]);
+        if (req.body.tour === 'tie_breaker') throw new Refus(409, 'Aucune voix n\'attend un troisième avis.');
         throw new Refus(409, rowCount ? 'Ces voix sont déjà affectées ou ne peuvent pas l\'être.' : 'Aucune voix en attente à affecter.');
       }
       const creees = [];
-      for (const { revision_id: revisionId } of rows) {
+      for (const { revision_id: revisionId, version_id: versionId, tour } of aAffecter) {
         const id = randomUUID();
-        await c.query(`insert into affectations_reviewers (id, campagne_id, revision_id, reviewer_id, affectee_par)
-          values ($1, $2, $3, $4, $5)`, [id, req.params.id, revisionId, req.body.reviewerId, moi.id]);
+        await c.query(`insert into affectations_reviewers (id, campagne_id, revision_id, reviewer_id, affectee_par, tour, version_id)
+          values ($1, $2, $3, $4, $5, $6, $7)`, [id, req.params.id, revisionId, req.body.reviewerId, moi.id, tour, versionId]);
         await c.query(`insert into affectations_reviewers_etats (affectation_id, etat, auteur_id) values ($1, 'assigned', $2)`, [id, moi.id]);
         creees.push(id);
       }
       await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'affectation.creee', ressource: `campagne:${req.params.id}`,
-        details: { campagne: campagne.titre, reviewer: rev.nom, nombre: creees.length } });
+        details: { campagne: campagne.titre, reviewer: rev.nom, nombre: creees.length,
+          ...(req.body.tour === 'tie_breaker' ? { tour: 'tie_breaker' } : {}) } });
       return creees;
     });
     return rep.code(201).send({ ok: true, affectations: ids });
@@ -1112,8 +1286,9 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
     const moi = await exiger(req, undefined, 'lecture');
     const enregistrements = await ecrire(async (c) => {
       const camp = await autoriserResultats(c, moi, req.params.id, 'exports');
-      const { rows: [{ nombre }] } = await c.query(`select count(*)::int as nombre from elements
-        where campagne_id = $1 and statut = 'accepte' and retire_le is null`, [req.params.id]);
+      const { rows: [{ nombre }] } = await c.query(`select count(*)::int as nombre from elements e
+        where e.campagne_id = $1 and e.statut = 'accepte' and e.retire_le is null
+          and not exists (select 1 from recours rc where rc.element_id = e.id and rc.statut in ('soumis', 'en_examen'))`, [req.params.id]);
       if (!nombre) throw new Refus(409, 'Aucun enregistrement accepté à exporter.');
       await tracer(c, { espaceId: camp.espace_id, acteurId: moi.id, action: 'export.effectue', ressource: `campagne:${req.params.id}`,
         details: { campagne: camp.titre, enregistrements: nombre } });
@@ -1308,8 +1483,10 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
   /** Relit la révision courante en la verrouillant : deux reviewers ne peuvent pas décider en même temps. */
   async function verrouiller(c: Client, id: string, moi: Membre, action: 'decider' | 'annuler') {
     const { rows: [e] } = await c.query(`select e.id, e.contributeur_id, e.prix, e.devise, r.id as revision_id, r.version_id,
-        r.statut, r.motif, r.fichier_efface_le, c.id as campagne_id, c.espace_id, c.cree_par, c.titre as campagne
+        r.statut, r.motif, r.fichier_efface_le, c.id as campagne_id, c.espace_id, c.cree_par, c.titre as campagne,
+        coalesce(v.reviewers_requis, 1) as reviewers_requis, coalesce(v.delai_recours_jours, 14) as delai_recours_jours
       from elements e join revisions r on r.id = e.revision_courante_id join campagnes c on c.id = e.campagne_id
+        left join campagne_versions v on v.id = r.version_id
       where e.id = $1 and c.espace_id = $2 and e.retire_le is null for update of e, r`, [id, moi.espaceId]);
     if (!e) throw new Refus(404, 'Cet enregistrement n\'est plus disponible.');
     if (e.contributeur_id === moi.id) throw new Refus(403, 'Vous ne pouvez pas vérifier votre propre voix.');
@@ -1322,12 +1499,12 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
       if (moi.role !== 'reviewer') throw new Refus(403, 'Votre rôle ne permet pas cette action.');
     }
     const { rows: [aff] } = action === 'annuler' && moi.role === 'responsable'
-      ? await c.query(`select id, etat from affectations_reviewers
+      ? await c.query(`select id, etat, tour from affectations_reviewers
           where revision_id = $1 and etat <> 'recused'
-          order by affectee_le desc, id desc limit 1 for update`, [e.revision_id])
-      : await c.query(`select id, etat from affectations_reviewers
+          order by (etat in ('assigned', 'in_progress')) desc, affectee_le desc, id desc limit 1 for update`, [e.revision_id])
+      : await c.query(`select id, etat, tour from affectations_reviewers
           where revision_id = $1 and reviewer_id = $2 and etat <> 'recused'
-          order by affectee_le desc, id desc limit 1 for update`, [e.revision_id, moi.id]);
+          order by (etat in ('assigned', 'in_progress')) desc, affectee_le desc, id desc limit 1 for update`, [e.revision_id, moi.id]);
     if ((action === 'decider' || moi.role !== 'responsable') && !aff) {
       const { rowCount: recuse } = await c.query(`select 1 from affectations_reviewers
         where revision_id = $1 and reviewer_id = $2 and etat = 'recused' limit 1`, [e.revision_id, moi.id]);
@@ -1340,26 +1517,37 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
   }, async (req) => {
     const moi = await exiger(req, undefined, 'decision');
     if (moi.role === 'contributeur') throw new Refus(403, 'Votre rôle ne permet pas cette action.');
+    let enAttente = false;
     await ecrire(async (c) => {
       const e = await verrouiller(c, req.params.id, moi, 'decider');
       if (req.body.revision && req.body.revision !== e.revision_id) throw new Refus(409, 'Cette voix a changé de révision. Rechargez la page.');
+      if (e.affectation.etat === 'completed' && e.statut === 'envoye') {
+        throw new Refus(409, 'Vous avez déjà rendu votre décision sur cette voix.');
+      }
       const { statut, decision } = M.decider(e, {
         accepte: req.body.accepte, resultat: req.body.resultat, motif: (req.body.motif || '').trim(),
       }, new Date().toISOString());
-      await c.query('update revisions set statut = $2, motif = $3, decide_le = $4 where id = $1 and element_id = $5',
-        [e.revision_id, statut, decision.motif || null, decision.le, e.id]);
-      await c.query('update elements set statut = $2, motif = $3, decide_le = $4 where id = $1',
-        [e.id, statut, decision.motif || null, decision.le]);
-      await c.query('insert into decisions (element_id, revision_id, auteur_id, resultat, motif) values ($1, $2, $3, $4, $5)',
-        [e.id, e.revision_id, moi.id, statut, decision.motif || null]);
-      if (statut === 'accepte') {
-        // Une somme due, avec le barème exact de la révision acceptée : une seule active par élément.
-        const { rows: [somme] } = await c.query(`insert into sommes_dues (element_id, revision_id, beneficiaire_id, montant, devise, version_id)
-          values ($1, $2, $3, $4, $5, $6)
-          on conflict do nothing
-          returning id`, [e.id, e.revision_id, e.contributeur_id, e.prix, e.devise, e.version_id]);
-        if (somme) await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'somme.creee', ressource: `somme:${somme.id}`,
-          details: { campagne: e.campagne, montant: e.prix, devise: e.devise } });
+      await c.query(`insert into decisions (element_id, revision_id, auteur_id, resultat, motif, tour, affectation_id)
+        values ($1, $2, $3, $4, $5, $6, $7)`,
+      [e.id, e.revision_id, moi.id, statut, decision.motif || null, e.affectation.tour, e.affectation.id]);
+      // En double revue, la décision finale attend le second avis (ou le troisième en cas de désaccord).
+      let resultatFinal: string | null = null;
+      if (e.reviewers_requis <= 1 || e.affectation.tour === 'tie_breaker') {
+        resultatFinal = statut;
+      } else if (['initial', 'second_reviewer'].includes(e.affectation.tour)) {
+        const { rows: votes } = await c.query(`select resultat from decisions
+          where revision_id = $1 and tour in ('initial', 'second_reviewer') and resultat <> 'annule' order by id`, [e.revision_id]);
+        if (votes.length >= e.reviewers_requis && new Set(votes.map((v: any) => v.resultat)).size === 1) {
+          resultatFinal = votes[0].resultat;
+        }
+      }
+      if (resultatFinal) {
+        await appliquerResultatFinal(c, e, {
+          resultat: resultatFinal, motif: resultatFinal === 'accepte' ? null : (decision.motif || null),
+          le: decision.le, acteurId: moi.id, espaceId: moi.espaceId,
+        });
+      } else {
+        enAttente = true;
       }
       if (e.affectation.etat !== 'completed') {
         await c.query("update affectations_reviewers set etat = 'completed', terminee_le = now(), mise_a_jour_le = now() where id = $1",
@@ -1370,7 +1558,7 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
       await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'decision.prise', ressource: `element:${e.id}`,
         details: { campagne: e.campagne, resultat: statut } });
     });
-    return { ok: true };
+    return { ok: true, enAttente };
   });
   app.delete<{ Params: { id: string } }>('/api/elements/:id/decision', { schema: { params: avecId } }, async (req) => {
     const moi = await exiger(req, EQUIPE, 'decision');
@@ -1378,14 +1566,17 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
       const e = await verrouiller(c, req.params.id, moi, 'annuler');
       if (e.statut === 'envoye') throw new Refus(409, 'Il n\'y a pas de décision à annuler.');
       if (e.fichier_efface_le) throw new Refus(409, 'La voix est déjà effacée. Cette décision ne peut plus être annulée.');
-      const { rows: [derniere] } = await c.query('select auteur_id from decisions where revision_id = $1 order by id desc limit 1', [e.revision_id]);
-      if (derniere.auteur_id !== moi.id && moi.role !== 'responsable') throw new Refus(403, 'Seul l\'auteur de la décision ou un responsable peut l\'annuler.');
+      const { rowCount: recoursEnCours } = await c.query(`select 1 from recours
+        where element_id = $1 and statut in ('soumis', 'en_examen') limit 1`, [e.id]);
+      if (recoursEnCours) throw new Refus(409, 'Un recours est en cours sur cette décision.');
+      const { rows: [derniere] } = await c.query("select auteur_id from decisions where revision_id = $1 and resultat <> 'annule' order by id desc limit 1", [e.revision_id]);
+      if (!derniere || (derniere.auteur_id !== moi.id && moi.role !== 'responsable')) throw new Refus(403, 'Seul l\'auteur de la décision ou un responsable peut l\'annuler.');
       if (e.statut === 'accepte') {
         const { rows: [somme] } = await c.query(`select id, statut from sommes_dues
           where element_id = $1 and statut <> 'annule' for update`, [e.id]);
         if (somme && somme.statut !== 'du') throw new Refus(409, 'Cette somme due est déjà engagée dans un lot ou réglée.');
         if (somme) {
-          await c.query("update sommes_dues set statut = 'annule' where id = $1", [somme.id]);
+          await changerEtatSomme(c, somme.id, 'annule', { motif: 'Décision annulée', acteurId: moi.id });
           await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'somme.annulee', ressource: `somme:${somme.id}`,
             details: { campagne: e.campagne, montant: e.prix, devise: e.devise } });
         }
@@ -1401,6 +1592,180 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
       }
       await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'decision.annulee', ressource: `element:${e.id}`,
         details: { campagne: e.campagne } });
+    });
+    return { ok: true };
+  });
+
+  // ---------- Recours (#10, #34) ----------
+  // Le contributeur conteste une décision finale dans le délai, avec un motif. Un seul recours
+  // par décision ; le dépôt suspend l'export et la somme due jusqu'à la décision d'appel.
+  app.post<{ Params: { id: string }; Body: { motif: string; typeMotif?: string; decouvertLe?: string } }>('/api/elements/:id/recours', {
+    schema: {
+      params: avecId,
+      body: corps({ motif: texte(2000), typeMotif: { enum: M.TYPES_MOTIF_RECOURS }, decouvertLe: texte(40) }, ['motif']),
+    },
+  }, async (req, rep) => {
+    const moi = await exiger(req, 'contributeur', 'recours');
+    const motif = req.body.motif.trim();
+    if (!motif) throw new Refus(400, 'Expliquez le motif du recours.');
+    const typeMotif = req.body.typeMotif ?? 'autre';
+    const decouvertBrut = req.body.decouvertLe?.trim() || null;
+    let decouverte: string | null = null;
+    if (decouvertBrut) {
+      const d = new Date(decouvertBrut);
+      if (Number.isNaN(d.getTime())) throw new Refus(400, 'La date de découverte est invalide.');
+      if (d.getTime() > Date.now()) throw new Refus(400, 'La date de découverte ne peut pas être dans le futur.');
+      decouverte = d.toISOString();
+    } else if (M.MOTIFS_RECOURS_EXCEPTION.includes(typeMotif)) {
+      decouverte = new Date().toISOString();
+    }
+    const id = await ecrire(async (c) => {
+      const { rows: [e] } = await c.query(`select e.id, e.contributeur_id, e.statut, e.prix, e.devise, e.version_id,
+          r.id as revision_id, r.statut as revision_statut, r.soumise_par, c.espace_id, c.titre as campagne,
+          coalesce(v.delai_recours_jours, 14) as delai_recours_jours
+        from elements e join revisions r on r.id = e.revision_courante_id join campagnes c on c.id = e.campagne_id
+          left join campagne_versions v on v.id = r.version_id
+        where e.id = $1 and c.espace_id = $2 for update of e, r`, [req.params.id, moi.espaceId]);
+      if (!e || e.contributeur_id !== moi.id) throw new Refus(404, 'Cet enregistrement n\'existe pas.');
+      if (e.revision_statut === 'envoye' || !['accepte', 'rejete', 'a_corriger'].includes(e.statut)) {
+        throw new Refus(409, 'Aucune décision finale à contester.');
+      }
+      const { rows: [decision] } = await c.query(`select id, resultat, le, tour from decisions
+        where revision_id = $1 and resultat <> 'annule' order by id desc limit 1`, [e.revision_id]);
+      if (!decision) throw new Refus(409, 'Aucune décision finale à contester.');
+      if (decision.tour === 'appel') throw new Refus(409, 'Une décision d\'appel ne peut pas être contestée.');
+      const { rowCount: deja } = await c.query('select 1 from recours where decision_id = $1', [decision.id]);
+      if (deja) throw new Refus(409, 'Un recours a déjà été déposé contre cette décision.');
+      const maintenant = Date.now();
+      const delaiLe = M.calculerDelaiRecours({
+        decisionLe: decision.le, jours: e.delai_recours_jours, typeMotif, decouvertLe: decouverte ?? undefined, maintenant,
+      });
+      if (new Date(delaiLe).getTime() < maintenant) throw new Refus(409, 'Le délai de recours est dépassé.');
+      const { rows: [r] } = await c.query(`insert into recours
+          (decision_id, element_id, revision_id, appelant_id, type_motif, motif, decouvert_le, delai_le)
+        values ($1, $2, $3, $4, $5, $6, $7, $8) returning id`,
+      [decision.id, e.id, e.revision_id, moi.id, typeMotif, motif, decouverte, delaiLe]);
+      await c.query(`insert into recours_etats (recours_id, statut, motif, auteur_id) values ($1, 'soumis', $2, $3)`,
+        [r.id, motif, moi.id]);
+      await suspendreSommeElement(c, e.id, r.id, { acteurId: moi.id, espaceId: moi.espaceId, campagne: e.campagne });
+      await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'recours.depose', ressource: `recours:${r.id}`,
+        details: { campagne: e.campagne, motifType: typeMotif } });
+      return r.id;
+    });
+    return rep.code(201).send({ id });
+  });
+
+  // Le responsable confie le recours à un reviewer qui n'a pas pris la première décision.
+  app.post<{ Params: { id: string }; Body: { reviewerId: string } }>('/api/recours/:id/affecter', {
+    schema: { params: avecId, body: corps({ reviewerId: texte(100) }) },
+  }, async (req, rep) => {
+    const moi = await exiger(req, 'responsable', 'recours');
+    const { rows: [rev] } = await base.query(`select m.id, m.nom from membres m join appartenances a on a.membre_id = m.id
+      where m.id = $1 and a.espace_id = $2 and a.role = 'reviewer' and m.desactive_le is null`, [req.body.reviewerId, moi.espaceId]);
+    if (!rev) throw new Refus(400, 'Cette personne n\'est pas reviewer dans cet espace.');
+    const id = await ecrire(async (c) => {
+      const { rows: [r] } = await c.query(`select rc.id, rc.statut, rc.revision_id, rc.element_id, rc.appelant_id, rc.affectation_id,
+          c.id as campagne_id, c.espace_id, c.cree_par, c.titre as campagne, e.contributeur_id, e.version_id, r.version_id as revision_version_id
+        from recours rc join elements e on e.id = rc.element_id join revisions r on r.id = rc.revision_id
+          join campagnes c on c.id = e.campagne_id
+        where rc.id = $1 and c.espace_id = $2 for update of rc`, [req.params.id, moi.espaceId]);
+      if (!r) throw new Refus(404, 'Ce recours n\'existe pas.');
+      if (r.statut === 'decide') throw new Refus(409, 'Ce recours est déjà décidé.');
+      if (r.appelant_id === rev.id || r.contributeur_id === rev.id) {
+        throw new Refus(403, 'Le contributeur ne peut pas examiner son propre recours.');
+      }
+      if (r.affectation_id) {
+        const { rows: [ancienne] } = await c.query('select id, etat from affectations_reviewers where id = $1', [r.affectation_id]);
+        if (ancienne && ancienne.etat !== 'recused') throw new Refus(409, 'Ce recours a déjà un reviewer.');
+      }
+      const { rowCount: implique } = await c.query(`select 1 from decisions
+        where revision_id = $1 and auteur_id = $2 and resultat <> 'annule' limit 1`, [r.revision_id, rev.id]);
+      if (implique) throw new Refus(403, 'Cette personne a déjà décidé sur cette révision et ne peut pas examiner le recours.');
+      if (r.cree_par === rev.id || await estGestionnaireCampagne(c, r.campagne_id, rev.id, r.espace_id)
+        || await estCommanditaireMembre(c, r.campagne_id, rev.id)) {
+        throw new Refus(403, 'Le gestionnaire de la campagne ou un commanditaire ne peut pas examiner un recours de sa campagne.');
+      }
+      const affId = randomUUID();
+      await c.query(`insert into affectations_reviewers (id, campagne_id, revision_id, reviewer_id, affectee_par, tour, version_id)
+        values ($1, $2, $3, $4, $5, 'appel', $6)`,
+      [affId, r.campagne_id, r.revision_id, rev.id, moi.id, r.revision_version_id ?? r.version_id]);
+      await c.query(`insert into affectations_reviewers_etats (affectation_id, etat, auteur_id) values ($1, 'assigned', $2)`,
+        [affId, moi.id]);
+      await c.query(`update recours set statut = 'en_examen', affectation_id = $2 where id = $1`, [r.id, affId]);
+      if (r.statut === 'soumis') {
+        await c.query(`insert into recours_etats (recours_id, precedent, statut, auteur_id)
+          values ($1, 'soumis', 'en_examen', $2)`, [r.id, moi.id]);
+      }
+      await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'recours.affecte', ressource: `recours:${r.id}`,
+        details: { campagne: r.campagne, reviewer: rev.nom } });
+      return affId;
+    });
+    return rep.code(201).send({ id });
+  });
+
+  // Le reviewer indépendant tranche le recours : confirmer, infirmer ou renvoyer la décision.
+  app.post<{ Params: { id: string }; Body: { decision?: string; resultat?: string; motif: string } }>('/api/recours/:id/decision', {
+    schema: {
+      params: avecId,
+      body: corps({ decision: { enum: M.RESULTATS_RECOURS }, resultat: { enum: M.RESULTATS }, motif: texte(2000) }, ['motif']),
+    },
+  }, async (req) => {
+    const moi = await exiger(req, 'reviewer', 'recours');
+    const motif = req.body.motif.trim();
+    if (!motif) throw new Refus(400, 'Motivez la décision du recours.');
+    await ecrire(async (c) => {
+      const { rows: [r] } = await c.query(`select rc.id, rc.statut, rc.element_id, rc.revision_id, rc.decision_id, rc.affectation_id,
+          rc.appelant_id, e.contributeur_id, e.prix, e.devise, e.version_id, e.campagne_id, c.espace_id, c.titre as campagne,
+          coalesce(v.delai_recours_jours, 14) as delai_recours_jours
+        from recours rc join elements e on e.id = rc.element_id join revisions r on r.id = rc.revision_id
+          join campagnes c on c.id = e.campagne_id left join campagne_versions v on v.id = r.version_id
+        where rc.id = $1 and c.espace_id = $2 for update of rc, e, r`, [req.params.id, moi.espaceId]);
+      if (!r) throw new Refus(404, 'Ce recours n\'existe pas.');
+      if (r.statut === 'decide') throw new Refus(409, 'Ce recours est déjà décidé.');
+      if (!r.affectation_id) throw new Refus(409, 'Ce recours n\'est pas encore affecté à un reviewer.');
+      const { rows: [aff] } = await c.query('select id, etat, reviewer_id, tour from affectations_reviewers where id = $1 for update', [r.affectation_id]);
+      if (!aff || aff.reviewer_id !== moi.id) throw new Refus(403, 'Ce recours ne vous est pas affecté.');
+      if (aff.etat === 'recused') throw new Refus(403, 'Vous vous êtes récusé pour ce recours.');
+      if (aff.etat === 'completed') throw new Refus(409, 'Vous avez déjà décidé de ce recours.');
+      const { rowCount: implique } = await c.query(`select 1 from decisions
+        where revision_id = $1 and auteur_id = $2 and resultat <> 'annule' limit 1`, [r.revision_id, moi.id]);
+      if (implique) throw new Refus(403, 'Vous avez déjà décidé sur cette révision et ne pouvez pas examiner le recours.');
+      const { rows: [initiale] } = await c.query('select id, resultat, le, tour from decisions where id = $1', [r.decision_id]);
+      if (!initiale) throw new Refus(409, 'La décision contestée n\'existe plus.');
+      let decision = req.body.decision;
+      let resultat = req.body.resultat;
+      if (!decision && resultat) decision = resultat === initiale.resultat ? 'confirme' : 'infirme';
+      if (!decision) throw new Refus(400, 'Indiquez la décision du recours.');
+      if (decision === 'confirme') {
+        resultat = initiale.resultat;
+      } else {
+        if (!resultat) throw new Refus(400, 'Indiquez le nouveau résultat de la voix.');
+        if (resultat === initiale.resultat) throw new Refus(400, 'Un recours infirmé ou renvoyé change la décision.');
+      }
+      const le = new Date().toISOString();
+      const { rows: [nouvelle] } = await c.query(`insert into decisions
+          (element_id, revision_id, auteur_id, resultat, motif, tour, affectation_id, recours_id, decision_appel)
+        values ($1, $2, $3, $4, $5, 'appel', $6, $7, $8) returning id`,
+      [r.element_id, r.revision_id, moi.id, resultat, motif, aff.id, r.id, decision]);
+      if (decision !== 'confirme') {
+        await c.query(`update decisions set statut = 'remplacee', remplacee_par_id = $2 where id = $1`, [initiale.id, nouvelle.id]);
+        await annulerSommeElement(c, r.element_id, r.id, { acteurId: moi.id, espaceId: r.espace_id, campagne: r.campagne });
+        await appliquerResultatFinal(c, {
+          id: r.element_id, revision_id: r.revision_id, contributeur_id: r.contributeur_id,
+          prix: r.prix, devise: r.devise, version_id: r.version_id, campagne: r.campagne,
+        }, { resultat: resultat ?? initiale.resultat, motif: resultat === 'accepte' ? null : motif, le, acteurId: moi.id, espaceId: r.espace_id, recoursId: r.id });
+      } else {
+        await reactiverSommeElement(c, r.element_id, r.id, { acteurId: moi.id, espaceId: r.espace_id, campagne: r.campagne });
+      }
+      await c.query(`update recours set statut = 'decide', resultat = $2, motif_decision = $3,
+          decision_appel_id = $4, decide_le = now() where id = $1`, [r.id, decision, motif, nouvelle.id]);
+      await c.query(`insert into recours_etats (recours_id, precedent, statut, motif, auteur_id)
+        values ($1, 'en_examen', 'decide', $2, $3)`, [r.id, motif, moi.id]);
+      await c.query(`update affectations_reviewers set etat = 'completed', terminee_le = now(), mise_a_jour_le = now() where id = $1`, [aff.id]);
+      await c.query(`insert into affectations_reviewers_etats (affectation_id, precedent, etat, motif, auteur_id)
+        values ($1, $2, 'completed', $3, $4)`, [aff.id, aff.etat, decision, moi.id]);
+      await tracer(c, { espaceId: r.espace_id, acteurId: moi.id, action: 'recours.decide', ressource: `recours:${r.id}`,
+        details: { campagne: r.campagne, resultat: decision } });
     });
     return { ok: true };
   });
@@ -1459,6 +1824,7 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
             order by s.cree_le, s.id for update of s`, [moi.espaceId, devise])).rows;
       if (ids && sommes.length !== ids.length) throw new Refus(404, 'Une somme due n\'existe pas dans cet espace.');
       if (!ids && !sommes.length) throw new Refus(409, 'Aucune somme due à regrouper pour cette devise.');
+      if (sommes.some((s: any) => s.statut === 'suspendu')) throw new Refus(409, 'Cette somme due est suspendue par un recours.');
       try { M.verifierLot({ moyen, devise, sommes }); }
       catch (e: any) { throw new Refus(409, e.message); }
       const lotId = randomUUID();
@@ -1573,6 +1939,8 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
     const resultat = await ecrire(async (c) => {
       const item = await verrouillerItemLot(c, req.params.id, req.params.itemId, moi.espaceId);
       if (item.lot_statut !== 'ouvert') throw new Refus(409, 'Ce lot est clôturé.');
+      if (item.somme_statut === 'suspendu') throw new Refus(409, 'Cette somme due est suspendue par un recours.');
+      if (item.somme_statut === 'annule') throw new Refus(409, 'Cette somme due a été annulée.');
       if (item.statut === 'regle') throw new Refus(409, 'Cet élément est déjà réglé.');
       if (item.statut !== 'en_attente') throw new Refus(409, 'Cet élément de lot n\'est plus en attente.');
       if (await tentativeInconnue(c, item.id)) {
@@ -1633,6 +2001,8 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
     const resultat = await ecrire(async (c) => {
       const item = await verrouillerItemLot(c, req.params.id, req.params.itemId, moi.espaceId);
       if (item.lot_statut !== 'ouvert') throw new Refus(409, 'Ce lot est clôturé.');
+      if (item.somme_statut === 'suspendu') throw new Refus(409, 'Cette somme due est suspendue par un recours.');
+      if (item.somme_statut === 'annule') throw new Refus(409, 'Cette somme due a été annulée.');
       if (item.statut === 'regle' || item.somme_statut === 'regle') throw new Refus(409, 'Cette somme due est déjà réglée.');
       if (item.statut !== 'en_attente') throw new Refus(409, 'Cet élément de lot n\'est plus en attente.');
       if (await tentativeInconnue(c, item.id)) {

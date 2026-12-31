@@ -13,13 +13,14 @@ import { compte } from './compte.js';
 const file = { vue: V.file, titre: 'À vérifier' };
 const ecoute = { vue: V.poste, titre: 'Écoute', pleine: true };
 const decisions = { vue: V.decisions, titre: 'Mes décisions' };
+const recoursRevue = { vue: V.recours, titre: 'Recours' };
 const monCompte = { vue: compte, titre: 'Mon compte', fixe: true };
 const PAGES = {
   public: { accueil: { vue: P.accueil, titre: 'Donnez votre voix au fon' }, inscription: { vue: P.inscription, titre: 'Créer un compte' }, connexion: { vue: P.connexion, titre: 'Connexion' }, oublie: { vue: P.oublie, titre: 'Mot de passe oublié' }, invitation: { vue: P.invitation, titre: 'Invitation' } },
   contributeur: {
     campagnes: { vue: C.campagnes, titre: 'Campagnes' }, 'campagnes/': { vue: C.accord, titre: 'Votre accord', fixe: true }, 'studio/': { vue: C.studio, titre: 'Studio', pleine: true }, 'mes-voix': { vue: C.mesVoix, titre: 'Mes voix' }, gains: { vue: C.gains, titre: 'Mes gains' }, compte: monCompte,
   },
-  reviewer: { 'a-verifier': file, 'ecoute/': ecoute, decisions, compte: monCompte },
+  reviewer: { 'a-verifier': file, 'ecoute/': ecoute, decisions, 'recours/': recoursRevue, compte: monCompte },
   responsable: {
     apercu: { vue: R.apercu, titre: 'Vue d\'ensemble' }, campagnes: { vue: R.campagnes, titre: 'Campagnes' }, 'campagnes/nouvelle': { vue: R.creation, titre: 'Nouvelle campagne', fixe: true }, 'campagnes/modifier/': { vue: R.modification, titre: 'Modifier la campagne', fixe: true }, 'campagnes/version/': { vue: R.nouvelleVersion, titre: 'Nouvelle version', fixe: true }, 'campagnes/': { vue: R.campagne, titre: 'Campagne' }, sommes: { vue: R.sommes, titre: 'Sommes dues', fixe: true }, equipe: { vue: R.equipe, titre: 'Équipe' }, historique: { vue: R.historique, titre: 'Historique' }, compte: monCompte,
   },

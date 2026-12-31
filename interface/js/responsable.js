@@ -74,11 +74,50 @@ export function campagne({ donnees, api, args, actualiser, moi }) {
              const tache = c.taches.find((t) => t.id === a.tacheId);
              return h('li', {},
                h('span', { className: 'txt' },
-                 h('b', {}, `${a.reviewerNom} — ${M.libelleAffectation(a.etat)}`),
+                 h('b', {}, `${a.reviewerNom} — ${M.libelleAffectation(a.etat)}${a.tour && a.tour !== 'initial' ? ` · ${M.libelleTour(a.tour)}` : ''}`),
                  h('small', {}, `${tache?.texte || a.tacheId}, révision ${a.revisionNumero}${a.motifRecusation ? ` — ${a.motifRecusation}` : ''}`),
                  h('small', {}, a.historique.map((ev) => `${M.libelleAffectation(ev.etat)} : ${jour(ev.le)}`).join(' • '))));
            }))
            : h('p', { className: 'doux' }, 'Aucune voix affectée pour le moment.')]);
+  const elementsTie = miens.filter((e) => e.tieBreakerRequis);
+  const carteTie = elementsTie.length > 0 && carte('Troisième avis nécessaire',
+    h('p', { className: 'doux' }, 'Deux reviewers ont rendu des avis différents. Un reviewer indépendant tranche.'),
+    h('ul', { className: 'lignes' }, elementsTie.map((e) => {
+      const tache = c.taches.find((t) => t.id === e.tacheId);
+      const choix = h('select', { id: `tie-${e.id}`, 'aria-label': 'Reviewer pour le troisième avis' },
+        reviewers.map((m) => h('option', { value: m.id }, m.nom)));
+      return h('li', {}, h('span', { className: 'txt' }, h('b', {}, tache?.texte || e.tacheId), h('small', {}, `révision ${e.revisionNumero}`)),
+        h('div', { className: 'rang' }, choix, bouton('Demander le troisième avis', { id: `tie-bouton-${e.id}`, genre: 'encre', disabled: !reviewers.length,
+          clic: (ev) => essayer(async () => {
+            const b = ev.currentTarget; b.disabled = true;
+            try { await api.affecterReviewer(c.id, choix.value, { tour: 'tie_breaker', revisionId: e.revisionId }); dire('Troisième avis affecté.'); }
+            finally { b.disabled = false; }
+          }) })));
+    })));
+  const recoursCampagne = (donnees.recours || []).filter((r) => miens.some((e) => e.id === r.elementId));
+  const carteRecours = recoursCampagne.length > 0 && carte('Recours',
+    h('ul', { className: 'lignes' }, recoursCampagne.map((r) => {
+      const e = miens.find((x) => x.id === r.elementId);
+      const tache = e && c.taches.find((t) => t.id === e.tacheId);
+      const initiale = (donnees.decisions || []).find((d) => d.id === r.decisionId);
+      const choix = h('select', { id: `recours-reviewer-${r.id}`, 'aria-label': 'Reviewer du recours' },
+        reviewers.map((m) => h('option', { value: m.id }, m.nom)));
+      return h('li', {}, h('span', { className: 'txt' },
+        h('b', {}, `${tache?.texte || r.elementId} — ${M.libelleStatutRecours(r.statut)}`),
+        h('small', {}, `${r.appelantNom || 'Contributeur'} · ${M.libelleMotifRecours(r.typeMotif)} · ${r.motif}`),
+        h('small', {}, [
+          initiale && `Décision initiale : ${initiale.resultat}${initiale.motif ? ` (${initiale.motif})` : ''}`,
+          r.reviewerNom && `reviewer : ${r.reviewerNom}`,
+          r.resultat && `recours ${M.libelleResultatRecours(r.resultat).toLowerCase()}${r.motifDecision ? ` : ${r.motifDecision}` : ''}`,
+        ].filter(Boolean).join(' · '))),
+        r.statut === 'soumis' && h('div', { className: 'rang' }, choix,
+          bouton('Affecter', { id: `affecter-recours-${r.id}`, genre: 'encre', disabled: !reviewers.length,
+            clic: (ev) => essayer(async () => {
+              const b = ev.currentTarget; b.disabled = true;
+              try { await api.affecterRecours(r.id, choix.value); dire('Recours affecté.'); }
+              finally { b.disabled = false; }
+            }) })));
+    })));
   const libelle = M.libelleEtatCampagne(c.etat);
   const actionEtat = (vers, texte, genre = 'contour') => bouton(texte, {
     id: `etat-${vers}`, genre,
@@ -110,6 +149,7 @@ export function campagne({ donnees, api, args, actualiser, moi }) {
     h('section', { className: `bandeau f-${couleurDe(donnees.campagnes, c.id)}` }, h('div', {}, h('h1', {}, c.titre),
       h('p', { className: 'fort', id: 'etatCampagne' }, libelle),
       h('p', {}, `${pluriel(c.taches.length, 'phrase')} en ${c.langue}, ${fcfa(c.prix)} par voix acceptée`),
+      h('p', { className: 'doux' }, `${c.reviewersRequis === 2 ? 'Double revue' : 'Revue simple'} · délai de recours ${c.delaiRecoursJours ?? 14} jours`),
       c.etat !== 'open' && h('p', {}, M.messageCampagneNonOuverte(c.etat)),
       !c.textesRelus && pastille('prudence', 'Phrases non relues par un locuteur')),
     h('div', { className: 'rang' }, ...actions, bouton('Inviter', { href: '#equipe', genre: 'blanc', i: 'plus', id: 'equipe' }), bouton('Exporter', { id: 'exporter', i: 'export', disabled: !M.exportables(c, miens).length, clic: (ev) => essayer(() => exporter(ev.currentTarget, c, miens, donnees, api)) }))),
@@ -130,6 +170,8 @@ export function campagne({ donnees, api, args, actualiser, moi }) {
         try { await api.approuverVersion(c.id, v.id); dire(`Version ${v.numero} approuvée.`); } finally { b.disabled = false; }
       }) })))) : h('p', { className: 'doux' }, 'Les versions des règles apparaîtront ici.')),
     carte('Historique', historique.length ? h('ul', { className: 'lignes', id: 'historique' }, historique) : h('p', { className: 'doux' }, 'Aucun changement enregistré.')),
+    carteRecours,
+    carteTie,
     carteAffectations,
     carte('L\'export', h('p', { className: 'doux' }, sonsGardes(donnees)), !retires.length && h('p', { className: 'doux' }, 'Aucun accord retiré sur cette campagne.'))];
 }
@@ -148,8 +190,20 @@ async function exporter(b, c, elements, donnees, api) {
 }
 
 // ---------- Nouvelle campagne et modification ----------
-const CHAMPS = ['fTitre', 'fDescription', 'fLangue', 'fPrix', 'fPhrases', 'fAccord'];
+const CHAMPS = ['fTitre', 'fDescription', 'fLangue', 'fPrix', 'fPhrases', 'fAccord', 'fReviewersRequis', 'fDelaiRecours'];
 const phrasesDe = (campagne) => campagne.taches.map((t) => (t.traduction ? `${t.texte} | ${t.traduction}` : t.texte)).join('\n');
+const champPolitiqueRevue = (prefixe, campagne = null, valeurs = null) => {
+  const reviewers = String(campagne?.reviewersRequis ?? valeurs?.reviewersRequis ?? 1);
+  const delai = String(campagne?.delaiRecoursJours ?? valeurs?.delaiRecours ?? 14);
+  return [
+    h('div', { className: 'champ' }, h('label', { htmlFor: `${prefixe}ReviewersRequis` }, 'Reviewers requis par voix'),
+      h('select', { id: `${prefixe}ReviewersRequis` },
+        h('option', { value: '1', selected: reviewers === '1' }, 'Un reviewer'),
+        h('option', { value: '2', selected: reviewers === '2' }, 'Deux reviewers (double revue)'))),
+    h('div', { className: 'champ' }, h('label', { htmlFor: `${prefixe}DelaiRecours` }, 'Délai de recours (jours)'),
+      h('input', { id: `${prefixe}DelaiRecours`, type: 'number', min: 1, max: 30, value: delai })),
+  ];
+};
 
 function formulaireCampagne({ donnees, api, aller, campagne = null }) {
   const modele = donnees.conserverVoix ? M.MODELE_ACCORD : M.MODELE_ACCORD_COURT;
@@ -158,6 +212,7 @@ function formulaireCampagne({ donnees, api, aller, campagne = null }) {
   const initial = campagne ? {
     fTitre: campagne.titre, fDescription: campagne.description || '', fLangue: campagne.langue, fPrix: String(campagne.prix),
     fPhrases: phrasesDe(campagne), fAccord: campagne.accordTexte,
+    fReviewersRequis: String(campagne.reviewersRequis ?? 1), fDelaiRecours: String(campagne.delaiRecoursJours ?? 14),
   } : b;
   const v = (id, defaut = '') => initial[id] ?? defaut;
   const compte = h('output', { id: 'nbPhrases' });
@@ -177,6 +232,7 @@ function formulaireCampagne({ donnees, api, aller, campagne = null }) {
   const champs = () => ({
     titre: $('fTitre').value, description: $('fDescription').value, langue: $('fLangue').value, prix: $('fPrix').value,
     phrases: $('fPhrases').value, textesRelus: relus.checked, accordTexte: $('fAccord').value,
+    reviewersRequis: Number($('fReviewersRequis').value), delaiRecoursJours: Number($('fDelaiRecours').value),
   });
   const valider = bouton(campagne ? 'Enregistrer les modifications' : 'Créer la campagne', { type: 'submit', genre: 'grand' });
   const form = h('form', {
@@ -204,6 +260,9 @@ function formulaireCampagne({ donnees, api, aller, campagne = null }) {
   }, carte('L\'essentiel', champ('fTitre', 'Titre', { value: v('fTitre'), maxLength: 100, autocomplete: 'off', placeholder: 'Salutations du matin' }),
     champ('fDescription', 'Présentation, en une phrase', { value: v('fDescription'), maxLength: 160, autocomplete: 'off', placeholder: 'Se saluer, prendre des nouvelles, remercier.' }),
     h('div', { className: 'duo' }, champ('fLangue', 'Langue', { value: v('fLangue', 'fon'), maxLength: 40, autocomplete: 'off' }), champ('fPrix', 'Prix par voix acceptée', { value: v('fPrix', '100'), inputMode: 'numeric', autocomplete: 'off', suffixe: 'FCFA' }))),
+  carte('Revue et recours', h('div', { className: 'duo' }, ...champPolitiqueRevue('f', campagne,
+    { reviewersRequis: v('fReviewersRequis', '1'), delaiRecours: v('fDelaiRecours', '14') })),
+    h('p', { className: 'doux' }, 'Deux reviewers décident indépendamment ; un troisième avis tranche un désaccord. Un recours motivé est ouvert au contributeur dans ce délai.')),
   carte('Les phrases à lire', phrases, h('label', { className: 'case' }, relus, h('span', {}, 'Un locuteur de cette langue a relu ces phrases'))),
   carte('L\'accord des contributeurs', champ('fAccord', 'Texte de l\'accord', { zone: true, rows: 7, maxLength: 5000, value: v('fAccord', modele) || modele, aide: campagne ? 'Vous pouvez encore le modifier tant que la campagne n\'est pas ouverte.' : 'Complétez les parties entre crochets et faites relire ce texte par un juriste. Il ne changera plus après la création.' })),
   alerte(), h('div', {}, valider));
@@ -252,6 +311,7 @@ export function nouvelleVersion({ donnees, api, aller, args }) {
     return {
       titre: $('vTitre').value, description: $('vDescription').value, langue: $('vLangue').value, prix: $('vPrix').value,
       phrases: $('vPhrases').value, textesRelus: relus.checked, accordTexte: $('vAccord').value, motif: $('vMotif').value,
+      reviewersRequis: Number($('vReviewersRequis').value), delaiRecoursJours: Number($('vDelaiRecours').value),
       dateEffet: valeurDate ? new Date(valeurDate).toISOString() : '',
     };
   };
@@ -271,6 +331,7 @@ export function nouvelleVersion({ donnees, api, aller, args }) {
   carte('La nouvelle version', champ('vTitre', 'Titre', { value: c.titre, maxLength: 100, autocomplete: 'off' }),
     champ('vDescription', 'Présentation, en une phrase', { value: c.description || '', maxLength: 160, autocomplete: 'off' }),
     h('div', { className: 'duo' }, champ('vLangue', 'Langue', { value: c.langue, maxLength: 40, autocomplete: 'off' }), champ('vPrix', 'Prix par voix acceptée', { value: String(c.prix), inputMode: 'numeric', autocomplete: 'off', suffixe: 'FCFA' }))),
+  carte('Revue et recours', h('div', { className: 'duo' }, ...champPolitiqueRevue('v', c))),
   carte('Les phrases à lire', champ('vPhrases', '', { zone: true, rows: 6, value: phrasesDe(c), placeholder: 'Awanu kaka | Merci beaucoup', aide: 'Une phrase par ligne. Ajoutez la traduction après une barre verticale.' }),
     h('label', { className: 'case' }, relus, h('span', {}, 'Un locuteur de cette langue a relu ces phrases'))),
   carte('L\'accord des contributeurs', champ('vAccord', 'Texte de l\'accord', { zone: true, rows: 7, maxLength: 5000, value: c.accordTexte, aide: 'Si le texte change, les contributeurs devront donner leur accord de nouveau pour les nouveaux envois.' })),

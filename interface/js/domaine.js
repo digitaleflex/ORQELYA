@@ -19,6 +19,89 @@ export const libelleAffectation = (etat) => LIBELLES_AFFECTATION[etat] || etat;
 /** Une affectation récusée ne donne plus accès à la voix. */
 export const affectationActive = (affectation) => Boolean(affectation) && !['recused'].includes(affectation.etat);
 
+export const TOURS_REVUE = ['initial', 'second_reviewer', 'tie_breaker', 'appel'];
+export const LIBELLES_TOUR = {
+  initial: 'Premier avis', second_reviewer: 'Second avis', tie_breaker: 'Troisième avis', appel: 'Recours',
+};
+export const libelleTour = (tour) => LIBELLES_TOUR[tour] || tour || '';
+
+/** Nombre de reviewers d'une campagne : un par défaut, deux pour une double revue. */
+export const REVIEWERS_REQUIS = [1, 2];
+export const verifierReviewersRequis = (valeur) => {
+  const n = Number(valeur);
+  if (!Number.isInteger(n) || !REVIEWERS_REQUIS.includes(n)) throw new ErreurMetier('Le nombre de reviewers doit être 1 ou 2.');
+  return n;
+};
+
+// ---------- Recours (#10, #34) ----------
+export const DELAI_RECOURS_JOURS = 14;
+export const DELAI_RECOURS_MAX_JOURS = 30;
+export const PLAFOND_RECOURS_EXCEPTION_JOURS = 60;
+const JOUR_MS = 24 * 60 * 60 * 1000;
+export const TYPES_MOTIF_RECOURS = ['erreur_de_fait', 'mauvaise_application_des_regles',
+  'irregularite_de_procedure', 'conflit_interets', 'element_nouveau', 'autre'];
+export const LIBELLES_MOTIF_RECOURS = {
+  erreur_de_fait: 'Erreur de fait',
+  mauvaise_application_des_regles: 'Mauvaise application des règles',
+  irregularite_de_procedure: 'Irrégularité de procédure',
+  conflit_interets: 'Conflit d\'intérêts non traité',
+  element_nouveau: 'Élément nouveau et pertinent',
+  autre: 'Autre motif',
+};
+export const libelleMotifRecours = (motif) => LIBELLES_MOTIF_RECOURS[motif] || motif || '';
+export const MOTIFS_RECOURS_EXCEPTION = ['conflit_interets', 'element_nouveau'];
+export const STATUTS_RECOURS = ['soumis', 'en_examen', 'decide', 'irrecevable'];
+export const LIBELLES_STATUTS_RECOURS = {
+  soumis: 'Déposé', en_examen: 'En examen', decide: 'Décidé', irrecevable: 'Irrecevable',
+};
+export const libelleStatutRecours = (statut) => LIBELLES_STATUTS_RECOURS[statut] || statut || '';
+export const RESULTATS_RECOURS = ['confirme', 'infirme', 'renvoie'];
+export const LIBELLES_RESULTATS_RECOURS = { confirme: 'Confirmée', infirme: 'Infirmée', renvoie: 'Renvoyée' };
+export const libelleResultatRecours = (resultat) => LIBELLES_RESULTATS_RECOURS[resultat] || resultat || '';
+export const verifierDelaiRecoursJours = (valeur) => {
+  const n = Number(valeur);
+  if (!Number.isInteger(n) || n < 1 || n > DELAI_RECOURS_MAX_JOURS) {
+    throw new ErreurMetier(`Le délai de recours doit être compris entre 1 et ${DELAI_RECOURS_MAX_JOURS} jours.`);
+  }
+  return n;
+};
+
+/**
+ * Date limite de dépôt d'un recours. Le délai part de la décision (14 jours par défaut,
+ * réglable jusqu'à 30). Pour un conflit non déclaré ou un élément nouveau, il part de la
+ * découverte, sans jamais dépasser 60 jours après la décision.
+ */
+/**
+ * @param {{ decisionLe: string, jours?: number, typeMotif?: string, decouvertLe?: string | null, maintenant?: number }} options
+ */
+export function calculerDelaiRecours({ decisionLe, jours = DELAI_RECOURS_JOURS, typeMotif = 'autre', decouvertLe = null, maintenant = Date.now() }) {
+  const decision = new Date(decisionLe).getTime();
+  if (!Number.isFinite(decision)) throw new ErreurMetier('La date de la décision est invalide.');
+  const delai = Math.min(DELAI_RECOURS_MAX_JOURS, Math.max(1, Number.isFinite(Number(jours)) ? Math.round(Number(jours)) : DELAI_RECOURS_JOURS));
+  const ordinaire = decision + delai * JOUR_MS;
+  if (!MOTIFS_RECOURS_EXCEPTION.includes(typeMotif)) return new Date(ordinaire).toISOString();
+  const decouverte = decouvertLe === null || decouvertLe === undefined || decouvertLe === ''
+    ? Number(maintenant) : new Date(decouvertLe).getTime();
+  if (!Number.isFinite(decouverte)) throw new ErreurMetier('Indiquez la date de découverte de l\'élément.');
+  const etendu = Math.max(decision, decouverte) + delai * JOUR_MS;
+  const plafond = decision + PLAFOND_RECOURS_EXCEPTION_JOURS * JOUR_MS;
+  return new Date(Math.min(plafond, Math.max(ordinaire, etendu))).toISOString();
+}
+
+export const recoursDansLeDelai = (recours, maintenant = Date.now()) =>
+  Boolean(recours?.delaiLe) && new Date(recours.delaiLe).getTime() >= new Date(maintenant).getTime();
+
+/** Un contributeur peut contester une décision finale, une seule fois par décision, dans le délai absolu. */
+export function peutContesterDecision(element, recours = [], maintenant = Date.now()) {
+  const decision = element?.decision;
+  if (!decision || element.statut === 'envoye' || !['accepte', 'rejete', 'a_corriger'].includes(element.statut)) return false;
+  if (decision.tour === 'appel') return false;
+  if (recours.some((r) => r.elementId === element.id && (r.decisionId === decision.decisionId || r.decisionId === undefined))) return false;
+  const decisionLe = new Date(decision.le).getTime();
+  if (!Number.isFinite(decisionLe)) return false;
+  return new Date(maintenant).getTime() <= decisionLe + PLAFOND_RECOURS_EXCEPTION_JOURS * JOUR_MS;
+}
+
 // ---------- États d'une campagne ----------
 export const ETATS_CAMPAGNE = ['draft', 'configured', 'open', 'paused', 'completed', 'cancelled', 'archived'];
 export const LIBELLES_ETATS_CAMPAGNE = {
@@ -124,7 +207,8 @@ export function lirePhrases(texte) {
   return taches;
 }
 
-export function creerCampagne({ titre, langue, prix, phrases, textesRelus, accordTexte }, { id, maintenant }) {
+export function creerCampagne({ titre, langue, prix, phrases, textesRelus, accordTexte,
+  reviewersRequis = 1, delaiRecoursJours = DELAI_RECOURS_JOURS }, { id, maintenant }) {
   const taches = lirePhrases(phrases);
   const montant = Number(prix);
   if (!String(titre).trim()) throw new ErreurMetier('Donnez un titre à la campagne.');
@@ -137,6 +221,8 @@ export function creerCampagne({ titre, langue, prix, phrases, textesRelus, accor
   return {
     id, titre: titre.trim(), langue: langue.trim(), prix: montant, devise: 'XOF',
     textesRelus: Boolean(textesRelus), taches, etat: 'draft', creeLe: maintenant,
+    reviewersRequis: verifierReviewersRequis(reviewersRequis),
+    delaiRecoursJours: verifierDelaiRecoursJours(delaiRecoursJours),
     ...(accordTexte && { accordTexte }),
   };
 }
@@ -258,9 +344,9 @@ export function sommesDues(elements) {
 }
 
 // ---------- Sommes dues, lots, tentatives et règlements (#35) ----------
-export const STATUTS_SOMME_DUE = ['du', 'en_lot', 'regle', 'annule'];
+export const STATUTS_SOMME_DUE = ['du', 'en_lot', 'regle', 'annule', 'suspendu'];
 export const LIBELLES_STATUTS_SOMME_DUE = {
-  du: 'À payer', en_lot: 'Dans un lot', regle: 'Réglée', annule: 'Annulée',
+  du: 'À payer', en_lot: 'Dans un lot', regle: 'Réglée', annule: 'Annulée', suspendu: 'Suspendue par un recours',
 };
 export const libelleStatutSommeDue = (statut) => LIBELLES_STATUTS_SOMME_DUE[statut] || statut;
 
@@ -382,8 +468,8 @@ export function cellule(valeur) {
   return /[",\n\r]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v;
 }
 
-/** Éléments acceptés dont la voix n'a pas été retirée. */
-export const exportables = (campagne, elements) => elements.filter((e) => e.campagneId === campagne.id && e.statut === 'accepte' && !e.retireLe);
+/** Éléments acceptés dont la voix n'a pas été retirée et qui ne sont pas suspendus par un recours. */
+export const exportables = (campagne, elements) => elements.filter((e) => e.campagneId === campagne.id && e.statut === 'accepte' && !e.retireLe && !e.suspendu);
 
 /** Lignes du jeu de données, sans le nom du contributeur, avec la version des règles de chaque enregistrement. */
 export function lignesExport(campagne, elements, accords, versions = []) {
@@ -513,9 +599,14 @@ export const LIBELLES_ACTIONS_AUDIT = {
   'affectation.recusee': 'Reviewer récusé',
   'decision.prise': 'Décision rendue',
   'decision.annulee': 'Décision annulée',
+  'recours.depose': 'Recours déposé',
+  'recours.affecte': 'Recours affecté',
+  'recours.decide': 'Recours décidé',
   'export.effectue': 'Export effectué',
   'somme.creee': 'Somme due créée',
   'somme.annulee': 'Somme due annulée',
+  'somme.suspendue': 'Somme due suspendue',
+  'somme.reactivee': 'Somme due réactivée',
   'lot.cree': 'Lot de paiement créé',
   'lot.clos': 'Lot de paiement clôturé',
   'lot.annule': 'Lot de paiement annulé',
@@ -554,10 +645,15 @@ export function resumeAudit(evenement) {
     case 'version.approuvee': return morceaux(campagne, d.version ? `version ${d.version}` : '');
     case 'affectation.creee': return morceaux(campagne, d.reviewer, quantite(d.nombre, 'voix'));
     case 'decision.prise': return morceaux(campagne, LIBELLES_DECISIONS[d.resultat] || d.resultat);
+    case 'recours.depose': return morceaux(campagne, libelleMotifRecours(d.motifType) || '');
+    case 'recours.affecte': return morceaux(campagne, d.reviewer || '');
+    case 'recours.decide': return morceaux(campagne, libelleResultatRecours(d.resultat));
     case 'export.effectue': return morceaux(campagne, quantite(d.enregistrements, 'enregistrement'));
     case 'accord.retire': return morceaux(campagne, d.voixRetirees ? quantite(d.voixRetirees, 'voix retirée') : '');
     case 'somme.creee':
-    case 'somme.annulee': return morceaux(d.montant !== undefined ? `${nombre(d.montant)} ${d.devise || 'FCFA'}` : '', d.campagne || '');
+    case 'somme.annulee':
+    case 'somme.suspendue':
+    case 'somme.reactivee': return morceaux(d.montant !== undefined ? `${nombre(d.montant)} ${d.devise || 'FCFA'}` : '', d.campagne || '');
     case 'lot.cree': return morceaux(d.moyen, d.devise, quantite(d.elements || 0, 'somme due'));
     case 'lot.clos':
     case 'lot.annule': return morceaux(d.moyen, d.devise, d.statut ? libelleStatutLot(d.statut) : '');

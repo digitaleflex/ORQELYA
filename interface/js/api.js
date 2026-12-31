@@ -51,8 +51,11 @@ export function ouvrirApi() {
     proposerVersion: async (id, champs) => (await ecrire('POST', `campagnes/${id}/versions`, champs)).id,
     approuverVersion: (id, versionId) => ecrire('POST', `campagnes/${id}/versions/${versionId}/approuver`),
     changerEtatCampagne: (id, etat) => ecrire('POST', `campagnes/${id}/etat`, { etat }),
-    affecterReviewer: (campagneId, reviewerId) => ecrire('POST', `campagnes/${campagneId}/reviewers`, { reviewerId }),
+    affecterReviewer: (campagneId, reviewerId, options = {}) => ecrire('POST', `campagnes/${campagneId}/reviewers`, { reviewerId, ...options }),
     recuserAffectation: (affectationId, motif) => ecrire('POST', `affectations/${affectationId}/recuser`, { motif }),
+    contesterDecision: (elementId, champs) => ecrire('POST', `elements/${elementId}/recours`, champs),
+    affecterRecours: (recoursId, reviewerId) => ecrire('POST', `recours/${recoursId}/affecter`, { reviewerId }),
+    deciderRecours: (recoursId, champs) => ecrire('POST', `recours/${recoursId}/decision`, champs),
     donnerAccord: (campagne) => ecrire('POST', `campagnes/${campagne.id}/accord`),
     retirerAccord: (campagneId) => ecrire('DELETE', `campagnes/${campagneId}/accord`),
     envoyer: ({ id, campagne, tacheId, audio }) => ecrire('PUT', `elements/${id}?${new URLSearchParams({

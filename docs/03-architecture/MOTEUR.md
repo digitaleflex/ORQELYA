@@ -88,6 +88,11 @@ stateDiagram-v2
 | Une tentative échouée, un rapprochement, un règlement et une correction sont en ajout seul ; une correction ajoute une écriture | Déclencheurs de la base et API |
 | Les lots, tentatives, rapprochements, règlements et corrections sont tracés dans l'audit, sans preuve recopiée | API et table `audit` |
 | Le cas de 100 paiements, 95 réussis et 5 échoués est testé ; les 5 sommes en échec peuvent repartir dans un nouveau lot | Test serveur |
+| Le nombre de reviewers (1 ou 2) et le délai de recours sont portés par la version des règles de la campagne | Colonnes de `campagne_versions`, API et interface |
+| En double revue, le premier avis ne tranche pas et reste invisible pour le second avant qu'il décide ; un désaccord exige un troisième avis indépendant | API, statuts des affectations et test serveur |
+| Un recours est motivé, limité à un par décision, dans le délai (14 jours, 30 au plus ; découverte plafonnée à 60 jours) | Base et API, délai calculé dans `domaine.js`, test serveur |
+| Le recours est examiné par un reviewer qui n'a pas pris la décision initiale ; la décision initiale reste visible et marquée remplacée le cas échéant | Contraintes de la base, API et test serveur |
+| Un recours recevable suspend l'export et la somme due ; la décision d'appel met à jour la somme due et son historique sans rien effacer | Table `sommes_dues_etats` en ajout seul, API et test serveur |
 
 L'écran bloque aussi la décision avant la fin de l'écoute. C'est une aide au reviewer, pas une garantie du serveur.
 
@@ -95,10 +100,8 @@ L'écran bloque aussi la décision avant la fin de l'écoute. C'est une aide au 
 
 | Sujet | Aujourd'hui | Attendu | Issue |
 |---|---|---|---|
-| Revue | Affectation par révision, exclusion du gestionnaire et récusation | Double revue et recours (#10) | [#34](https://github.com/digitaleflex/ORQELYA/issues/34) |
 | Personne concernée | Toujours le contributeur | Personne, base juridique et consentement séparés (#5) | [#23](https://github.com/digitaleflex/ORQELYA/issues/23) |
 | Rôles | Un espace, trois rôles | Plusieurs espaces, gestionnaires et commanditaires (#8) | [#33](https://github.com/digitaleflex/ORQELYA/issues/33) |
-| Recours | Aucun | Double revue et recours indépendant (#10) | [#34](https://github.com/digitaleflex/ORQELYA/issues/34) |
 | Paiement | Lots, tentatives, rapprochements et règlements notés à la main (#6, #35) | Envoi réel par Mobile Money ou banque (hors périmètre #35) | future décision |
 | Dataset | Export d'une campagne | Dataset, origine, droits et versions figées (#4, #7, #11) | [#36](https://github.com/digitaleflex/ORQELYA/issues/36), [#37](https://github.com/digitaleflex/ORQELYA/issues/37), [#38](https://github.com/digitaleflex/ORQELYA/issues/38) |
 

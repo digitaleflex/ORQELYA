@@ -114,7 +114,7 @@ before(async () => {
     COPIE_S3_URL: `http://127.0.0.1:${(s3.address() as any).port}/seau`, COPIE_S3_CLE_ID: 'id', COPIE_S3_CLE_SECRETE: 'secret', COPIE_MOT_DE_CHIFFREMENT: 'c'.repeat(40),
   });
   base = ouvrirBase(config.baseDeDonnees);
-  assert.equal((await migrer(base)).length, 12);
+  assert.equal((await migrer(base)).length, 13);
   assert.equal((await migrer(base)).length, 0, 'une migration ne se joue qu\'une fois');
   const voix = await voixSurDisque(dossier);
   const controles = creerControles({ base, config, voix });
@@ -838,7 +838,7 @@ test('la migration transforme les campagnes existantes en campagnes ouvertes', a
   } finally { await client.end(); }
   const pool = ouvrirBase(url.href);
   try {
-    assert.deepEqual(await migrer(pool), ['005_etats_campagnes.sql', '006_revisions.sql', '007_versions_regles.sql', '008_affectations_reviewers.sql', '009_audit.sql', '010_controles_audio.sql', '011_workspaces.sql', '012_finance.sql']);
+    assert.deepEqual(await migrer(pool), ['005_etats_campagnes.sql', '006_revisions.sql', '007_versions_regles.sql', '008_affectations_reviewers.sql', '009_audit.sql', '010_controles_audio.sql', '011_workspaces.sql', '012_finance.sql', '013_double_revue.sql']);
     assert.deepEqual((await pool.query('select version, seuils->>\'saturationDb\' as saturation from versions_controles_audio')).rows,
       [{ version: '1', saturation: '-0.1' }]);
     const { rows: [camp] } = await pool.query(`select etat, initiateur_type from campagnes where id = '00000000-0000-0000-0000-000000000001'`);
@@ -1738,4 +1738,239 @@ test('finance : 100 paiements, 95 réussis et 5 échoués, sans double règlemen
   assert.equal(nouveau.corps.elements, 5);
   const nouvelItem = (await base.query('select id from lots_paiement_items where lot_id = $1 order by id limit 1', [nouveau.corps.id])).rows[0].id;
   assert.equal((await appeler(chef, 'POST', `lots/${nouveau.corps.id}/items/${nouvelItem}/tentatives`, { resultat: 'echoue', reference: 'OP-101', preuve: 'Nouvel échec' })).code, 201);
+});
+
+test('double revue : deux avis indépendants, troisième avis en cas de désaccord, avis divergents conservés', async () => {
+  const cree = await appeler(chef, 'POST', 'campagnes', {
+    titre: 'Double revue', description: 'Deux lecteurs', langue: 'fon', prix: '150', phrases: 'Un\nDeux',
+    textesRelus: false, accordTexte: ACCORD, reviewersRequis: 2, delaiRecoursJours: 14,
+  });
+  assert.equal(cree.code, 201, JSON.stringify(cree.corps));
+  const camp = cree.corps.id;
+  await ouvrir(camp);
+  const contrib = await inscrire(await inviter('contributeur'), 'double-c');
+  const [r1, r2, r3] = await Promise.all([
+    inscrire(await inviter('reviewer'), 'double-r1'),
+    inscrire(await inviter('reviewer'), 'double-r2'),
+    inscrire(await inviter('reviewer'), 'double-r3'),
+  ]);
+  const [r1Id, r2Id, r3Id] = [await idDe('double-r1'), await idDe('double-r2'), await idDe('double-r3')];
+  assert.equal((await appeler(contrib, 'POST', `campagnes/${camp}/accord`)).code, 201);
+  const v1 = await envoyer(contrib, 't1', randomUUID(), webm(), camp);
+  const v2 = await envoyer(contrib, 't2', randomUUID(), webm(), camp);
+  for (const v of [v1, v2]) assert.equal(v.code, 201);
+  const rev1 = (await donnees(chef)).elements.find((e: any) => e.id === v1.id).revisionId;
+  const rev2 = (await donnees(chef)).elements.find((e: any) => e.id === v2.id).revisionId;
+
+  // La politique de la campagne exige deux reviewers : deux tours distincts sont affectés.
+  assert.equal((await affecter(camp, r1Id)).code, 201);
+  assert.equal((await affecter(camp, r1Id)).code, 409, 'le même reviewer ne siège pas deux fois');
+  assert.equal((await affecter(camp, r2Id)).code, 201);
+  assert.equal((await affecter(camp, r3Id)).code, 409, 'aucune voix n\'attend un troisième avis');
+  const affectations = (await donnees(chef)).affectations.filter((a: any) => a.campagneId === camp);
+  assert.deepEqual(affectations.filter((a: any) => a.elementId === v1.id).map((a: any) => a.tour).sort(), ['initial', 'second_reviewer']);
+
+  // Le premier avis ne tranche pas et reste invisible pour le second avant qu'il décide.
+  const avis1 = await appeler(r1, 'POST', `elements/${v1.id}/decision`, { accepte: true, motif: '', revision: rev1 });
+  assert.equal(avis1.code, 200, JSON.stringify(avis1.corps));
+  assert.equal(avis1.corps.enAttente, true);
+  const apresAvis1 = await donnees(chef);
+  assert.equal(apresAvis1.elements.find((e: any) => e.id === v1.id).statut, 'envoye');
+  assert.equal(apresAvis1.elements.find((e: any) => e.id === v1.id).decision, null);
+  assert.ok(!apresAvis1.sommesDues.some((s: any) => s.elementId === v1.id), 'aucune somme avant la décision finale');
+  const vuParR2 = await donnees(r2);
+  assert.equal(vuParR2.elements.find((e: any) => e.id === v1.id).decision, null, 'r2 ne voit pas la décision de r1');
+  assert.equal(vuParR2.decisions.filter((d: any) => d.revisionId === rev1).length, 0, 'les décisions des autres restent cachées avant décision');
+  assert.equal((await appeler(r1, 'POST', `elements/${v1.id}/decision`, { accepte: true, motif: '', revision: rev1 })).code, 409, 'un reviewer ne vote pas deux fois');
+  assert.equal((await appeler(r1, 'GET', `campagnes/${camp}/resultats`)).code, 403);
+
+  // Désaccord : le troisième avis est requis et les avis restent enregistrés.
+  const avis2 = await appeler(r2, 'POST', `elements/${v1.id}/decision`, { resultat: 'rejete', motif: 'Bruit de fond', revision: rev1 });
+  assert.equal(avis2.code, 200, JSON.stringify(avis2.corps));
+  assert.equal(avis2.corps.enAttente, true);
+  const apresDesaccord = await donnees(chef);
+  assert.equal(apresDesaccord.elements.find((e: any) => e.id === v1.id).statut, 'envoye');
+  assert.equal(apresDesaccord.elements.find((e: any) => e.id === v1.id).tieBreakerRequis, true);
+  assert.ok(!apresDesaccord.sommesDues.some((s: any) => s.elementId === v1.id));
+  assert.equal((await appeler(chef, 'POST', `campagnes/${camp}/reviewers`, { reviewerId: r1Id, tour: 'tie_breaker', revisionId: rev1 })).code, 409, 'un reviewer déjà impliqué ne tranche pas');
+  const tie = await appeler(chef, 'POST', `campagnes/${camp}/reviewers`, { reviewerId: r3Id, tour: 'tie_breaker', revisionId: rev1 });
+  assert.equal(tie.code, 201, JSON.stringify(tie.corps));
+  assert.equal((await donnees(r3)).decisions.filter((d: any) => d.revisionId === rev1).length, 2, 'le troisième avis voit les deux avis divergents');
+  const avis3 = await appeler(r3, 'POST', `elements/${v1.id}/decision`, { accepte: true, motif: '', revision: rev1 });
+  assert.equal(avis3.code, 200, JSON.stringify(avis3.corps));
+  assert.equal(avis3.corps.enAttente, false);
+  const finale = await donnees(chef);
+  assert.equal(finale.elements.find((e: any) => e.id === v1.id).statut, 'accepte');
+  const somme1 = finale.sommesDues.find((s: any) => s.elementId === v1.id);
+  assert.equal(somme1.montant, 150);
+  assert.deepEqual((await base.query(`select tour, resultat, statut from decisions where revision_id = $1 order by id`, [rev1])).rows,
+    [{ tour: 'initial', resultat: 'accepte', statut: 'effective' },
+      { tour: 'second_reviewer', resultat: 'rejete', statut: 'effective' },
+      { tour: 'tie_breaker', resultat: 'accepte', statut: 'effective' }]);
+  assert.equal((await donnees(contrib)).decisions.filter((d: any) => d.revisionId === rev1).length, 3, 'tous les avis restent visibles');
+
+  // Accord des deux premiers avis : la décision est acquise sans troisième avis.
+  assert.equal((await appeler(r1, 'POST', `elements/${v2.id}/decision`, { accepte: true, motif: '', revision: rev2 })).corps.enAttente, true);
+  assert.equal((await appeler(r2, 'POST', `elements/${v2.id}/decision`, { accepte: true, motif: '', revision: rev2 })).corps.enAttente, false);
+  assert.equal((await donnees(chef)).elements.find((e: any) => e.id === v2.id).statut, 'accepte');
+  assert.ok((await donnees(chef)).sommesDues.some((s: any) => s.elementId === v2.id && s.montant === 150));
+});
+
+test('recours : suspension, reviewer indépendant, décision initiale conservée et somme due mise à jour', async () => {
+  const camp = await creerCampagne('Recours');
+  await ouvrir(camp);
+  const contrib = await inscrire(await inviter('contributeur'), 'app-c');
+  const autre = await inscrire(await inviter('contributeur'), 'app-autre');
+  const j1 = await inscrire(await inviter('reviewer'), 'app-j1');
+  const j2 = await inscrire(await inviter('reviewer'), 'app-j2');
+  const [j1Id, j2Id] = [await idDe('app-j1'), await idDe('app-j2')];
+  assert.equal((await appeler(contrib, 'POST', `campagnes/${camp}/accord`)).code, 201);
+  const v1 = await envoyer(contrib, 't1', randomUUID(), webm(), camp);
+  const v2 = await envoyer(contrib, 't2', randomUUID(), webm(), camp);
+  const v3 = await envoyer(contrib, 't3', randomUUID(), webm(), camp);
+  for (const v of [v1, v2, v3]) assert.equal(v.code, 201, JSON.stringify(v.corps));
+  assert.equal((await affecter(camp, j1Id)).code, 201);
+  for (const v of [v1, v2]) assert.equal((await appeler(j1, 'POST', `elements/${v.id}/decision`, { accepte: true, motif: '' })).code, 200);
+  assert.equal((await appeler(j1, 'POST', `elements/${v3.id}/decision`, { resultat: 'rejete', motif: 'Bruit de fond' })).code, 200);
+
+  // Dépôt par le contributeur, une seule fois par décision.
+  assert.equal((await appeler(autre, 'POST', `elements/${v1.id}/recours`, { motif: 'Pas à moi' })).code, 404);
+  const dep = await appeler(contrib, 'POST', `elements/${v1.id}/recours`, { motif: 'La règle a été mal appliquée.', typeMotif: 'mauvaise_application_des_regles' });
+  assert.equal(dep.code, 201, JSON.stringify(dep.corps));
+  const recId = dep.corps.id;
+  assert.equal((await appeler(contrib, 'POST', `elements/${v1.id}/recours`, { motif: 'Encore' })).code, 409, 'un seul recours par décision');
+  const suspendu = await donnees(chef);
+  const recours = suspendu.recours.find((r: any) => r.id === recId);
+  assert.equal(recours.statut, 'soumis');
+  assert.equal(suspendu.elements.find((e: any) => e.id === v1.id).suspendu, true);
+  const somme1 = suspendu.sommesDues.find((s: any) => s.elementId === v1.id);
+  assert.equal(somme1.statut, 'suspendu');
+  const etatsSomme = (await base.query(`select precedent, statut from sommes_dues_etats where somme_due_id = $1 order by id`, [somme1.id])).rows;
+  assert.deepEqual(etatsSomme, [{ precedent: null, statut: 'du' }, { precedent: 'du', statut: 'suspendu' }]);
+  assert.equal((await base.query(`select delai_le > depose_le as futur from recours where id = $1`, [recId])).rows[0].futur, true);
+
+  // Export et intégration suspendus pour l'item concerné ; le reste continue.
+  const resultats = await appeler(chef, 'GET', `campagnes/${camp}/resultats`);
+  assert.equal(resultats.code, 200);
+  assert.ok(!resultats.corps.elements.some((e: any) => e.id === v1.id), 'l\'élément sous recours sort des résultats');
+  assert.ok(resultats.corps.elements.some((e: any) => e.id === v2.id));
+  const exportSuspendu = await appeler(chef, 'POST', `campagnes/${camp}/export`);
+  assert.equal(exportSuspendu.code, 200);
+  assert.equal(exportSuspendu.corps.enregistrements, 1, 'seule l\'autre voix acceptée est exportée');
+  assert.equal((await appeler(chef, 'POST', 'lots', { moyen: 'Mobile Money', devise: 'XOF', sommes: [somme1.id] })).code, 409, 'une somme suspendue ne part pas en lot');
+
+  // Le recours est confié à quelqu'un qui n'a pas pris la décision initiale.
+  assert.equal((await appeler(chef, 'POST', `recours/${recId}/affecter`, { reviewerId: j1Id })).code, 403);
+  assert.equal((await appeler(chef, 'POST', `recours/${recId}/affecter`, { reviewerId: await idDe('app-c') })).code, 400);
+  const affecte = await appeler(chef, 'POST', `recours/${recId}/affecter`, { reviewerId: j2Id });
+  assert.equal(affecte.code, 201, JSON.stringify(affecte.corps));
+  const vuJ2 = await donnees(j2);
+  assert.ok(vuJ2.decisions.some((d: any) => d.id === recours.decisionId && d.statut === 'effective'), 'la décision initiale reste visible');
+  assert.equal(vuJ2.recours.find((r: any) => r.id === recId).statut, 'en_examen');
+
+  // Recours infirmé : la décision initiale est marquée remplacée, la somme due est annulée, l'historique reste.
+  const decide = await appeler(j2, 'POST', `recours/${recId}/decision`, {
+    decision: 'infirme', resultat: 'rejete', motif: 'La règle n\'a pas été appliquée.',
+  });
+  assert.equal(decide.code, 200, JSON.stringify(decide.corps));
+  const apres = await donnees(chef);
+  assert.equal(apres.elements.find((e: any) => e.id === v1.id).statut, 'rejete');
+  assert.equal(apres.elements.find((e: any) => e.id === v1.id).suspendu, false);
+  const sommeAnnulee = (await base.query(`select id, statut from sommes_dues where element_id = $1`, [v1.id])).rows[0];
+  assert.equal(sommeAnnulee.statut, 'annule');
+  assert.deepEqual((await base.query(`select precedent, statut from sommes_dues_etats where somme_due_id = $1 order by id`, [sommeAnnulee.id])).rows,
+    [{ precedent: null, statut: 'du' }, { precedent: 'du', statut: 'suspendu' }, { precedent: 'suspendu', statut: 'annule' }]);
+  const rev1 = apres.elements.find((e: any) => e.id === v1.id).revisionId;
+  const decisionsV1 = (await base.query(`select resultat, tour, statut, decision_appel from decisions where revision_id = $1 order by id`, [rev1])).rows;
+  assert.deepEqual(decisionsV1, [
+    { resultat: 'accepte', tour: 'initial', statut: 'remplacee', decision_appel: null },
+    { resultat: 'rejete', tour: 'appel', statut: 'effective', decision_appel: 'infirme' },
+  ]);
+  const recDecide = apres.recours.find((r: any) => r.id === recId);
+  assert.equal(recDecide.statut, 'decide');
+  assert.equal(recDecide.resultat, 'infirme');
+  assert.equal(apres.decisions.find((d: any) => d.id === recours.decisionId).statut, 'remplacee');
+  assert.equal((await appeler(contrib, 'POST', `elements/${v1.id}/recours`, { motif: 'Deuxième essai' })).code, 409, 'une décision d\'appel ne se conteste pas');
+
+  // Recours accepté contre un rejet : une nouvelle somme due est créée, sans effacer la décision initiale.
+  const rec3 = await appeler(contrib, 'POST', `elements/${v3.id}/recours`, { motif: 'Élément nouveau pertinent.', typeMotif: 'element_nouveau' });
+  assert.equal(rec3.code, 201, JSON.stringify(rec3.corps));
+  assert.equal((await appeler(chef, 'POST', `recours/${rec3.corps.id}/affecter`, { reviewerId: j2Id })).code, 201);
+  const infirme3 = await appeler(j2, 'POST', `recours/${rec3.corps.id}/decision`, { decision: 'infirme', resultat: 'accepte', motif: 'La voix est claire.' });
+  assert.equal(infirme3.code, 200, JSON.stringify(infirme3.corps));
+  const v3Apres = await donnees(chef);
+  assert.equal(v3Apres.elements.find((e: any) => e.id === v3.id).statut, 'accepte');
+  const somme3 = v3Apres.sommesDues.find((s: any) => s.elementId === v3.id);
+  assert.equal(somme3.montant, 150);
+  assert.equal(somme3.statut, 'du');
+  assert.deepEqual((await base.query(`select precedent, statut, motif from sommes_dues_etats where somme_due_id = $1 order by id`, [somme3.id])).rows,
+    [{ precedent: null, statut: 'du', motif: 'Décision d\'appel' }]);
+
+  // Recours confirmé : la suspension est levée et la somme due redevient payable.
+  const rec2 = await appeler(contrib, 'POST', `elements/${v2.id}/recours`, { motif: 'Vérification demandée.', typeMotif: 'erreur_de_fait' });
+  assert.equal(rec2.code, 201);
+  assert.equal((await appeler(chef, 'POST', `recours/${rec2.corps.id}/affecter`, { reviewerId: j2Id })).code, 201);
+  const confirme = await appeler(j2, 'POST', `recours/${rec2.corps.id}/decision`, { decision: 'confirme', motif: 'La décision est régulière.' });
+  assert.equal(confirme.code, 200, JSON.stringify(confirme.corps));
+  const vuConfirme = await donnees(chef);
+  assert.equal(vuConfirme.elements.find((e: any) => e.id === v2.id).statut, 'accepte');
+  assert.equal(vuConfirme.sommesDues.find((s: any) => s.elementId === v2.id).statut, 'du');
+  assert.equal(vuConfirme.recours.find((r: any) => r.id === rec2.corps.id).statut, 'decide');
+  assert.equal(vuConfirme.recours.find((r: any) => r.id === rec2.corps.id).resultat, 'confirme');
+  assert.ok(vuConfirme.decisions.filter((d: any) => d.revisionId === recours.revisionId).every((d: any) => d.id > recours.decisionId || d.statut === 'remplacee'));
+});
+
+
+test('recours : délai de 14 jours, exceptions de découverte plafonnées à 60 jours et délai réglable', async () => {
+  const camp = await creerCampagne('Délais de recours');
+  await ouvrir(camp);
+  const contrib = await inscrire(await inviter('contributeur'), 'delai-c');
+  const rev = await inscrire(await inviter('reviewer'), 'delai-r');
+  const revId = await idDe('delai-r');
+  assert.equal((await appeler(contrib, 'POST', `campagnes/${camp}/accord`)).code, 201);
+  const v1 = await envoyer(contrib, 't1', randomUUID(), webm(), camp);
+  const v2 = await envoyer(contrib, 't2', randomUUID(), webm(), camp);
+  const v3 = await envoyer(contrib, 't3', randomUUID(), webm(), camp);
+  for (const v of [v1, v2, v3]) assert.equal(v.code, 201);
+  assert.equal((await affecter(camp, revId)).code, 201);
+  for (const v of [v1, v2, v3]) {
+    assert.equal((await appeler(rev, 'POST', `elements/${v.id}/decision`, { resultat: 'rejete', motif: 'Bruit de fond' })).code, 200);
+  }
+  const dec = async (elementId: string) => (await base.query(`select id from decisions where element_id = $1 order by id desc limit 1`, [elementId])).rows[0].id;
+  const vieillir = async (elementId: string, jours: number) => {
+    await base.query('alter table decisions disable trigger decisions_ajout_seul');
+    try { await base.query(`update decisions set le = now() - ($2 || ' days')::interval where id = $1`, [await dec(elementId), String(jours)]); }
+    finally { await base.query('alter table decisions enable trigger decisions_ajout_seul'); }
+  };
+  // Décision vieille de 15 jours : hors délai ordinaire de 14 jours.
+  await vieillir(v1.id, 15);
+  assert.equal((await appeler(contrib, 'POST', `elements/${v1.id}/recours`, { motif: 'Trop tard' })).code, 409);
+  // Exception : un élément nouveau découvert maintenant ouvre un nouveau délai.
+  const nouveau = await appeler(contrib, 'POST', `elements/${v2.id}/recours`, { motif: 'Preuve nouvelle', typeMotif: 'element_nouveau' });
+  assert.equal(nouveau.code, 201, JSON.stringify(nouveau.corps));
+  // Décision vieille de 70 jours : même une exception est plafonnée à 60 jours.
+  await vieillir(v3.id, 70);
+  const tropVieux = await appeler(contrib, 'POST', `elements/${v3.id}/recours`, { motif: 'Conflit découvert', typeMotif: 'conflit_interets' });
+  assert.equal(tropVieux.code, 409);
+
+  // Une politique à 30 jours est acceptée, au-delà de 30 elle est refusée.
+  assert.equal((await appeler(chef, 'POST', 'campagnes', {
+    titre: 'Délai 31', description: 'Refusé', langue: 'fon', prix: '150', phrases: 'Un', textesRelus: false,
+    accordTexte: ACCORD, delaiRecoursJours: 31,
+  })).code, 400);
+  const cree30 = await appeler(chef, 'POST', 'campagnes', {
+    titre: 'Délai 30', description: 'Trente jours', langue: 'fon', prix: '150', phrases: 'Un', textesRelus: false,
+    accordTexte: ACCORD, delaiRecoursJours: 30,
+  });
+  assert.equal(cree30.code, 201, JSON.stringify(cree30.corps));
+  const camp30 = cree30.corps.id;
+  await ouvrir(camp30);
+  assert.equal((await appeler(contrib, 'POST', `campagnes/${camp30}/accord`)).code, 201);
+  const v30 = await envoyer(contrib, 't1', randomUUID(), webm(), camp30);
+  assert.equal(v30.code, 201);
+  assert.equal((await affecter(camp30, revId)).code, 201);
+  assert.equal((await appeler(rev, 'POST', `elements/${v30.id}/decision`, { resultat: 'rejete', motif: 'Bruit de fond' })).code, 200);
+  await vieillir(v30.id, 20);
+  const dans30 = await appeler(contrib, 'POST', `elements/${v30.id}/recours`, { motif: 'Dans les trente jours.', typeMotif: 'erreur_de_fait' });
+  assert.equal(dans30.code, 201, JSON.stringify(dans30.corps));
 });

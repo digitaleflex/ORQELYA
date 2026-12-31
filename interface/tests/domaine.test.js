@@ -280,3 +280,47 @@ test('les sommes dues, lots et règlements suivent les règles de paiement', () 
   assert.equal(M.resteAPayer(somme, regs, [{ reglementId: 'r1', montant: 50 }]), 50);
   assert.equal(M.resteAPayer({ ...somme, statut: 'annule' }, regs, []), 0);
 });
+
+test('la politique de revue et le délai de recours sont réglables par campagne', () => {
+  const c = M.creerCampagne({ titre: 'Double', langue: 'fon', prix: '100', phrases: 'Un', textesRelus: false, reviewersRequis: 2, delaiRecoursJours: 30 }, { id: 'k2', maintenant: T });
+  assert.equal(c.reviewersRequis, 2);
+  assert.equal(c.delaiRecoursJours, 30);
+  assert.equal(M.creerCampagne({ titre: 'Simple', langue: 'fon', prix: '100', phrases: 'Un', textesRelus: false }, { id: 'k3', maintenant: T }).reviewersRequis, 1);
+  assert.throws(() => M.creerCampagne({ titre: 'X', langue: 'fon', prix: '100', phrases: 'Un', textesRelus: false, reviewersRequis: 3 }, { id: 'k4', maintenant: T }), /1 ou 2/);
+  assert.throws(() => M.verifierDelaiRecoursJours(31), /entre 1 et 30/);
+  assert.equal(M.verifierDelaiRecoursJours(14), 14);
+  assert.equal(M.libelleTour('tie_breaker'), 'Troisième avis');
+  assert.equal(M.libelleAffectation('recused'), 'Récusé');
+});
+
+test('le délai de recours : 14 jours, 30 au plus, exception de découverte plafonnée à 60 jours', () => {
+  const decision = '2026-01-01T00:00:00.000Z';
+  const jour = 24 * 3600 * 1000;
+  const limite = (options) => new Date(M.calculerDelaiRecours({ decisionLe: decision, ...options })).getTime();
+  assert.equal(limite({}), Date.parse(decision) + 14 * jour);
+  assert.equal(limite({ jours: 30 }), Date.parse(decision) + 30 * jour);
+  assert.equal(limite({ jours: 99 }), Date.parse(decision) + 30 * jour);
+  // Un élément nouveau découvert le 20e jour ouvre 14 jours de plus.
+  assert.equal(limite({ typeMotif: 'element_nouveau', decouvertLe: '2026-01-21T00:00:00.000Z' }), Date.parse(decision) + 34 * jour);
+  // Un conflit découvert après 60 jours ne repousse jamais le plafond.
+  assert.equal(limite({ typeMotif: 'conflit_interets', decouvertLe: '2026-03-15T00:00:00.000Z' }), Date.parse(decision) + 60 * jour);
+  // Sans date fournie, la découverte est réputée au dépôt (maintenant).
+  assert.equal(limite({ typeMotif: 'conflit_interets', maintenant: Date.parse('2026-01-10T00:00:00.000Z') }), Date.parse(decision) + 23 * jour);
+  const recours = { delaiLe: '2026-01-15T00:00:00.000Z' };
+  assert.equal(M.recoursDansLeDelai(recours, Date.parse('2026-01-14T00:00:00.000Z')), true);
+  assert.equal(M.recoursDansLeDelai(recours, Date.parse('2026-01-16T00:00:00.000Z')), false);
+});
+
+test('un seul recours par décision et une somme suspendue sort de l\'export', () => {
+  const e = oui(element('a'));
+  const avecDecision = { ...e, decision: { resultat: 'accepte', motif: '', le: T, revisionId: 'r1', decisionId: 12 } };
+  assert.equal(M.peutContesterDecision(avecDecision, [], Date.parse(T)), true);
+  assert.equal(M.peutContesterDecision(avecDecision, [{ elementId: 'a', decisionId: 12 }], Date.parse(T)), false);
+  assert.equal(M.peutContesterDecision({ ...avecDecision, decision: { ...avecDecision.decision, tour: 'appel' } }, [], Date.parse(T)), false);
+  assert.equal(M.peutContesterDecision({ ...avecDecision, suspendu: true }, [], Date.parse(T)), true);
+  assert.equal(M.exportables(campagne, [avecDecision]).length, 1);
+  assert.equal(M.exportables(campagne, [{ ...avecDecision, suspendu: true }]).length, 0);
+  assert.equal(M.libelleStatutSommeDue('suspendu'), 'Suspendue par un recours');
+  assert.equal(M.libelleResultatRecours('infirme'), 'Infirmée');
+  assert.equal(M.resumeAudit({ action: 'recours.depose', details: { campagne: 'Essai', motifType: 'element_nouveau' } }), 'Essai · Élément nouveau et pertinent');
+});

@@ -3,7 +3,7 @@
 // pour l'instance unique d'aujourd'hui et se remettent à zéro au redémarrage.
 export type Action =
   | 'inscription' | 'session' | 'invitation' | 'compte' | 'equipe' | 'campagne'
-  | 'affectation' | 'accord' | 'envoi' | 'decision' | 'lecture' | 'audio' | 'controle' | 'paiement';
+  | 'affectation' | 'accord' | 'envoi' | 'decision' | 'recours' | 'lecture' | 'audio' | 'controle' | 'paiement';
 
 export type Limite = { compte: number; global: number; fenetreMs: number };
 export type Surcharges = Partial<Record<Action, Partial<Limite>>>;
@@ -22,6 +22,7 @@ export const LIMITES: Record<Action, Limite> = {
   accord: { compte: 20, global: 200, fenetreMs: 5 * MINUTE },
   envoi: { compte: 60, global: 600, fenetreMs: 5 * MINUTE },
   decision: { compte: 120, global: 1000, fenetreMs: 5 * MINUTE },
+  recours: { compte: 60, global: 500, fenetreMs: 5 * MINUTE },
   lecture: { compte: 120, global: 2000, fenetreMs: 5 * MINUTE },
   audio: { compte: 300, global: 3000, fenetreMs: 5 * MINUTE },
   controle: { compte: 120, global: 1000, fenetreMs: 5 * MINUTE },
@@ -40,6 +41,7 @@ const MESSAGES: Record<Action, string> = {
   accord: 'Trop de demandes d\'accord en peu de temps.',
   envoi: 'Trop d\'envois en peu de temps. Votre enregistrement reste gardé sur ce téléphone.',
   decision: 'Trop de décisions en peu de temps. La voix reste dans la file.',
+  recours: 'Trop d\'opérations de recours en peu de temps.',
   lecture: 'Trop de consultations des données en peu de temps.',
   audio: 'Trop d\'écoutes ou de téléchargements en peu de temps.',
   controle: 'Trop de demandes de contrôle du son en peu de temps.',

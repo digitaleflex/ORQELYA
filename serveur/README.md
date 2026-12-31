@@ -72,9 +72,11 @@ L'application ne dépend pas d'EFLEX : l'image Docker, PostgreSQL et les variabl
 | Voir le nom des contributeurs | oui | non | le sien |
 
 - Un responsable ou un reviewer entre toujours par invitation. Avec `INSCRIPTION_OUVERTE=oui`, chacun peut créer un compte contributeur. Personne ne peut juger sa propre voix.
-- Le responsable affecte un reviewer aux voix en attente d'une campagne, révision par révision. Un reviewer ne voit et n'écoute que les révisions qui lui sont affectées. Le gestionnaire de la campagne ne peut jamais y décider.
+- Le responsable affecte les reviewers aux voix en attente d'une campagne, révision par révision. Un reviewer ne voit et n'écoute que les révisions qui lui sont affectées. Le gestionnaire de la campagne ne peut jamais y décider.
+- La politique de revue est portée par la version des règles : un reviewer par défaut, ou deux pour une double revue. Les deux premiers reviewers décident sans voir l'avis de l'autre ; en cas de désaccord, un troisième reviewer indépendant tranche et les avis divergents restent conservés.
+- Un contributeur peut contester une décision finale avec un motif, une seule fois par décision, dans le délai configuré (14 jours par défaut, 30 au plus ; un conflit non déclaré ou un élément nouveau part de sa découverte, sans dépasser 60 jours). Le recours est confié à un reviewer qui n'a pas pris la décision initiale ; l'export et la somme due sont suspendus jusqu'à sa décision, la décision initiale reste visible et la somme due est mise à jour sans effacer l'historique.
 - Un reviewer peut se récuser en déclarant un conflit d'intérêts : la voix redevient libre pour un autre reviewer et l'affectation récusée reste dans l'historique.
-- Chaque action sensible (invitation, rôle, mot de passe, désactivation, accord, campagne, version, affectation, décision, export, somme due, lot, tentative, rapprochement, règlement, correction) laisse une trace écrite dans la même transaction que l'action. La base refuse de modifier ou d'effacer cette trace, qui ne contient ni mot de passe, ni code d'invitation, ni contenu de voix, ni preuve de paiement. Seul un responsable la consulte, dans la page **Historique**.
+- Chaque action sensible (invitation, rôle, mot de passe, désactivation, accord, campagne, version, affectation, décision, recours, export, somme due, lot, tentative, rapprochement, règlement, correction) laisse une trace écrite dans la même transaction que l'action. La base refuse de modifier ou d'effacer cette trace, qui ne contient ni mot de passe, ni code d'invitation, ni contenu de voix, ni preuve de paiement. Seul un responsable la consulte, dans la page **Historique**.
 - Un responsable peut changer le rôle d'un membre de l'équipe, sauf si ce reviewer a encore des voix en attente.
 - Une voix rejetée ou à corriger peut être refaite par son contributeur : la nouvelle prise crée une révision du même élément. Un élément accepté n'est payé qu'une fois, même après plusieurs révisions.
 - Une voix acceptée crée une somme due avec la version exacte de son barème. Un lot regroupe des sommes dues d'un seul moyen de paiement et d'une seule devise ; une somme due n'est jamais dans deux lots actifs à la fois. Le responsable note à la main chaque tentative (réussie, échouée ou au résultat inconnu), chaque rapprochement, chaque règlement avec sa preuve et, éventuellement, une correction. Un résultat inconnu bloque toute nouvelle tentative jusqu'au rapprochement ; une somme due réglée ne l'est jamais deux fois ; tentatives, rapprochements, règlements et corrections sont en ajout seul, et une correction ne modifie jamais l'écriture précédente.
@@ -97,6 +99,7 @@ Chaque action a une limite par compte (par adresse IP pour les actions publiques
 | Accord | `POST/DELETE /api/campagnes/:id/accord` | 20 | 200 | 5 min |
 | Envoi | `PUT /api/elements/:id`, `PUT /api/elements/:id/revisions/:revisionId` | 60 | 600 | 5 min |
 | Décision | `POST/DELETE /api/elements/:id/decision` | 120 | 1000 | 5 min |
+| Recours | `POST /api/elements/:id/recours`, `POST /api/recours/:id/affecter`, `POST /api/recours/:id/decision` | 60 | 500 | 5 min |
 | Lecture / export | `GET /api/moi`, `GET /api/donnees`, `POST /api/campagnes/:id/export` | 120 | 2000 | 5 min |
 | Écoute / téléchargement | `GET /api/elements/:id/audio` | 300 | 3000 | 5 min |
 | Contrôle du son | `POST /api/elements/:id/controles` | 120 | 1000 | 5 min |
@@ -126,7 +129,7 @@ npm test
 - Le modèle d'accord n'a pas été relu par un juriste.
 - Il faut une adresse électronique pour s'inscrire. L'application n'envoie aucun courriel et ne vérifie pas l'adresse.
 - Les règles d'une campagne (phrases, prix, accord) sont versionnées et non rétroactives : une nouvelle version est proposée par un responsable, approuvée par un autre, puis s'applique à sa date d'effet. Changer le texte de l'accord redemande l'accord aux contributeurs.
-- Le moteur couvre le parcours de base et le paiement par lots noté à la main. La spécification du domaine prévoit aussi les recours et la double revue : ils ne sont pas encore là.
+- Le moteur couvre le parcours de base, la double revue avec troisième avis, les recours motivés et le paiement par lots noté à la main.
 - L'application ne paie pas : elle calcule les sommes dues et note les tentatives, rapprochements, règlements et corrections. Une correction crée une écriture compensatoire et ne rouvre pas automatiquement la somme due pour un nouveau règlement.
 - L'export est préparé dans le navigateur du responsable, même si chaque export est signalé au serveur et tracé. Au-delà de quelques milliers de voix, il faudra le faire sur le serveur.
 - Les contrôles du son demandent FFmpeg (installé dans l'image Docker) et pg-boss ; un seul travail est exécuté à la fois pour rester sous 1 Go de mémoire.

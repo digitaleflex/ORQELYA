@@ -8,6 +8,43 @@ const recentes = (a, b) => (a.creeLe < b.creeLe ? 1 : -1);
 const dansCampagne = (d, moi, c) => d.elements.filter((e) => e.campagneId === c.id && e.contributeurId === moi.id && !e.retireLe);
 const quelJour = (date) => { const j = joursDepuis(date); return j <= 0 ? 'aujourd\'hui' : j === 1 ? 'hier' : jour(date); };
 
+let contestation = null; // { id, typeMotif, motif, decouvertLe }
+addEventListener('hashchange', () => { contestation = null; });
+function formulaireContestation(element, api, actualiser) {
+  const c = contestation;
+  const envoyer = (ev) => essayer(async () => {
+    if (!c.motif.trim()) { dire('Expliquez pourquoi vous contestez cette décision.'); return; }
+    const b = ev.currentTarget;
+    b.disabled = true;
+    try {
+      const champs = { motif: c.motif.trim(), typeMotif: c.typeMotif };
+      if (M.MOTIFS_RECOURS_EXCEPTION.includes(c.typeMotif) && c.decouvertLe) {
+        const d = new Date(c.decouvertLe);
+        if (Number.isFinite(d.getTime())) champs.decouvertLe = d.toISOString();
+      }
+      await api.contesterDecision(element.id, champs);
+      contestation = null;
+      dire('Recours déposé. L\'intégration et la somme dues sont suspendues jusqu\'à la décision.');
+      actualiser();
+    } finally { b.disabled = false; }
+  });
+  const exception = M.MOTIFS_RECOURS_EXCEPTION.includes(c.typeMotif);
+  return h('div', { className: 'pile', id: `contestation-${element.id}` },
+    h('label', { htmlFor: `motifType-${element.id}` }, 'Motif du recours'),
+    h('select', { id: `motifType-${element.id}`, onchange: (ev) => { c.typeMotif = ev.currentTarget.value; actualiser(); } },
+      M.TYPES_MOTIF_RECOURS.map((t) => h('option', { value: t, selected: c.typeMotif === t }, M.libelleMotifRecours(t)))),
+    exception && h('div', {}, h('label', { htmlFor: `decouverte-${element.id}` }, 'Date de découverte (facultative)'),
+      h('input', { id: `decouverte-${element.id}`, type: 'date', value: c.decouvertLe,
+        oninput: (ev) => { c.decouvertLe = ev.currentTarget.value; } })),
+    h('label', { htmlFor: `motifRecours-${element.id}` }, 'Pourquoi cette décision est-elle contestée ?'),
+    h('textarea', { id: `motifRecours-${element.id}`, rows: 3, maxLength: 2000, value: c.motif,
+      placeholder: 'Expliquez l\'erreur de fait, la règle mal appliquée ou l\'élément nouveau.',
+      oninput: (ev) => { c.motif = ev.currentTarget.value; } }),
+    h('div', { className: 'rang' },
+      bouton('Envoyer le recours', { id: `envoyerRecours-${element.id}`, genre: 'encre', clic: envoyer }),
+      bouton('Annuler', { genre: 'texte', clic: () => { contestation = null; actualiser(); } })));
+}
+
 export function campagnes({ donnees, moi }) {
   const visibles = donnees.campagnes.filter((c) => !['draft', 'configured'].includes(c.etat));
   if (!visibles.length) return affiche('soleil', 'soleil', 'Bientôt des phrases à lire', 'Aucune campagne n\'est ouverte pour l\'instant. Revenez un peu plus tard.');
@@ -199,8 +236,9 @@ setInterval(reprendre, 15000); // « online » n'est pas fiable sur tous les té
 
 // ---------- Mes voix et mes gains ----------
 let filtre = 'toutes';
-export function mesVoix({ donnees, moi, actualiser }) {
+export function mesVoix({ donnees, moi, api, actualiser }) {
   const voix = donnees.elements.filter((e) => e.contributeurId === moi.id && !e.retireLe).sort(recentes);
+  const recours = donnees.recours || [];
   if (!voix.length) return affiche('soleil', 'soleil', 'Pas encore de voix', 'Vos enregistrements apparaîtront ici, avec la décision du reviewer.', bouton('Voir les campagnes', { href: '#campagnes', genre: 'encre grand' }));
   // Une voix rejetée est « à refaire » tant qu'une nouvelle prise n'a pas été envoyée.
   const etat = (e) => (e.statut !== 'rejete' ? e.statut
@@ -224,8 +262,25 @@ export function mesVoix({ donnees, moi, actualiser }) {
       const liste = visibles.filter((e) => e.campagneId === c.id);
       const prises = c.taches.length - M.tachesRestantes(c, donnees.elements, moi.id).length;
       return liste.length > 0 && h('section', { className: 'carte' }, h('div', { className: 'titre' }, h('h2', {}, c.titre), h('span', { className: 'doux' }, `${prises} sur ${c.taches.length}`)),
-        h('ul', { className: 'lignes' }, liste.map((e) => h('li', {}, h('span', { className: 'txt' }, h('b', {}, fon(c, phrase(donnees, e).texte)),
-          h('small', {}, [quelJour(e.creeLe), e.statut === 'accepte' ? fcfa(e.prix) : motifDe(e)].filter(Boolean).join(', '))), pastille(etat(e))))));
+        h('ul', { className: 'lignes' }, liste.map((e) => {
+          const recoursElement = recours.filter((r) => r.elementId === e.id);
+          const recoursActif = recoursElement.find((r) => ['soumis', 'en_examen'].includes(r.statut));
+          const dernierRecours = recoursElement[0];
+          const contestable = M.peutContesterDecision(e, recoursElement);
+          const ligne = recoursActif
+            ? h('small', {}, 'Recours en cours : intégration et somme dues suspendues.')
+            : dernierRecours?.statut === 'decide'
+              ? h('small', {}, `Recours ${M.libelleResultatRecours(dernierRecours.resultat).toLowerCase()}${dernierRecours.motifDecision ? ` — ${dernierRecours.motifDecision}` : ''}.`)
+              : null;
+          return h('li', {},
+            h('span', { className: 'txt' }, h('b', {}, fon(c, phrase(donnees, e).texte)),
+              h('small', {}, [quelJour(e.creeLe), e.statut === 'accepte' ? fcfa(e.prix) : motifDe(e)].filter(Boolean).join(', ')),
+              ligne),
+            h('div', { className: 'rang' }, pastille(etat(e)),
+              contestable && !contestation?.id && bouton('Contester', { id: `contester-${e.id}`, genre: 'texte', i: 'alerte',
+                clic: () => { contestation = { id: e.id, typeMotif: 'autre', motif: '', decouvertLe: '' }; actualiser(); } })),
+            contestation?.id === e.id && formulaireContestation(e, api, actualiser));
+        })));
     }),
     !donnees.conserverVoix && h('p', { className: 'doux' }, 'Le son est effacé une heure après la décision. La phrase, la date et la somme restent.')];
 }

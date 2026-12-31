@@ -58,7 +58,7 @@ test('la migration 006 des révisions conserve les voix, décisions et retraits 
     await base.query(`insert into decisions (element_id, auteur_id, resultat, motif) values
       ($1, 'u2', 'accepte', null), ($2, 'u2', 'rejete', 'Bruit de fond')`, [e1, e2]);
 
-    assert.deepEqual(await migrer(base), ['006_revisions.sql', '007_versions_regles.sql', '008_affectations_reviewers.sql', '009_audit.sql', '010_controles_audio.sql', '011_workspaces.sql', '012_finance.sql']);
+    assert.deepEqual(await migrer(base), ['006_revisions.sql', '007_versions_regles.sql', '008_affectations_reviewers.sql', '009_audit.sql', '010_controles_audio.sql', '011_workspaces.sql', '012_finance.sql', '013_double_revue.sql']);
     assert.deepEqual(await migrer(base), [], 'une migration ne se joue qu\'une fois');
 
     assert.deepEqual((await base.query('select count(*)::int as n from contributions')).rows[0], { n: 3 });
@@ -82,6 +82,12 @@ test('la migration 006 des révisions conserve les voix, décisions et retraits 
       { element_id: e1, revision_id: (await base.query(`select id from revisions where element_id = $1 and statut = 'accepte'`, [e1])).rows[0].id,
         montant: 100, devise: 'XOF', version_id: versionId, statut: 'du' },
     ], 'chaque élément déjà accepté reçoit sa somme due, avec son barème');
+    assert.deepEqual((await base.query('select reviewers_requis, delai_recours_jours from campagne_versions')).rows,
+      [{ reviewers_requis: 1, delai_recours_jours: 14 }], 'la politique de revue par défaut est une revue simple à 14 jours');
+    assert.deepEqual((await base.query('select precedent, statut from sommes_dues_etats order by id')).rows,
+      [{ precedent: null, statut: 'du' }], 'l\'état initial des sommes dues existantes est conservé');
+    assert.deepEqual((await base.query('select count(*)::int as n from recours')).rows[0], { n: 0 },
+      'aucun recours n\'est inventé par la migration');
     assert.deepEqual((await base.query('select count(*)::int as n from affectations_reviewers')).rows[0], { n: 0 },
       'les affectations sont explicites : la migration n\'en invente pas');
     assert.deepEqual((await base.query(`select count(*)::int as n from elements
