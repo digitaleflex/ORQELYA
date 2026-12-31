@@ -72,10 +72,11 @@ Un premier parcours de collecte vocale est prêt à être essayé : campagne, ac
 
 ## Priorités actuelles
 
-1. Confirmer le cap Data-first avec le Lead Maintainer.
-2. Sélectionner un cas pilote délimité et identifier son client, commanditaire ou partenaire.
-3. Résoudre les issues métier Data bloquantes : unités de travail, provenance au niveau des enregistrements, distinction de la personne concernée, lots de paiement et restrictions de droits.
-4. Finaliser le modèle conceptuel Data et les critères d'acceptation du MVP.
-5. Approuver les décisions architecturales avant l'initialisation du code applicatif.
+La [ligne directrice](docs/04-delivery/LIGNE_DIRECTRICE.md) donne l'ordre des travaux et les issues à prendre.
+
+1. Mettre le prototype de collecte vocale en ligne et le faire essayer par les collaborateurs.
+2. Confirmer les règles laissées en hypothèse et approuver les [choix techniques](docs/03-architecture/DECISIONS_TECHNIQUES.md).
+3. Rapprocher le moteur de la spécification du domaine et renforcer les comptes.
+4. Choisir un cas pilote délimité et identifier son client, commanditaire ou partenaire.
 
 Aucune marketplace publique, plateforme de modèles IA, service d'hébergement Git, système de publication scientifique, API de production ou mise en production n'est actuellement annoncée.
