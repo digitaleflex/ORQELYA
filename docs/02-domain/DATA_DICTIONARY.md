@@ -1,10 +1,10 @@
 # ORQELYA — Dictionnaire conceptuel du domaine Data
 
-**Version :** 0.1 — extrait issu des décisions #3 et #5  
+**Version :** 0.2 — extrait issu des décisions #3 à #6  
 **Statut :** dictionnaire conceptuel ; aucun type physique, clé technique ou schéma SQL n'est défini ici  
 **Références :** [Spécification fonctionnelle du domaine](DOMAIN_SPECIFICATION.md) · [Atlas des schémas métier](DOMAIN_DIAGRAMS.md)
 
-Ce dictionnaire fixe le vocabulaire des entités touchées par les décisions sur l'unité de travail et sur la personne concernée. Les types sont conceptuels (`ID`, `texte`, `date`, `booléen`, `montant`, `référence`). Les contraintes définitives seront précisées avant le schéma relationnel.
+Ce dictionnaire fixe le vocabulaire des entités touchées par les décisions sur l'unité de travail, la personne concernée, la provenance des enregistrements et le paiement par lots. Les types sont conceptuels (`ID`, `texte`, `date`, `booléen`, `montant`, `référence`). Les contraintes définitives seront précisées avant le schéma relationnel.
 
 ## 1. Unité de travail, contributions et révisions (#3)
 
@@ -196,7 +196,99 @@ Demande d'exercice des droits (accès, rectification, effacement, limitation, po
 | `resolutionSummary` | texte | Résolution apportée et références de preuve. |
 | `closedAt` | date | Clôture. |
 
-## 3. Cardinalités de référence
+## 3. Provenance des enregistrements et transformations (#4)
+
+### 3.1 `DatasetRecordSource`
+
+Relation de provenance append-only entre un `DatasetRecord` et une source précise. Un enregistrement possède **1..N** sources.
+
+| Champ | Type conceptuel | Description |
+|---|---|---|
+| `id` | ID | Identifiant de la source. |
+| `datasetId` | référence | Dataset contenant l'enregistrement. |
+| `recordId` | référence | `DatasetRecord` concerné. |
+| `contributionItemId` | référence | `ContributionItem` source. |
+| `contributionRevisionId` | référence | Révision précise de l'item source. |
+| `contributionAssetId` | référence (optionnelle) | Asset précis lorsque la source est un fichier. |
+| `campaignId` | référence | Campagne d'origine, conservée pour la traçabilité. |
+| `taskId` | référence | Tâche d'origine, conservée pour la traçabilité. |
+| `sourceFingerprint` | texte | Empreinte ou identifiant de l'objet source. |
+| `transformationRunId` | référence (optionnelle) | Exécution de transformation ayant consommé la source. |
+| `inheritedRightsSnapshot` | référence / structure | Photographie des droits et restrictions hérités au moment de l'intégration. |
+| `integratedAt` | date | Date d'intégration. |
+| `integratedBy` | référence | Acteur de l'intégration. |
+
+### 3.2 Transformations
+
+| Entité | Champs conceptuels principaux | Rôle |
+|---|---|---|
+| `Transformation` | `id`, `code`, `name`, `description` | Définition logique d'une transformation. |
+| `TransformationVersion` | `id`, `transformationId`, `versionNumber`, `implementationRef`, `codeHash`, `parametersSchema`, `publishedAt` | Version exacte et reproductible d'une transformation. |
+| `TransformationRun` | `id`, `transformationVersionId`, `executedAt`, `executedBy`, `parametersHash`, `status`, `inputFingerprint`, `outputFingerprint` | Exécution d'une version de transformation sur un ensemble de sources. |
+| `ProvenanceStatusEvent` | `id`, `datasetRecordSourceId` (optionnel), `datasetRecordId` (optionnel), `eventType`, `reason`, `actor`, `occurredAt`, `evidenceRef` | Événement append-only de restriction, invalidation, retrait ou rétablissement. |
+
+Lorsqu'une transformation combine plusieurs sources, les `DatasetRecordSource` concernés partagent le même `TransformationRun`. Un événement `restricted`, `invalidated` ou `withdrawn` ne supprime aucune source : il restreint l'enregistrement et ses dérivés.
+
+## 4. Paiement par lots, tentatives et règlements (#6)
+
+### 4.1 `PaymentBatch`
+
+Regroupement opérationnel homogène : **un seul moyen/canal de paiement et une seule devise par lot**.
+
+| Champ | Type conceptuel | Description |
+|---|---|---|
+| `id` | ID | Identifiant du lot. |
+| `status` | énumération | `draft`, `queued`, `processing`, `completed`, `partially_completed`, `failed`, `cancelled`. |
+| `currency` | texte | Devise unique du lot. |
+| `payoutChannel` | texte / référence | Moyen ou canal de paiement unique du lot. |
+| `externalBatchReference` | texte (optionnel) | Référence externe de soumission groupée. |
+| `createdBy` | référence | Acteur créateur du lot. |
+| `createdAt` / `closedAt` | dates | Création et clôture. |
+
+### 4.2 `PaymentBatchItem`
+
+Rattachement d'un `Payable` entier à un lot. Un payable ne peut figurer que dans un seul lot actif à la fois ; il peut avoir un historique d'items dans des lots clôturés.
+
+| Champ | Type conceptuel | Description |
+|---|---|---|
+| `id` | ID | Identifiant de l'item de lot. |
+| `batchId` | référence | Lot parent. |
+| `payableId` | référence | Payable rattaché (non fractionné). |
+| `beneficiaryUserId` | référence | Bénéficiaire du paiement. |
+| `amountDue` | montant | Montant dû. |
+| `currency` | texte | Devise. |
+| `feeAmount` | montant | Frais explicites (0 par défaut). |
+| `feeBearer` | énumération | Bénéficiaire, commanditaire ou plateforme. |
+| `netAmount` | montant | Montant net réglé au bénéficiaire après frais applicables. |
+| `status` | énumération | `pending`, `queued`, `processing`, `settled`, `failed`, `cancelled`. |
+
+### 4.3 `PaymentAttempt`
+
+Tentative d'exécution sur un seul `PaymentBatchItem`.
+
+| Champ | Type conceptuel | Description |
+|---|---|---|
+| `id` | ID | Identifiant de la tentative. |
+| `batchItemId` | référence | Item de lot ciblé. |
+| `attemptNumber` | entier | Rang de la tentative pour cet item. |
+| `idempotencyKey` | texte | Clé d'idempotence unique (item + rang). |
+| `externalReference` | texte (optionnel) | Référence externe de l'opérateur. |
+| `amount` | montant | Montant demandé à l'exécution. |
+| `currency` | texte | Devise. |
+| `beneficiaryUserId` | référence | Bénéficiaire. |
+| `status` | énumération | `queued`, `processing`, `succeeded`, `failed`, `unknown`. |
+| `requestedAt` / `completedAt` | dates | Exécution. |
+| `failureReason` / `evidenceRef` | texte / référence | Motif d'échec ou preuve. |
+
+### 4.4 `Settlement`, `PaymentReconciliation`, `PaymentReversal`
+
+| Entité | Champs conceptuels principaux | Rôle |
+|---|---|---|
+| `Settlement` | `id`, `batchItemId`, `payableId`, `beneficiaryUserId`, `settledAmount`, `feeAmount`, `currency`, `externalReference`, `confirmedAt`, `evidenceRef`, `status` (`confirmed`, `reconciled`) | Confirmation du règlement effectif ; **au plus un settlement confirmé par `PaymentBatchItem`**. |
+| `PaymentReconciliation` | `id`, `settlementId`, `providerReference`, `reconciledAt`, `reconciledBy`, `status`, `differenceAmount`, `evidenceRef` | Rapprochement entre tentative, settlement et relevé de l'opérateur. |
+| `PaymentReversal` | `id`, `settlementId`, `amount`, `currency`, `reason`, `evidenceRef`, `createdAt`, `status` | Remboursement ou correction d'un règlement ; crée une écriture compensatoire sans modifier le settlement. |
+
+## 5. Cardinalités de référence
 
 | Relation | Cardinalité |
 |---|---|
@@ -215,9 +307,23 @@ Demande d'exercice des droits (accès, rectification, effacement, limitation, po
 | `ConsentCoverage` — `ContributionItem` | 0..N — 1 |
 | `ConsentRecord` — `ConsentWithdrawal` | 1 — 0..N |
 | `DataSubject` — `DataSubjectRequest` | 1 — 0..N |
+| `DatasetRecord` — `DatasetRecordSource` | 1 — 1..N |
+| `DatasetRecordSource` — `ContributionItem` | N — 1 |
+| `DatasetRecordSource` — `ContributionRevision` | N — 1 |
+| `DatasetRecordSource` — `ContributionAsset` | N — 0..1 |
+| `TransformationRun` — `DatasetRecordSource` | 0..1 — 1..N |
+| `DatasetRecordSource` — `ProvenanceStatusEvent` | 1 — 0..N |
+| `PaymentBatch` — `PaymentBatchItem` | 1 — 1..N |
+| `Payable` — `PaymentBatchItem` | 1 — 0..N historique (1 actif max) |
+| `PaymentBatchItem` — `PaymentAttempt` | 1 — 1..N |
+| `PaymentBatchItem` — `Settlement` | 1 — 0..1 confirmé |
+| `Settlement` — `PaymentReconciliation` | 1 — 0..N |
+| `Settlement` — `PaymentReversal` | 1 — 0..N |
 
-## 4. Hors périmètre de cet extrait
+## 6. Hors périmètre de cet extrait
 
-- Le détail de la provenance d'un `DatasetRecord` et des sources multiples (`DatasetRecordSource`, transformations) relève de l'issue #4.
 - La combinaison des licences et restrictions relève de l'issue #7.
-- Les règles de lots, tentatives et rapprochement relèvent de l'issue #6.
+- La séparation des rôles campagne, sponsor et workspace relève de l'issue #8.
+- Le versionnement des règles de campagne, validation et rémunération relève de l'issue #9.
+- L'affectation des reviewers, les conflits d'intérêts et les recours relèvent de l'issue #10.
+- La sémantique des versions et releases de datasets relève de l'issue #11.

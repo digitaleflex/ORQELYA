@@ -1,6 +1,6 @@
 # ORQELYA — Atlas des schémas métier et du domaine
 
-**Version :** 1.1 — décisions #3 et #5 intégrées  
+**Version :** 1.2 — décisions #3 à #6 intégrées  
 **Statut :** schémas conceptuels à analyser, non destinés à être implémentés directement  
 **Référence :** [Spécification fonctionnelle du domaine](DOMAIN_SPECIFICATION.md)
 
@@ -138,19 +138,30 @@ flowchart TB
     PAYABLE["Payable"]
     LEDGER["LedgerEntry"]
     BATCH["PaymentBatch"]
-    ITEM["PaymentBatchItem"]
-    PAYMENT["Payment"]
+    BITEM["PaymentBatchItem"]
+    ATTEMPT["PaymentAttempt"]
+    SETTLE["Settlement"]
+    RECON["PaymentReconciliation"]
+    REVERSAL["PaymentReversal"]
     CITEM -->|"0:1 si accepté"| PAYABLE
     U -->|"1:N bénéficiaire"| PAYABLE
     PAYABLE -->|"1:N"| LEDGER
-    BATCH -->|"1:N"| ITEM
-    PAYABLE -->|"1:N historique possible"| ITEM
-    ITEM -->|"0:N tentatives"| PAYMENT
+    BATCH -->|"1:N"| BITEM
+    PAYABLE -->|"0:N historique"| BITEM
+    BITEM -->|"1:N"| ATTEMPT
+    BITEM -->|"0:1 confirmé"| SETTLE
+    SETTLE -->|"0:N"| RECON
+    SETTLE -->|"0:N"| REVERSAL
+    REVERSAL -->|"0:N"| LEDGER
   end
   subgraph DATA["Datasets et versions"]
     DS["Dataset"]
     SOURCE["DatasetSource"]
-    LINK["DatasetItemLink"]
+    DRS["DatasetRecordSource"]
+    TRANS["Transformation"]
+    TV["TransformationVersion"]
+    TRUN["TransformationRun"]
+    PSE["ProvenanceStatusEvent"]
     DV["DatasetVersion"]
     DR["DatasetRecord"]
     DVR["DatasetVersionRecord"]
@@ -159,10 +170,16 @@ flowchart TB
     W -->|"1:N workspace responsable"| DS
     DS -->|"1:N"| SOURCE
     C -->|"1:N"| SOURCE
-    DS -->|"1:N"| LINK
-    CITEM -->|"0:N"| LINK
     DS -->|"1:N"| DV
     DS -->|"1:N"| DR
+    DR -->|"1:N"| DRS
+    CITEM -->|"0:N"| DRS
+    REV -->|"0:N"| DRS
+    ASSET -->|"0:N"| DRS
+    TRANS -->|"1:N"| TV
+    TV -->|"1:N"| TRUN
+    TRUN -->|"0:N"| DRS
+    DRS -->|"0:N"| PSE
     DV -->|"N:N via"| DVR
     DR -->|"N:N via"| DVR
     DS -->|"1:N"| LIC
@@ -197,15 +214,15 @@ flowchart TB
   class C,SP,CS,CT campaign
   class CO,CITEM,REV,ASSET,PROV,CONS,COV,CW,DSR,LB contribution
   class RUN,RESULT,ASSIGN,REVIEW quality
-  class PAYABLE,LEDGER,BATCH,ITEM,PAYMENT money
-  class DS,SOURCE,LINK,DV,DR,DVR,LIC dataset
+  class PAYABLE,LEDGER,BATCH,BITEM,ATTEMPT,SETTLE,RECON,REVERSAL money
+  class DS,SOURCE,DRS,TRANS,TV,TRUN,PSE,DV,DR,DVR,LIC dataset
   class REL,REQ,REC,GRANT,USAGE,EXPORT distribution
   class AUDIT governance
 ~~~
 
 ### Décisions et hypothèses de modélisation
 
-1. CampaignSponsor, DatasetSource, DatasetItemLink, PaymentBatchItem et DatasetVersionRecord sont des entités associatives explicites.
+1. CampaignSponsor, DatasetSource, DatasetRecordSource et DatasetVersionRecord sont des entités associatives explicites.
 2. Un seul workspace responsable administre un dataset au MVP ; plusieurs campagnes peuvent l'alimenter.
 3. DatasetVersionRecord fige les enregistrements présents dans une version donnée.
 4. PaymentBatchItem relie une somme due à un lot et permet de tracer les tentatives.
@@ -213,6 +230,8 @@ flowchart TB
 6. **Décidé (#3) :** un Payable actif au plus par ContributionItem accepté et éligible (0..1) ; plusieurs payables sont donc possibles par contribution.
 7. **Décidé (#5) :** User (contributeur), DataSubject et les preuves de base juridique/consentement sont des entités distinctes ; ConsentCoverage relie un consentement à un ou plusieurs items.
 8. **Décidé (#5) :** ConsentRecord et ConsentWithdrawal ne suppriment pas l'historique ; une version publiée contenant un enregistrement retiré n'est jamais réécrite, une nouvelle version est produite.
+9. **Décidé (#4) :** un DatasetRecord possède 1..N DatasetRecordSource append-only, chacune pointant vers un item, une révision et si pertinent un asset précis ; les transformations sont versionnées (TransformationVersion) et exécutées (TransformationRun).
+10. **Décidé (#6) :** un Payable appartient à un seul lot actif, sans fractionnement ; une PaymentAttempt cible un seul PaymentBatchItem ; un Settlement confirmé unique par item garantit l'idempotence.
 
 ## 3. Cycle de vie d'une campagne
 
@@ -285,13 +304,15 @@ flowchart LR
   E --> F["Sélection dans un lot"]
   F --> G["PaymentBatch"]
   G --> H["PaymentBatchItem"]
-  H --> I["Exécuter le paiement"]
+  H --> I["PaymentAttempt — clé d'idempotence"]
   I --> J{"Résultat"}
-  J -->|"Succès"| K["Rapprochement confirmé"]
+  J -->|"Succès"| K["Settlement + PaymentReconciliation"]
   J -->|"Échec"| L["Échec à traiter"]
+  J -->|"Inconnu"| R["Rapprochement obligatoire"]
+  R --> M
   L --> M["Nouvelle tentative contrôlée"]
   M --> I
-  K --> N["Somme due réglée"]
+  K --> N["Payable réglé"]
   classDef contribution fill:#FCE7F3,stroke:#DB2777,color:#831843,stroke-width:1.5px
   classDef money fill:#DCFCE7,stroke:#16A34A,color:#14532D,stroke-width:1.5px
   classDef quality fill:#FEF3C7,stroke:#D97706,color:#78350F,stroke-width:1.5px
@@ -299,7 +320,7 @@ flowchart LR
   class A contribution
   class B,C,D,E,F,G,H,K,N money
   class I,J quality
-  class L,M risk
+  class L,M,R risk
 ~~~
 
 **Contrôles financiers :** devise explicite, barème versionné, calcul explicable, règlement unique, tentatives idempotentes, rapprochement et journal des ajustements. Créer un lot ne signifie pas payer.
@@ -314,13 +335,13 @@ flowchart TB
   S1 --> DS["Dataset administré par un workspace"]
   S2 --> DS
   S3 --> DS
-  CO1["Éléments acceptés A"] --> L1["DatasetItemLink"]
-  CO2["Éléments acceptés B"] --> L2["DatasetItemLink"]
-  CO3["Éléments acceptés C"] --> L3["DatasetItemLink"]
+  CO1["Éléments acceptés A"] --> L1["DatasetRecordSource"]
+  CO2["Éléments acceptés B"] --> L2["DatasetRecordSource"]
+  CO3["Éléments acceptés C"] --> L3["DatasetRecordSource"]
   L1 --> DS
   L2 --> DS
   L3 --> DS
-  DS --> RECORDS["Enregistrements avec provenance et droits"]
+  DS --> RECORDS["DatasetRecord avec provenance et droits"]
   RECORDS --> SNAP["Sélection figée"]
   SNAP --> V1["Version 1.0"]
   SNAP --> V2["Version 1.1"]
@@ -337,6 +358,28 @@ flowchart TB
 ~~~
 
 **Règles :** un workspace responsable unique au MVP ; provenance par enregistrement ; contrôle des droits avant intégration ; version publiée immuable ; toute évolution crée une nouvelle version.
+
+### 6.1 Chaîne de provenance d'un enregistrement
+
+~~~mermaid
+flowchart LR
+  DR["DatasetRecord"] --> DRS["DatasetRecordSource"]
+  DRS --> CI["ContributionItem"]
+  DRS --> CR["ContributionRevision"]
+  DRS --> CA["ContributionAsset (optionnel)"]
+  DRS --> TRUN["TransformationRun"]
+  TRUN --> TV["TransformationVersion"]
+  DRS --> PSE["ProvenanceStatusEvent (append-only)"]
+  TRUN --> PSE
+  classDef dataset fill:#CCFBF1,stroke:#0F766E,color:#134E4A,stroke-width:1.5px
+  classDef contribution fill:#FCE7F3,stroke:#DB2777,color:#831843,stroke-width:1.5px
+  classDef governance fill:#E2E8F0,stroke:#64748B,color:#1E293B,stroke-width:1.5px
+  class DR,DRS,TRUN,TV dataset
+  class CI,CR,CA contribution
+  class PSE governance
+~~~
+
+Chaque source est immuable et rattachée à l'item, la révision et l'asset exacts. Une transformation combine plusieurs sources via un même `TransformationRun` et une `TransformationVersion` identifiée ; les événements de restriction ou d'invalidation sont ajoutés sans supprimer les sources.
 
 ## 7. Distribution et contrôle des droits
 

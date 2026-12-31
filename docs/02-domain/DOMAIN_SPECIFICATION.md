@@ -1,6 +1,6 @@
 # ORQELYA — Spécification fonctionnelle du domaine
 
-**Version :** 1.1 — décisions #3 et #5 intégrées  
+**Version :** 1.2 — décisions #3 à #6 intégrées  
 **Statut :** spécification Data du premier MVP  
 **Vision de plateforme :** voir [Vision stratégique](../STRATEGIC_VISION.md) et [Blueprint fonctionnel](../PROJECT_BLUEPRINT.md).  
 **Schémas :** voir l'[Atlas des schémas métier](DOMAIN_DIAGRAMS.md).  
@@ -140,12 +140,51 @@ Un consentement peut couvrir un ou plusieurs items ou révisions via des liens e
 Les contrôles automatiques détectent les erreurs et produisent des preuves. Ils ne remplacent pas la décision finale du reviewer habilité.
 
 ### 5.5 Rémunération
-\`CompensationRuleVersion\`, \`Payable\`, \`LedgerEntry\`, \`PaymentBatch\`, \`PaymentBatchItem\`, \`PaymentAttempt\`, \`Settlement\`, \`PaymentReconciliation\`.  
+`CompensationRuleVersion`, `Payable`, `LedgerEntry`, `PaymentBatch`, `PaymentBatchItem`, `PaymentAttempt`, `Settlement`, `PaymentReconciliation`, `PaymentReversal`.  
 La somme due est distincte du paiement exécuté. Les reprises doivent être idempotentes et les échecs historisés.
 
+#### 5.5.1 Lots, tentatives et règlements idempotents (#6)
+
+`Payable` porte la somme due ; `PaymentBatch`, `PaymentBatchItem`, `PaymentAttempt`, `Settlement` et `PaymentReconciliation` séparent l'exécution et le rapprochement.
+
+| Question | Décision |
+|---|---|
+| Rattachement d'un payable | Un `Payable` appartient à **un seul lot actif à la fois** et n'est jamais fractionné entre plusieurs lots. Un `PaymentBatchItem` représente le payable entier. Après clôture d'un lot, un item en échec peut être réintégré dans un nouveau lot, sans supprimer l'historique. |
+| Moyen de paiement | Un `PaymentBatch` est homogène : **un seul moyen/canal de paiement et une seule devise par lot**. Les payables d'un autre canal ou d'une autre devise vont dans un autre lot. |
+| Portée d'une tentative | Une `PaymentAttempt` cible **un seul `PaymentBatchItem`** (un seul payable). Une soumission groupée chez un opérateur peut créer plusieurs tentatives partageant une référence externe de lot, mais chacune conserve sa propre clé d'idempotence. |
+| Preuve de règlement | Un `Settlement` n'est créé que sur confirmation exploitable de l'opérateur : rappel signé, relevé, référence externe, montant et devise réglés, date. Un statut « tentative réussie » seul ne fait pas le règlement ; `PaymentReconciliation` rapproche tentative, preuve et relevé. |
+| Frais | Les frais sont explicites sur l'item de lot ou le règlement (`feeAmount`, `feeBearer`) ; le montant dû et le montant réglé restent distincts. Les frais ne modifient jamais silencieusement le `Payable`. |
+| Paiements partiels | Non supportés pour un même payable au MVP : un item de lot est réglé en une seule exécution réussie. Une exécution partielle est traitée comme un incident à rapprocher, sans `Settlement` partiel. |
+| Annulations | Un lot ou un item non encore réglé peut être annulé (`cancelled`) ; un item réglé ne peut plus être annulé. L'historique des tentatives et items est conservé ; un payable libéré peut être replacé dans un nouveau lot. |
+| Remboursements et corrections | Un règlement n'est jamais modifié ni supprimé : un `PaymentReversal` (référence au `Settlement`, montant, motif, preuve) crée une écriture compensatoire dans le journal. Un nouveau paiement éventuel suit le circuit normal. |
+
+**Idempotence.** Chaque `PaymentAttempt` possède une clé d'idempotence unique (par item et par rang de tentative) et, si disponible, une référence externe. Un `PaymentBatchItem` ne peut avoir qu'**un seul `Settlement` confirmé**. Un retry n'est lancé qu'après un échec définitif ou après rapprochement d'une tentative en état `unknown`. Toute tentative, tout échec, toute correction et tout rapprochement sont append-only et historisés ; une tentative échouée n'est jamais réécrite en succès.
+
+**Exemple — lot de 100 paiements, 95 succès, 5 échecs.** Un `PaymentBatch` contient 100 `PaymentBatchItem` (un par payable, chacun avec sa tentative et sa clé d'idempotence). 95 tentatives réussissent et donnent 95 `Settlement` rapprochés ; 5 échouent définitivement et restent `failed` dans l'historique. Le lot est `partially_completed`. Les 5 payables en échec peuvent être replacés dans un nouveau lot avec de nouvelles tentatives ; les 95 payables réglés ne peuvent plus être réglés une seconde fois.
+
 ### 5.6 Datasets et versions
-\`Dataset\`, \`DatasetRecord\`, \`DatasetRecordSource\`, \`DatasetVersion\`, \`DatasetVersionRecord\`, \`DatasetRelease\`, \`DatasetLicense\`, \`RightsGrant\`, \`UsageRestriction\`.  
+`Dataset`, `DatasetRecord`, `DatasetRecordSource`, `Transformation`, `TransformationVersion`, `TransformationRun`, `ProvenanceStatusEvent`, `DatasetVersion`, `DatasetVersionRecord`, `DatasetRelease`, `DatasetLicense`, `RightsGrant`, `UsageRestriction`.  
 Un dataset a un workspace responsable unique dans le MVP, mais peut agréger des enregistrements issus de plusieurs campagnes. Chaque enregistrement conserve sa provenance et ses restrictions.
+
+#### 5.6.1 Provenance au niveau de l'enregistrement (#4)
+
+Chaque `DatasetRecord` est relié à **1..N `DatasetRecordSource`** ; chaque source référence un `ContributionItem`, une `ContributionRevision` précise et, lorsque pertinent, un `ContributionAsset`. La campagne et la tâche d'origine sont dérivées de l'item/contribution et conservées dans la source. La provenance est **append-only** : une source n'est jamais supprimée ni réécrite ; les changements d'état (restriction, invalidation, retrait) sont des `ProvenanceStatusEvent` ajoutés.
+
+**Transformation.** Une transformation est identifiée par `Transformation` et `TransformationVersion` (numéro de version, hash du code, schéma de paramètres). Une exécution est un `TransformationRun` (version exacte, date, acteur, hash des paramètres, statut). Un enregistrement dérivé possède un `DatasetRecordSource` par source d'entrée ; ces sources référencent le même `TransformationRun` lorsqu'elles ont été combinées par une même transformation. Les sources multiples sont donc représentables sans perte, chacune avec son item, sa révision et son asset précis.
+
+**Retrait ou invalidation d'une source.** La source n'est pas supprimée : un `ProvenanceStatusEvent` (`restricted`, `invalidated`, `withdrawn`) est ajouté. L'enregistrement et ses dérivés (retrouvés par parcours des `DatasetRecordSource` et `TransformationRun`) deviennent restreints ; aucune nouvelle distribution n'est autorisée. Les versions publiées restent immuables ; une nouvelle version exclut ou remplace les enregistrements concernés (cf. workflow de retrait §5.3.2).
+
+**Contrôles de provenance avant export.** Un export de version est bloqué si un enregistrement :
+
+- n'a aucune `DatasetRecordSource` ;
+- référence une révision non acceptée, ou un item/asset incohérent avec l'empreinte enregistrée ;
+- a une chaîne de transformation incomplète (version de transformation, hash de paramètres ou source manquants) ;
+- possède une source marquée `restricted`, `invalidated` ou `withdrawn` sans résolution documentée ;
+- n'a pas de droits ou consentements hérités valides (coordination #5 et #7).
+
+Chaque source conserve une photographie des restrictions et droits hérités au moment de l'intégration ; la vérification de release les réévalue.
+
+**Exemples.** *Collecte audio* : un `DatasetRecord` « entretien_042 » provient de deux sources — l'item audio en révision R2 (asset `interview.wav`) et l'item transcription en révision R1 (asset `transcript.json`) — combinés par `TransformationVersion` « merge-audio-transcript v1.2 », exécutée dans un `TransformationRun`. *Annotation d'images* : un `DatasetRecord` « image_042 » combine l'asset image de l'item image (révision R1) et l'item annotation JSON (révision R3) via `TransformationVersion` « join-image-annotation v2.0 ». Dans les deux cas, chaque `DatasetRecordSource` pointe vers l'item, la révision et l'asset exacts, et le run de transformation est tracé.
 
 ### 5.7 Distribution et audit
 \`DistributionRequest\`, \`Recipient\`, \`AccessGrant\`, \`UsageGrant\`, \`DatasetExport\`, \`AuditEvent\`, \`SecurityEvent\`, \`AccessLog\`.  
@@ -178,9 +217,10 @@ Toute distribution est liée à une version précise et aux droits qui l'autoris
 - Les contrôles automatiques ne prennent pas la décision finale.
 - Un reviewer ne peut pas approuver sa propre contribution.
 - Une somme due n'est créée que selon les règles de campagne applicables.
-- Un paiement ne peut pas être exécuté deux fois à cause d'une reprise technique.
+- Un payable n'est jamais fractionné entre plusieurs lots et n'appartient qu'à un seul lot actif à la fois.
+- Un paiement ne peut pas être exécuté deux fois à cause d'une reprise technique ; un item de lot n'a qu'un seul `Settlement` confirmé.
 - Un dataset peut recevoir des enregistrements de plusieurs campagnes.
-- Chaque enregistrement conserve sa provenance jusqu'à la source exacte.
+- Chaque enregistrement est relié à au moins une source de provenance pointant vers une révision précise ; la provenance est append-only.
 - Les droits et restrictions sont contrôlés avant intégration et distribution.
 - Une version publiée est immuable.
 - Toute action sensible est auditée.
@@ -191,7 +231,10 @@ Toute distribution est liée à une version précise et aux droits qui l'autoris
 - **ContributionItem / révision :** \`submitted → automated_check → awaiting_review → accepted | rejected | changes_requested\` ; une correction crée une nouvelle révision.
 - **Contribution :** état agrégé dérivé (par exemple \`partially_accepted\`), sans décision propre.
 - **Payable :** \`pending → eligible → batched → settled\`, avec états de suspension, annulation ou ajustement.
-- **PaymentAttempt :** \`queued → processing → succeeded | failed\`.
+- **PaymentBatch :** \`draft → queued → processing → completed | partially_completed | failed | cancelled\`.
+- **PaymentBatchItem :** \`pending → queued → processing → settled | failed | cancelled\`.
+- **PaymentAttempt :** \`queued → processing → succeeded | failed | unknown\` ; un état \`unknown\` exige un rapprochement avant toute nouvelle tentative.
+- **Settlement :** \`confirmed → reconciled\` ; un règlement confirmé ne peut pas être supprimé.
 - **Dataset :** \`draft → active → archived\`.
 - **Version :** \`draft → validated → released\` ; une version publiée est immuable.
 
@@ -227,8 +270,6 @@ Registre de modèles IA, entraînement et inférence hébergés, orchestration G
 
 ## 12. Questions à résoudre avant le schéma physique
 
-- Gestion des sources multiples et transformations d'un enregistrement.
-- Règles de paiement partiel, lots, tentatives et rapprochement.
 - Combinaison des licences et restrictions incompatibles.
 - Retrait, correction et takedown des enregistrements déjà publiés.
 - Cardinalités définitives et contraintes d'intégrité.
