@@ -1,0 +1,56 @@
+// Comptes et sessions, confiés à Better Auth. L'inscription publique n'existe pas : il faut une invitation.
+import { randomBytes } from 'node:crypto';
+import { betterAuth } from 'better-auth';
+import type { Base, Client } from './base.ts';
+import type { Config } from './config.ts';
+
+export type Role = 'responsable' | 'reviewer' | 'contributeur';
+export type Membre = { id: string; nom: string; role: Role; espaceId: string };
+export const MOT_DE_PASSE_MIN = 10;
+
+export const creerComptes = (base: Base, config: Config) => betterAuth({
+  baseURL: config.urlPublique,
+  secret: config.secretSession,
+  database: base,
+  emailAndPassword: { enabled: true, minPasswordLength: MOT_DE_PASSE_MIN, maxPasswordLength: 128 },
+  session: { modelName: 'auth_session', expiresIn: 30 * 24 * 3600, updateAge: 24 * 3600 },
+  user: { modelName: 'auth_user' },
+  account: { modelName: 'auth_account' },
+  verification: { modelName: 'auth_verification' },
+  telemetry: { enabled: false },
+  logger: { level: 'error' },
+});
+export type Comptes = ReturnType<typeof creerComptes>;
+
+export async function trouverMembre(base: Base, id: string): Promise<Membre | null> {
+  const { rows } = await base.query(
+    `select m.id, m.nom, a.role, a.espace_id as "espaceId" from membres m join appartenances a on a.membre_id = m.id
+     where m.id = $1 and m.desactive_le is null order by a.espace_id limit 1`, [id]);
+  return rows[0] || null;
+}
+
+export async function creerInvitation(base: Base | Client, i: { espaceId: string; role: Role; places: number; auteur: string | null }) {
+  const code = randomBytes(18).toString('base64url');
+  await base.query(
+    `insert into invitations (code, espace_id, role, places, expire_le, cree_par) values ($1, $2, $3, $4, now() + interval '14 days', $5)`,
+    [code, i.espaceId, i.role, i.places, i.auteur]);
+  return code;
+}
+
+/** Le lien du premier responsable vient de la configuration : l'hébergeur ne donne pas toujours de terminal. */
+export async function preparerPremierResponsable(base: Base, code: string | null) {
+  const { rowCount } = await base.query("select 1 from membres m join appartenances a on a.membre_id = m.id where a.role = 'responsable' and m.desactive_le is null");
+  if (rowCount || !code) return Boolean(rowCount);
+  await base.query(`insert into invitations (code, espace_id, role, places, expire_le)
+    select $1, id, 'responsable', 1, now() + interval '14 days' from espaces order by cree_le limit 1
+    on conflict (code) do update set expire_le = excluded.expire_le`, [code]);
+  return false;
+}
+
+export async function changerMotDePasse(base: Base, comptes: Comptes, id: string) {
+  const motDePasse = randomBytes(12).toString('base64url');
+  const contexte = await comptes.$context;
+  await contexte.internalAdapter.updatePassword(id, await contexte.password.hash(motDePasse));
+  await base.query('delete from auth_session where "userId" = $1', [id]);
+  return motDePasse;
+}

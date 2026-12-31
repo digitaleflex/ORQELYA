@@ -1,0 +1,93 @@
+# Serveur ORQELYA
+
+Il gère les comptes, les rôles, les accords, les voix, les décisions et les sommes dues, et il sert les pages de [`interface/`](../interface/README.md).
+
+Une seule application Node.js (Fastify), une base PostgreSQL et un dossier pour les voix. Il n'y a pas d'étape de compilation.
+
+## Mettre en ligne sur EFLEX
+
+EFLEX lit `eflex.json` et `Dockerfile` à la racine du dépôt, et s'occupe de HTTPS.
+
+1. Dans EFLEX, cliquez sur **Nouveau projet** et choisissez le dépôt `digitaleflex/orqelya` et la branche `master`.
+2. Vérifiez le plan proposé : Docker, port `3000`, contrôle de santé `/api/sante`.
+3. Ajoutez une base **PostgreSQL gérée**. EFLEX crée lui-même `DATABASE_URL`.
+4. Dans **Variables**, collez le modèle [`.env.example`](.env.example). Il suffit de remplir `SECRET_SESSION` et `CODE_INSTALLATION` pour un premier test.
+5. Donnez à l'application l'adresse `orqelya.eflex.app`. Elle doit être identique à `URL_PUBLIQUE`, sinon toutes les actions sont refusées.
+6. Déployez, puis ouvrez `https://orqelya.eflex.app/#invitation=` suivi de votre `CODE_INSTALLATION`. Ce lien crée le premier compte responsable et ne marche qu'une fois.
+7. Dans la page **Équipe**, créez un lien pour chaque collaborateur, et invitez un deuxième responsable. L'application n'envoie pas de courriel : un responsable donne un nouveau mot de passe à la personne qui a perdu le sien. Indiquez comment le joindre dans `CONTACT_RESPONSABLE`.
+8. Envoyez-leur le [guide du premier test](../docs/05-operations/GUIDE_PREMIER_TEST.md).
+
+## Garder les voix ou non
+
+**Premier test : `CONSERVER_VOIX=non`.** Une voix reste le temps de la revue.
+
+- Le reviewer a une heure pour corriger une décision, puis le son est effacé.
+- Une voix non revue après 7 jours est effacée. Une mise à jour efface aussi les sons présents. Dans les deux cas, une phrase pas encore revue est proposée de nouveau au contributeur.
+- L'export garde toujours la phrase, la durée, l'empreinte, l'accord, la décision et le prix. Il ne contient que les sons encore présents.
+
+**Plus tard, sur le serveur dédié : `CONSERVER_VOIX=oui`.** Il faut alors un volume persistant sur `/app/voix` (ou un autre chemin, à mettre dans `DOSSIER_VOIX`) et une copie de secours. Sans volume, l'application refuse de démarrer, car chaque mise à jour effacerait les voix. Avant une vraie collecte, envoyez une voix d'essai, redéployez, puis réécoutez-la.
+
+## Mettre à jour
+
+Un push sur la branche suivie redéploie l'application. Si la nouvelle version échoue, l'ancienne reste en ligne.
+
+Au démarrage, les fichiers numérotés de `migrations/` qui n'ont pas encore été joués le sont dans une seule transaction. Revenir à une ancienne version ne ramène pas l'ancienne base : une migration doit seulement **ajouter**, jamais supprimer ni renommer. Ne modifiez pas un fichier déjà mis en ligne.
+
+## Sauvegardes
+
+| Donnée | Qui la copie | À faire |
+| --- | --- | --- |
+| Base PostgreSQL | EFLEX, chaque jour | Régler un stockage S3 dans EFLEX, sinon la copie reste sur le même serveur |
+| Voix, avec `CONSERVER_VOIX=oui` | L'application, toutes les 2 minutes, chiffrées avant l'envoi | Remplir les variables `COPIE_S3_*` |
+
+Au démarrage, une voix absente du disque est remise en place à partir de sa copie, après contrôle de son empreinte. N'activez pas l'historique des versions sur le bucket : une voix retirée doit vraiment disparaître.
+
+## Changer de serveur
+
+L'application ne dépend pas d'EFLEX : l'image Docker, PostgreSQL et les variables suffisent. Pour passer sur un serveur dédié, restaurez une copie de la base, reprenez les mêmes variables et changez `URL_PUBLIQUE`. Il faut un relais HTTPS devant l'application, sinon le micro et la connexion ne marchent pas. S'il y a plus d'un relais, indiquez leur nombre dans `RELAIS`.
+
+## Où trouver quoi
+
+| Fichier | Rôle |
+| --- | --- |
+| `../interface/js/domaine.js` | Règles du parcours, communes au navigateur et au serveur |
+| `src/api.ts` | Adresses de l'API, droits et transactions |
+| `src/comptes.ts` | Comptes, invitations et mots de passe |
+| `src/voix.ts`, `src/revue-courte.ts`, `src/copies.ts` | Fichiers audio, effacement après revue, copie de secours |
+| `migrations/` | Tables et contraintes de la base |
+
+## Droits
+
+| | Responsable | Reviewer | Contributeur |
+| --- | --- | --- | --- |
+| Créer une campagne, exporter, gérer l'équipe | oui | non | non |
+| Écouter et décider | oui | oui | non |
+| Donner ou retirer son accord, envoyer sa voix | non | non | oui |
+| Voir le nom des contributeurs | oui | non | le sien |
+
+- Un responsable ou un reviewer entre toujours par invitation. Avec `INSCRIPTION_OUVERTE=oui`, chacun peut créer un compte contributeur. Personne ne peut juger sa propre voix.
+- Chaque décision et chaque annulation reste dans un historique que la base refuse de modifier.
+- Retirer son accord efface les voix et leurs copies, et les sort des exports suivants. Une somme déjà acceptée reste due. Cette règle est à valider.
+
+## Travailler en local
+
+Il faut Node.js 26 et Docker.
+
+```sh
+docker run -d --name orq-test -e POSTGRES_PASSWORD=test -p 127.0.0.1:55432:5432 postgres:18-alpine
+cd serveur
+npm ci
+npm run types
+npm test
+```
+
+`tests/parcours.cjs` rejoue le parcours complet dans un navigateur, sur une installation vide. Il demande Playwright, Chromium et Python 3. GitHub lance les types, les tests et la construction de l'image à chaque pull request.
+
+## Limites
+
+- Aucun essai sur un vrai téléphone, ni dans Safari.
+- Le modèle d'accord n'a pas été relu par un juriste.
+- Il faut une adresse électronique pour s'inscrire. L'application n'envoie aucun courriel et ne vérifie pas l'adresse.
+- Le moteur couvre le parcours de base. La spécification du domaine prévoit aussi les recours, les conflits d'intérêts, les paiements par lots et les versions de règles : ils ne sont pas encore là.
+- L'application calcule les sommes dues. Elle ne paie pas et ne note pas les paiements faits.
+- L'export est préparé dans le navigateur du responsable. Au-delà de quelques milliers de voix, il faudra le faire sur le serveur.

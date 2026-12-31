@@ -1,0 +1,70 @@
+// Toutes les demandes au serveur ORQELYA.
+class ErreurApi extends Error {
+  constructor(code, message) { super(message); this.code = code; }
+}
+
+async function demander(methode, chemin, corps) {
+  const audio = corps instanceof Blob;
+  let reponse;
+  try {
+    reponse = await fetch(`/api/${chemin}`, {
+      method: methode, credentials: 'same-origin', signal: AbortSignal.timeout(60000),
+      ...(corps && { body: audio ? corps : JSON.stringify(corps), headers: { 'Content-Type': audio ? corps.type : 'application/json' } }),
+    });
+  } catch {
+    throw new ErreurApi(0, 'Pas de connexion. Vérifiez votre réseau puis réessayez.');
+  }
+  if (reponse.status === 204) return null;
+  if (!reponse.ok) throw new ErreurApi(reponse.status, (await reponse.json().catch(() => null))?.message || 'Le serveur ne répond pas. Réessayez.');
+  return reponse.headers.get('content-type')?.startsWith('application/json') ? reponse.json() : new Uint8Array(await reponse.arrayBuffer());
+}
+
+export function ouvrirApi() {
+  let revision = '';
+  let relire = async () => {};
+  const ecrire = async (...demande) => { const r = await demander(...demande); await relire(); return r; };
+  return {
+    observer(surDonnees, surErreur) {
+      let recu = false;
+      let enCours = null;
+      const lire = async () => {
+        const d = await demander('GET', `donnees?depuis=${encodeURIComponent(revision)}`);
+        if (d) { revision = d.revision; recu = true; surDonnees(d); }
+      };
+      relire = async () => {
+        await enCours?.catch(() => {}); // une lecture partie avant l'écriture ne suffit pas
+        enCours = lire();
+        try { await enCours; } catch (e) {
+          if (e.code === 401) location.reload(); // session expirée ou compte désactivé : retour à la connexion
+          else if (recu) console.error(e); // coupure de réseau : on garde ce qui est affiché et on réessaiera
+          else surErreur(e, () => relire());
+        } finally { enCours = null; }
+      };
+      relire();
+      setInterval(() => { if (!document.hidden) relire(); }, 15000);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) relire(); });
+    },
+    creerCampagne: async (champs) => (await ecrire('POST', 'campagnes', champs)).id,
+    donnerAccord: (campagne) => ecrire('POST', `campagnes/${campagne.id}/accord`),
+    retirerAccord: (campagneId) => ecrire('DELETE', `campagnes/${campagneId}/accord`),
+    envoyer: ({ id, campagne, tacheId, audio }) => ecrire('PUT', `elements/${id}?${new URLSearchParams({
+      campagne: campagne.id, tache: tacheId, dureeMs: Math.round(audio.dureeMs), cretes: audio.cretes.join(','),
+    })}`, new Blob([audio.octets], { type: audio.mime.split(';')[0] })),
+    decider: (id, { accepte, motif = '' }) => ecrire('POST', `elements/${id}/decision`, { accepte, motif }),
+    annuler: (id) => ecrire('DELETE', `elements/${id}/decision`),
+    lireAudio: (id) => demander('GET', `elements/${id}/audio`),
+
+    reglages: () => demander('GET', 'reglages'),
+    modifierProfil: (champs) => ecrire('PATCH', 'moi', champs),
+    changerMotDePasse: (actuel, nouveau) => demander('POST', 'moi/mot-de-passe', { actuel, nouveau }),
+    moi: () => demander('GET', 'moi').catch((e) => { if (e.code === 401) return null; throw e; }),
+    connecter: (champs) => demander('POST', 'session', champs),
+    deconnecter: () => demander('DELETE', 'session'),
+    lireInvitation: (code) => demander('POST', 'invitation', { code }),
+    inscrire: (champs) => demander('POST', 'inscription', champs),
+    inviter: async (role, places) => (await ecrire('POST', 'invitations', { role, places })).code,
+    annulerInvitation: (code) => ecrire('DELETE', `invitations/${encodeURIComponent(code)}`),
+    desactiver: (id) => ecrire('DELETE', `membres/${encodeURIComponent(id)}`),
+    nouveauMotDePasse: async (id) => (await demander('POST', `membres/${encodeURIComponent(id)}/mot-de-passe`)).motDePasse,
+  };
+}

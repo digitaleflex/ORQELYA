@@ -62,6 +62,14 @@ Le Lead Maintainer approuve le périmètre produit canonique et les fusions. Les
 - [Spécification fonctionnelle du domaine](docs/02-domain/DOMAIN_SPECIFICATION.md)
 - [Atlas des schémas métier](docs/02-domain/DOMAIN_DIAGRAMS.md)
 
+## Prototype
+
+Un premier parcours de collecte vocale est prêt à être essayé : campagne, accord, enregistrement, revue, somme due et export. Ce n'est pas le MVP.
+
+- [Guide du premier test](docs/05-operations/GUIDE_PREMIER_TEST.md), pour les collaborateurs qui l'essaient
+- [Pages](interface/README.md), pour changer l'apparence ou ajouter une page
+- [Serveur](serveur/README.md), pour l'installer sur EFLEX, le mettre à jour et le sauvegarder
+
 ## Priorités actuelles
 
 1. Confirmer le cap Data-first avec le Lead Maintainer.

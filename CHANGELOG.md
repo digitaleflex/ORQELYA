@@ -5,3 +5,11 @@ Toutes les modifications importantes du projet seront consignées dans ce fichie
 Le projet est actuellement dans sa phase initiale de documentation. Aucune version logicielle n'a encore été publiée.
 
 Ce journal suit une structure simple inspirée de Keep a Changelog. Dans la mesure du possible, les entrées doivent décrire les changements visibles par les utilisateurs et renvoyer vers les publications ou pull requests correspondantes.
+
+## Non publié
+
+### Ajouté
+
+- Pages d'ORQELYA dans `interface/` : accueil, comptes, studio d'enregistrement, poste d'écoute, gains, campagnes, sommes dues et équipe.
+- Guide du premier test pour les collaborateurs.
+- Serveur dans `serveur/` pour un usage réel : comptes sur invitation, rôles, retrait de l'accord, copie de secours chiffrée des voix et mise en ligne sur EFLEX.

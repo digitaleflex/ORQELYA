@@ -1,0 +1,9 @@
+# Rien n'entre dans l'image sans être listé ici.
+*
+!serveur/package.json
+!serveur/package-lock.json
+!serveur/src
+!serveur/migrations
+!interface/index.html
+!interface/style.css
+!interface/js
