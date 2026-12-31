@@ -5,7 +5,8 @@ import type { Base, Client } from './base.ts';
 import type { Config } from './config.ts';
 
 export type Role = 'responsable' | 'reviewer' | 'contributeur';
-export type Membre = { id: string; nom: string; role: Role; espaceId: string };
+export type EspaceMembre = { id: string; nom: string; role: Role };
+export type Membre = { id: string; nom: string; role: Role; espaceId: string; espaces: EspaceMembre[] };
 export const MOT_DE_PASSE_MIN = 12;
 
 export const creerComptes = (base: Base, config: Config) => betterAuth({
@@ -22,11 +23,20 @@ export const creerComptes = (base: Base, config: Config) => betterAuth({
 });
 export type Comptes = ReturnType<typeof creerComptes>;
 
-export async function trouverMembre(base: Base, id: string): Promise<Membre | null> {
+/**
+ * Membre actif et son rôle dans l'espace choisi. Sans espace demandé, le premier espace rejoint
+ * sert de choix par défaut ; un même compte peut avoir des rôles différents selon l'espace.
+ */
+export async function trouverMembre(base: Base, id: string, espaceId: string | null = null): Promise<Membre | null> {
   const { rows } = await base.query(
-    `select m.id, m.nom, a.role, a.espace_id as "espaceId" from membres m join appartenances a on a.membre_id = m.id
-     where m.id = $1 and m.desactive_le is null order by a.espace_id limit 1`, [id]);
-  return rows[0] || null;
+    `select m.id, m.nom, a.role, a.espace_id as "espaceId",
+        (select json_agg(json_build_object('id', e2.id, 'nom', e2.nom, 'role', a2.role) order by e2.cree_le, e2.id)
+         from appartenances a2 join espaces e2 on e2.id = a2.espace_id where a2.membre_id = m.id) as espaces
+      from membres m join appartenances a on a.membre_id = m.id join espaces e on e.id = a.espace_id
+      where m.id = $1 and m.desactive_le is null and ($2::uuid is null or a.espace_id = $2::uuid)
+      order by e.cree_le, a.espace_id limit 1`, [id, espaceId]);
+  const membre = rows[0];
+  return membre ? { ...membre, espaces: membre.espaces ?? [] } : null;
 }
 
 export async function creerInvitation(base: Base | Client, i: { espaceId: string; role: Role; places: number; auteur: string | null }) {

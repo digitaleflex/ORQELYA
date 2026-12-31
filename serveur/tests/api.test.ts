@@ -114,7 +114,7 @@ before(async () => {
     COPIE_S3_URL: `http://127.0.0.1:${(s3.address() as any).port}/seau`, COPIE_S3_CLE_ID: 'id', COPIE_S3_CLE_SECRETE: 'secret', COPIE_MOT_DE_CHIFFREMENT: 'c'.repeat(40),
   });
   base = ouvrirBase(config.baseDeDonnees);
-  assert.equal((await migrer(base)).length, 10);
+  assert.equal((await migrer(base)).length, 11);
   assert.equal((await migrer(base)).length, 0, 'une migration ne se joue qu\'une fois');
   const voix = await voixSurDisque(dossier);
   const controles = creerControles({ base, config, voix });
@@ -838,11 +838,11 @@ test('la migration transforme les campagnes existantes en campagnes ouvertes', a
   } finally { await client.end(); }
   const pool = ouvrirBase(url.href);
   try {
-    assert.deepEqual(await migrer(pool), ['005_etats_campagnes.sql', '006_revisions.sql', '007_versions_regles.sql', '008_affectations_reviewers.sql', '009_audit.sql', '010_controles_audio.sql']);
+    assert.deepEqual(await migrer(pool), ['005_etats_campagnes.sql', '006_revisions.sql', '007_versions_regles.sql', '008_affectations_reviewers.sql', '009_audit.sql', '010_controles_audio.sql', '011_workspaces.sql']);
     assert.deepEqual((await pool.query('select version, seuils->>\'saturationDb\' as saturation from versions_controles_audio')).rows,
       [{ version: '1', saturation: '-0.1' }]);
-    const { rows: [camp] } = await pool.query(`select etat from campagnes where id = '00000000-0000-0000-0000-000000000001'`);
-    assert.equal(camp.etat, 'open');
+    const { rows: [camp] } = await pool.query(`select etat, initiateur_type from campagnes where id = '00000000-0000-0000-0000-000000000001'`);
+    assert.deepEqual({ etat: camp.etat, initiateur: camp.initiateur_type }, { etat: 'open', initiateur: 'plateforme' });
     const { rows: [version] } = await pool.query(`select numero, statut, prix, accord_texte from campagne_versions
       where campagne_id = '00000000-0000-0000-0000-000000000001'`);
     assert.deepEqual(version, { numero: 1, statut: 'active', prix: 100, accord_texte: ACCORD });
@@ -1311,4 +1311,230 @@ test('un travail de contrôle interrompu par un redémarrage est repris', async 
   assert.equal(controles.length, 1);
   assert.equal(controles[0].statut, 'termine');
   assert.equal(controles[0].version_controles, VERSION_CONTROLES);
+});
+
+test('espaces : plusieurs rôles par membre, et chaque adresse API reste dans son espace', async () => {
+  const espaceA = (await appeler(chef, 'GET', 'moi')).corps.espaceId;
+  const creeB = await appeler(chef, 'POST', 'espaces', { nom: 'Espace B #33' });
+  assert.equal(creeB.code, 201, JSON.stringify(creeB.corps));
+  const espaceB = creeB.corps.id;
+  const dansB = (p: Personne, method: any, url: string, corps?: any, headers: Record<string, string> = {}) =>
+    appeler(p, method, url, corps, { 'x-espace': espaceB, ...headers });
+
+  // Un compte de l'espace B, et un compte de A ajouté à B avec un autre rôle.
+  const revB = await inscrire((await dansB(chef, 'POST', 'invitations', { role: 'reviewer', places: 1 })).corps.code, 'rev33b');
+  const revBId = (await appeler(revB, 'GET', 'moi')).corps.id;
+  const a33 = await inscrire(await inviter('contributeur', 2), 'a33');
+  const a33Id = (await appeler(a33, 'GET', 'moi')).corps.id;
+  const ajout = await dansB(chef, 'POST', 'membres', { membreId: a33Id, role: 'reviewer' });
+  assert.equal(ajout.code, 201, JSON.stringify(ajout.corps));
+  const parleur = await inscrire((await dansB(chef, 'POST', 'invitations', { role: 'contributeur', places: 1 })).corps.code, 'par33b');
+
+  const moiA = (await appeler(a33, 'GET', 'moi')).corps;
+  const moiB = (await dansB(a33, 'GET', 'moi')).corps;
+  assert.deepEqual({ role: moiA.role, espaceId: moiA.espaceId }, { role: 'contributeur', espaceId: espaceA });
+  assert.deepEqual({ role: moiB.role, espaceId: moiB.espaceId }, { role: 'reviewer', espaceId: espaceB });
+  assert.equal(moiA.espaces.length, 2);
+  assert.equal((await dansB(a33, 'GET', 'moi', undefined, { 'x-espace': randomUUID() })).code, 403,
+    'un espace demandé qui n\'est pas le sien est refusé');
+  assert.equal((await appeler(chef, 'POST', 'espaces', { nom: '   ' })).code, 400);
+
+  // Une campagne et une voix dans l'espace B.
+  const corpsCampagne = { titre: 'Campagne B', description: 'B', langue: 'fon', prix: '100', phrases: 'Un\nDeux', textesRelus: false, accordTexte: ACCORD };
+  const creeCampB = await dansB(chef, 'POST', 'campagnes', corpsCampagne);
+  assert.equal(creeCampB.code, 201, JSON.stringify(creeCampB.corps));
+  const campB = creeCampB.corps.id;
+  assert.equal((await dansB(chef, 'POST', `campagnes/${campB}/etat`, { etat: 'configured' })).code, 200);
+  assert.equal((await dansB(chef, 'POST', `campagnes/${campB}/etat`, { etat: 'open' })).code, 200);
+  assert.equal((await dansB(parleur, 'POST', `campagnes/${campB}/accord`)).code, 201);
+  const elemB = randomUUID();
+  const envoiB = await dansB(parleur, 'PUT', `elements/${elemB}?campagne=${campB}&tache=t1&dureeMs=1500&cretes=0.1,0.5`, webm(), { 'content-type': 'audio/webm' });
+  assert.equal(envoiB.code, 201, JSON.stringify(envoiB.corps));
+  const revBId2 = (await donnees(parleur)).elements.find((e: any) => e.id === elemB).revisionId;
+  assert.equal((await dansB(chef, 'POST', `campagnes/${campB}/reviewers`, { reviewerId: revBId })).code, 201);
+  assert.equal((await dansB(revB, 'POST', `elements/${elemB}/decision`, { accepte: true, motif: '' })).code, 200);
+
+  // Le responsable de A, même avec la session active, ne voit rien de B.
+  const donneesA = await donnees(chef);
+  assert.ok(!donneesA.campagnes.some((c: any) => c.id === campB));
+  assert.ok(!donneesA.elements.some((e: any) => e.id === elemB));
+  assert.ok(!donneesA.contributions.some((c: any) => c.campagneId === campB));
+  const donneesB = await dansB(chef, 'GET', 'donnees');
+  assert.ok(donneesB.corps.campagnes.some((c: any) => c.id === campB));
+  // a33 est contributeur dans A et reviewer dans B : ses deux vues restent séparées.
+  const vuA33 = await donnees(a33);
+  assert.ok(!vuA33.campagnes.some((c: any) => c.id === campB));
+  assert.ok(!vuA33.elements.some((e: any) => e.id === elemB));
+  assert.ok(!(await donnees(revB)).campagnes.some((c: any) => c.id === campagne));
+
+  // Chaque adresse de l'API qui vise B répond comme si la ressource n'existait pas.
+  const dateFuture = new Date(Date.now() + 60_000).toISOString();
+  const versionB = (await dansB(chef, 'GET', 'donnees')).corps.campagnes.find((c: any) => c.id === campB).versionId;
+  const refus: Array<[string, string, any?]> = [
+    ['PATCH', `campagnes/${campB}`, { ...corpsCampagne, titre: 'Volée' }],
+    ['POST', `campagnes/${campB}/etat`, { etat: 'paused' }],
+    ['POST', `campagnes/${campB}/versions`, { ...corpsCampagne, motif: 'Volée', dateEffet: dateFuture }],
+    ['POST', `campagnes/${campB}/versions/${versionB}/approuver`],
+    ['POST', `campagnes/${campB}/reviewers`, { reviewerId: revBId }],
+    ['POST', `campagnes/${campB}/gestionnaires`, { membreId: revBId }],
+    ['DELETE', `campagnes/${campB}/gestionnaires/${randomUUID()}`],
+    ['POST', `campagnes/${campB}/commanditaires`, { nom: 'Sponsor volé' }],
+    ['POST', `campagnes/${campB}/acces`, { beneficiaireType: 'membre', beneficiaireId: revBId, expireLe: dateFuture, motif: 'Vol' }],
+    ['DELETE', `campagnes/${campB}/acces/${randomUUID()}`],
+    ['POST', `campagnes/${campB}/export`],
+    ['GET', `campagnes/${campB}/resultats`],
+    ['GET', `elements/${elemB}/audio`],
+    ['POST', `elements/${elemB}/decision`, { accepte: true, motif: '' }],
+    ['DELETE', `elements/${elemB}/decision`],
+    ['POST', `elements/${elemB}/controles`, {}],
+    ['PATCH', `membres/${revBId}/role`, { role: 'contributeur' }],
+    ['DELETE', `membres/${revBId}`],
+    ['POST', `membres/${revBId}/mot-de-passe`],
+  ];
+  for (const [methode, url, corps] of refus) {
+    const r = await appeler(chef, methode, url, corps);
+    assert.ok([403, 404].includes(r.code), `${methode} ${url} depuis A : ${r.code} ${JSON.stringify(r.corps)}`);
+  }
+  for (const [methode, url, corps] of [
+    ['POST', `campagnes/${campB}/accord`],
+    ['DELETE', `campagnes/${campB}/accord`],
+  ] as Array<[string, string, any?]>) {
+    assert.ok([403, 404].includes((await appeler(a33, methode, url, corps)).code), `${methode} ${url}`);
+  }
+  const audio = { 'content-type': 'audio/webm' };
+  assert.equal((await appeler(a33, 'PUT', `elements/${elemB}?campagne=${campB}&tache=t1&dureeMs=1500&cretes=`, webm(), audio)).code, 404,
+    'un identifiant d\'élément d\'un autre espace reste introuvable');
+  assert.equal((await appeler(a33, 'PUT', `elements/${elemB}/revisions/${revBId2}?dureeMs=1500&cretes=`, webm(), audio)).code, 404);
+  // Un lien d'invitation de B n'est pas annulé depuis A.
+  const codeInvB = (await dansB(chef, 'POST', 'invitations', { role: 'contributeur', places: 1 })).corps.code;
+  assert.equal((await appeler(chef, 'DELETE', `invitations/${codeInvB}`)).code, 200);
+  assert.equal((await appeler(null, 'POST', 'invitation', { code: codeInvB })).code, 200);
+  // Le responsable de B, avec son espace actif, voit bien les résultats.
+  assert.equal((await dansB(chef, 'GET', `campagnes/${campB}/resultats`)).code, 200);
+  assert.equal((await dansB(revB, 'GET', `campagnes/${campB}/resultats`)).code, 403, 'un reviewer sans autorisation ne voit pas les résultats');
+});
+
+test('campagne : initiateur, gestionnaires mandatés, commanditaires et accès révocables', async () => {
+  const creeC = await appeler(chef, 'POST', 'espaces', { nom: 'Espace C #33' });
+  assert.equal(creeC.code, 201);
+  const espaceC = creeC.corps.id;
+  const dansC = (p: Personne, method: any, url: string, corps?: any, headers: Record<string, string> = {}) =>
+    appeler(p, method, url, corps, { 'x-espace': espaceC, ...headers });
+  const mgr = await inscrire((await dansC(chef, 'POST', 'invitations', { role: 'reviewer', places: 1 })).corps.code, 'mgr33');
+  const mgrId = (await appeler(mgr, 'GET', 'moi')).corps.id;
+  const lect = await inscrire((await dansC(chef, 'POST', 'invitations', { role: 'reviewer', places: 1 })).corps.code, 'lect33');
+  const lectId = (await appeler(lect, 'GET', 'moi')).corps.id;
+  const parleur = await inscrire((await dansC(chef, 'POST', 'invitations', { role: 'contributeur', places: 1 })).corps.code, 'par33');
+  const ext = await inscrire(await inviter('contributeur'), 'ext33');
+  const extId = (await appeler(ext, 'GET', 'moi')).corps.id;
+
+  const corpsCampagne = { description: 'C', langue: 'fon', prix: '100', phrases: 'Un\nDeux', textesRelus: false, accordTexte: ACCORD };
+  // Initiateur : un membre de l'espace, ou l'espace lui-même ; jamais un membre d'un autre espace.
+  const rCamp = await dansC(chef, 'POST', 'campagnes', { ...corpsCampagne, titre: 'Camp C', initiateurType: 'membre', initiateurId: mgrId });
+  assert.equal(rCamp.code, 201, JSON.stringify(rCamp.corps));
+  const campC = rCamp.corps.id;
+  const cree = (await dansC(chef, 'GET', 'donnees')).corps.campagnes.find((c: any) => c.id === campC);
+  assert.equal(cree.initiateurType, 'membre');
+  assert.equal(cree.initiateurMembreId, mgrId);
+  assert.equal((await dansC(chef, 'POST', 'campagnes', { ...corpsCampagne, titre: 'Initiateur externe', initiateurType: 'membre', initiateurId: extId })).code, 400);
+  const rEspace = await dansC(chef, 'POST', 'campagnes', { ...corpsCampagne, titre: 'Camp C2', initiateurType: 'espace', initiateurId: espaceC });
+  assert.equal(rEspace.code, 201);
+  const cree2 = (await dansC(chef, 'GET', 'donnees')).corps.campagnes.find((c: any) => c.id === rEspace.corps.id);
+  assert.equal(cree2.initiateurType, 'espace');
+  assert.equal(cree2.initiateurEspaceId, espaceC);
+
+  // Mandat explicite : sans mandat, un membre non responsable ne gère pas la campagne.
+  const modif = { ...corpsCampagne, titre: 'Camp C modifiée' };
+  assert.equal((await dansC(mgr, 'PATCH', `campagnes/${campC}`, modif)).code, 403);
+  const mandat = await dansC(chef, 'POST', `campagnes/${campC}/gestionnaires`,
+    { membreId: mgrId, perimetre: 'Configuration', expireLe: new Date(Date.now() + 3600_000).toISOString() });
+  assert.equal(mandat.code, 201, JSON.stringify(mandat.corps));
+  const mandatId = mandat.corps.id;
+  assert.equal((await dansC(mgr, 'PATCH', `campagnes/${campC}`, modif)).code, 200);
+  const vuMandat = (await dansC(chef, 'GET', 'donnees')).corps.gestionnaires.find((g: any) => g.id === mandatId);
+  assert.equal(vuMandat.membreId, mgrId);
+  assert.equal(vuMandat.perimetre, 'Configuration');
+  assert.ok((await dansC(mgr, 'GET', 'donnees')).corps.gestionnaires.some((g: any) => g.id === mandatId));
+  assert.equal((await dansC(chef, 'DELETE', `campagnes/${campC}/gestionnaires/${mandatId}`)).code, 200);
+  assert.equal((await dansC(mgr, 'PATCH', `campagnes/${campC}`, { ...modif, titre: 'Après révocation' })).code, 403);
+  // Nouveau mandat, puis ouverture et expiration.
+  const mandat2 = await dansC(chef, 'POST', `campagnes/${campC}/gestionnaires`, { membreId: mgrId });
+  assert.equal(mandat2.code, 201);
+  assert.equal((await dansC(mgr, 'POST', `campagnes/${campC}/etat`, { etat: 'configured' })).code, 200);
+  assert.equal((await dansC(mgr, 'POST', `campagnes/${campC}/etat`, { etat: 'open' })).code, 200);
+
+  // Commanditaire : ajouté par le gestionnaire mandaté, il finance mais n'obtient aucun accès.
+  assert.equal((await dansC(parleur, 'POST', `campagnes/${campC}/accord`)).code, 201);
+  const elemC = randomUUID();
+  const envoiC = await dansC(parleur, 'PUT', `elements/${elemC}?campagne=${campC}&tache=t1&dureeMs=1500&cretes=0.1`, webm(), { 'content-type': 'audio/webm' });
+  assert.equal(envoiC.code, 201, JSON.stringify(envoiC.corps));
+  assert.equal((await dansC(chef, 'POST', `campagnes/${campC}/reviewers`, { reviewerId: lectId })).code, 201);
+  assert.equal((await dansC(lect, 'POST', `elements/${elemC}/decision`, { accepte: true, motif: '' })).code, 200);
+  const sponsor = await dansC(mgr, 'POST', `campagnes/${campC}/commanditaires`,
+    { nom: 'Sponsor Externe', type: 'personne', role: 'financeur', montantEngage: 5000, devise: 'XOF', membreId: extId });
+  assert.equal(sponsor.code, 201, JSON.stringify(sponsor.corps));
+  const vuSponsor = (await dansC(chef, 'GET', 'donnees')).corps.commanditaires.find((c: any) => c.id === sponsor.corps.id);
+  assert.equal(vuSponsor.membreId, extId);
+  assert.equal(vuSponsor.role, 'financeur');
+  assert.equal(vuSponsor.montantEngage, 5000);
+
+  // Le mandat expiré ne permet plus de gérer à la demande suivante.
+  await base.query(`update gestionnaires_campagne set mandat_le = now() - interval '2 hours', expire_le = now() - interval '1 hour' where id = $1`, [mandat2.corps.id]);
+  assert.equal((await dansC(mgr, 'PATCH', `campagnes/${campC}`, { ...modif, titre: 'Mandat expiré' })).code, 403);
+
+  const sansAcces = async () => {
+    for (const [methode, url, corps] of [
+      ['GET', `campagnes/${campC}/resultats`],
+      ['POST', `campagnes/${campC}/export`],
+      ['GET', `elements/${elemC}/audio`],
+    ] as Array<[string, string, any?]>) {
+      const r = await appeler(ext, methode, url, corps);
+      assert.ok([403, 404].includes(r.code), `sans accès ${methode} ${url} : ${r.code}`);
+    }
+    const d = await donnees(ext);
+    assert.ok(!d.campagnes.some((c: any) => c.id === campC));
+    assert.ok(!d.elements.some((e: any) => e.id === elemC));
+  };
+  await sansAcces();
+  // Même membre de l'espace, un commanditaire ne peut pas être reviewer de sa campagne.
+  const elem2 = randomUUID();
+  assert.equal((await dansC(parleur, 'PUT', `elements/${elem2}?campagne=${campC}&tache=t2&dureeMs=1500&cretes=0.2`, webm(), { 'content-type': 'audio/webm' })).code, 201);
+  assert.equal((await dansC(chef, 'POST', 'membres', { membreId: extId, role: 'reviewer' })).code, 201);
+  const refusSponsor = await dansC(chef, 'POST', `campagnes/${campC}/reviewers`, { reviewerId: extId });
+  assert.equal(refusSponsor.code, 403);
+  assert.match(refusSponsor.corps.message, /commanditaire|gestionnaire/);
+  await sansAcces();
+
+  // Autorisation explicite : elle ouvre les résultats et l'export, jusqu'à sa révocation.
+  const future = new Date(Date.now() + 3600_000).toISOString();
+  const grant = await dansC(chef, 'POST', `campagnes/${campC}/acces`,
+    { beneficiaireType: 'membre', beneficiaireId: extId, permissions: ['resultats', 'exports'], expireLe: future, motif: 'Besoin explicite' });
+  assert.equal(grant.code, 201, JSON.stringify(grant.corps));
+  const resultats = await appeler(ext, 'GET', `campagnes/${campC}/resultats`);
+  assert.equal(resultats.code, 200, JSON.stringify(resultats.corps));
+  assert.ok(resultats.corps.elements.some((e: any) => e.id === elemC));
+  assert.ok(!JSON.stringify(resultats.corps).includes('par33'));
+  assert.equal((await appeler(ext, 'POST', `campagnes/${campC}/export`)).code, 200);
+  assert.equal((await dansC(chef, 'DELETE', `campagnes/${campC}/acces/${grant.corps.id}`)).code, 200);
+  assert.equal((await appeler(ext, 'GET', `campagnes/${campC}/resultats`)).code, 403, 'un accès révoqué ne marche plus à la demande suivante');
+  assert.equal((await appeler(ext, 'POST', `campagnes/${campC}/export`)).code, 403);
+  const vues = (await dansC(chef, 'GET', 'donnees')).corps.autorisations;
+  assert.ok(vues.some((a: any) => a.id === grant.corps.id && a.revoqueLe));
+
+  // Autorisation limitée dans le temps : elle s'arrête à l'expiration.
+  const grant2 = await dansC(chef, 'POST', `campagnes/${campC}/acces`,
+    { beneficiaireType: 'membre', beneficiaireId: extId, permissions: ['resultats'], expireLe: future, motif: 'Consultation' });
+  assert.equal(grant2.code, 201);
+  assert.equal((await appeler(ext, 'GET', `campagnes/${campC}/resultats`)).code, 200);
+  assert.equal((await appeler(ext, 'POST', `campagnes/${campC}/export`)).code, 403, 'une permission exports manquante refuse l\'export');
+  await base.query(`update autorisations_acces set accorde_le = now() - interval '2 hours', expire_le = now() - interval '1 hour' where id = $1`, [grant2.corps.id]);
+  assert.equal((await appeler(ext, 'GET', `campagnes/${campC}/resultats`)).code, 403, 'un accès expiré ne marche plus à la demande suivante');
+
+  // Autorisation au bénéfice d'un espace : ses membres en profitent, pas les autres.
+  const espaceExt = (await appeler(ext, 'GET', 'moi')).corps.espaces.find((e: any) => e.role === 'contributeur').id;
+  const grant3 = await dansC(chef, 'POST', `campagnes/${campC}/acces`,
+    { beneficiaireType: 'espace', beneficiaireId: espaceExt, permissions: ['resultats'], expireLe: future, motif: 'Espace partenaire' });
+  assert.equal(grant3.code, 201, JSON.stringify(grant3.corps));
+  assert.equal((await appeler(ext, 'GET', `campagnes/${campC}/resultats`)).code, 200);
+  assert.equal((await appeler(mgr, 'GET', `campagnes/${campC}/resultats`)).code, 403);
 });

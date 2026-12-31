@@ -21,6 +21,7 @@ class Refus extends Error {
   constructor(code: number, message: string, delai?: number) { super(message); this.code = code; this.delai = delai; }
 }
 const EQUIPE: Role[] = ['reviewer', 'responsable'];
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const UUID = { type: 'string', format: 'uuid' } as const;
 const avecId = { type: 'object', required: ['id'], properties: { id: UUID } } as const;
 const avecElementRevision = { type: 'object', required: ['id', 'revisionId'], properties: { id: UUID, revisionId: UUID } } as const;
@@ -121,12 +122,87 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
   const poserCookies = (rep: FastifyReply, h: Headers) => { for (const c of h.getSetCookie()) rep.header('set-cookie', c); };
   async function exiger(req: FastifyRequest, roles: Role | Role[] | undefined, action: Action): Promise<Membre> {
     const session = await comptes.api.getSession({ headers: entetes(req), query: { disableRefresh: true } });
-    const membre = session && await trouverMembre(base, session.user.id);
-    if (!membre) throw new Refus(401, 'Connectez-vous pour continuer.');
+    if (!session) throw new Refus(401, 'Connectez-vous pour continuer.');
+    // L'espace actif se choisit par l'en-tête X-Espace (ou ?espace=) ; sinon le premier espace rejoint.
+    const brut: unknown = req.headers['x-espace'] ?? (req.query as { espace?: unknown } | undefined)?.espace;
+    const demande = Array.isArray(brut) ? brut[0] : brut;
+    if (demande !== undefined && demande !== '' && (typeof demande !== 'string' || !UUID_RE.test(demande))) {
+      throw new Refus(400, 'Cet espace est invalide.');
+    }
+    const espaceId = typeof demande === 'string' && demande ? demande : null;
+    const membre = await trouverMembre(base, session.user.id, espaceId);
+    if (!membre) {
+      if (espaceId) throw new Refus(403, 'Cet espace ne vous appartient pas.');
+      throw new Refus(401, 'Connectez-vous pour continuer.');
+    }
     const permises = roles === undefined ? null : Array.isArray(roles) ? roles : [roles];
     if (permises && !permises.includes(membre.role)) throw new Refus(403, 'Votre rôle ne permet pas cette action.');
     verifierLimite(action, req, membre);
     return membre;
+  }
+  /** Un gestionnaire de campagne est mandaté explicitement, pour une durée éventuellement limitée. */
+  async function estGestionnaireCampagne(c: Base | Client, campagneId: string, membreId: string, espaceId: string) {
+    const { rowCount } = await c.query(`select 1 from gestionnaires_campagne g join campagnes c on c.id = g.campagne_id
+      where g.campagne_id = $1 and g.membre_id = $2 and c.espace_id = $3
+        and g.revoque_le is null and (g.expire_le is null or g.expire_le > now()) limit 1`, [campagneId, membreId, espaceId]);
+    return Boolean(rowCount);
+  }
+  /** Le rôle de responsable de l'espace, ou un mandat actif, autorise la gestion d'une campagne. */
+  async function autoriserGestionCampagne(c: Base | Client, moi: Membre, campagneId: string) {
+    if (moi.role !== 'responsable' && !await estGestionnaireCampagne(c, campagneId, moi.id, moi.espaceId)) {
+      throw new Refus(403, 'Votre rôle ne permet pas cette action.');
+    }
+    const { rows: [camp] } = await c.query('select id, espace_id, cree_par, titre, etat, initiateur_type from campagnes where id = $1 and espace_id = $2', [campagneId, moi.espaceId]);
+    if (!camp) throw new Refus(404, 'Cette campagne n\'existe pas.');
+    return camp;
+  }
+  /** Un commanditaire lié à un compte n'obtient aucun droit de revue ni d'accès aux résultats. */
+  async function estCommanditaireMembre(c: Base | Client, campagneId: string, membreId: string) {
+    const { rowCount } = await c.query(`select 1 from campagne_commanditaires cc join commanditaires co on co.id = cc.commanditaire_id
+      where cc.campagne_id = $1 and co.membre_id = $2 limit 1`, [campagneId, membreId]);
+    return Boolean(rowCount);
+  }
+  /** Autorisation explicite, non révoquée et non expirée, vérifiée à chaque demande. */
+  async function accesAccorde(c: Base | Client, campagneId: string, moi: Membre, permission: string) {
+    const { rowCount } = await c.query(`select 1 from autorisations_acces a
+      where a.campagne_id = $1 and a.revoque_le is null and a.expire_le > now() and $3 = any(a.permissions)
+        and ((a.beneficiaire_type = 'membre' and a.beneficiaire_membre_id = $2)
+          or (a.beneficiaire_type = 'espace' and exists (
+            select 1 from appartenances ap where ap.membre_id = $2 and ap.espace_id = a.beneficiaire_espace_id)))
+      limit 1`, [campagneId, moi.id, permission]);
+    return Boolean(rowCount);
+  }
+  type Initiateur = { type: 'plateforme' | 'membre' | 'espace'; membreId: string | null; espaceId: string | null };
+  async function verifierInitiateur(c: Base | Client, moi: Membre, type?: string, id?: string): Promise<Initiateur> {
+    const genre = type ?? 'plateforme';
+    if (!['plateforme', 'membre', 'espace'].includes(genre)) throw new Refus(400, 'Cet initiateur est invalide.');
+    if (genre === 'plateforme') {
+      if (id) throw new Refus(400, 'Un initiateur plateforme ne désigne ni membre ni espace.');
+      return { type: 'plateforme', membreId: null, espaceId: null };
+    }
+    if (!id) throw new Refus(400, 'Indiquez qui est à l\'origine de la campagne.');
+    if (genre === 'membre') {
+      const { rowCount } = await c.query(`select 1 from membres m join appartenances a on a.membre_id = m.id
+        where m.id = $1 and a.espace_id = $2 and m.desactive_le is null`, [id, moi.espaceId]);
+      if (!rowCount) throw new Refus(400, 'Cet initiateur n\'est pas membre de cet espace.');
+      return { type: 'membre', membreId: id, espaceId: null };
+    }
+    if (!UUID_RE.test(id)) throw new Refus(400, 'Cet espace initiateur est invalide.');
+    const { rowCount } = await c.query('select 1 from espaces where id = $1', [id]);
+    if (!rowCount) throw new Refus(400, 'Cet espace initiateur n\'existe pas.');
+    return { type: 'espace', membreId: null, espaceId: id };
+  }
+  /** L'espace responsable de la campagne, ou une autorisation explicite, ouvre les résultats. */
+  async function autoriserResultats(c: Base | Client, moi: Membre, campagneId: string, permission: string) {
+    const { rows: [camp] } = await c.query('select id, espace_id, titre, etat, cree_par from campagnes where id = $1', [campagneId]);
+    if (!camp) {
+      if (moi.role !== 'responsable') throw new Refus(403, 'Votre rôle ne permet pas cette action.');
+      throw new Refus(404, 'Cette campagne n\'existe pas.');
+    }
+    const parEspace = camp.espace_id === moi.espaceId && moi.role === 'responsable';
+    if (parEspace || await accesAccorde(c, campagneId, moi, permission)) return camp;
+    if (moi.role === 'responsable') throw new Refus(404, 'Cette campagne n\'existe pas.');
+    throw new Refus(403, 'Votre rôle ne permet pas cette action.');
   }
   async function verifierEspaceDisque() {
     if (config.espaceDisqueMinOctets <= 0) return;
@@ -164,10 +240,25 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
 
   // ---------- Comptes ----------
   app.get('/api/reglages', async () => ({ inscriptionOuverte: config.inscriptionOuverte, contact: config.contact }));
+  // Un même compte peut appartenir à plusieurs espaces, avec un rôle différent dans chacun.
+  app.post<{ Body: { nom: string } }>('/api/espaces', {
+    schema: { body: corps({ nom: texte(80) }) },
+  }, async (req, rep) => {
+    const moi = await exiger(req, undefined, 'equipe');
+    const nom = req.body.nom.trim();
+    if (!nom) throw new Refus(400, 'Écrivez le nom de l\'espace.');
+    const id = await ecrire(async (c) => {
+      const { rows: [{ id }] } = await c.query('insert into espaces (nom) values ($1) returning id', [nom]);
+      await c.query("insert into appartenances (membre_id, espace_id, role) values ($1, $2, 'responsable')", [moi.id, id]);
+      await tracer(c, { espaceId: id, acteurId: moi.id, action: 'espace.cree', ressource: `espace:${id}`, details: { nom } });
+      return id;
+    });
+    return rep.code(201).send({ id, nom });
+  });
   app.get('/api/moi', async (req) => {
-    const { id, nom, role } = await exiger(req, undefined, 'lecture');
+    const { id, nom, role, espaceId, espaces } = await exiger(req, undefined, 'lecture');
     const { rows: [{ email }] } = await base.query('select email from auth_user where id = $1', [id]);
-    return { id, nom, role, courriel: email };
+    return { id, nom, role, espaceId, espaces, courriel: email };
   });
   app.patch<{ Body: { nom: string; courriel: string; motDePasse?: string } }>('/api/moi', {
     schema: { body: corps({ nom: texte(40), courriel: texte(200), motDePasse: texte(128, 0) }, ['nom', 'courriel']) },
@@ -312,6 +403,25 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
     });
     return { ok: true };
   });
+  // Ajouter un compte existant à l'espace actif, avec le rôle choisi. Un même compte garde ses
+  // autres espaces et leurs rôles.
+  app.post<{ Body: { membreId: string; role: Role } }>('/api/membres', {
+    schema: { body: corps({ membreId: texte(100), role: { enum: ['responsable', 'reviewer', 'contributeur'] } }) },
+  }, async (req, rep) => {
+    const moi = await exiger(req, 'responsable', 'equipe');
+    if (req.body.membreId === moi.id) throw new Refus(400, 'Vous appartenez déjà à cet espace.');
+    const id = await ecrire(async (c) => {
+      const { rows: [m] } = await c.query('select id, nom from membres where id = $1 and desactive_le is null', [req.body.membreId]);
+      if (!m) throw new Refus(404, 'Ce compte n\'existe pas ou n\'est plus actif.');
+      const { rowCount } = await c.query('select 1 from appartenances where membre_id = $1 and espace_id = $2', [m.id, moi.espaceId]);
+      if (rowCount) throw new Refus(409, 'Ce compte appartient déjà à cet espace.');
+      await c.query('insert into appartenances (membre_id, espace_id, role) values ($1, $2, $3)', [m.id, moi.espaceId, req.body.role]);
+      await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'membre.ajoute', ressource: `membre:${m.id}`,
+        details: { nom: m.nom, role: req.body.role } });
+      return m.id;
+    });
+    return rep.code(201).send({ ok: true, id });
+  });
   app.delete<{ Params: { id: string } }>('/api/membres/:id', async (req) => {
     const moi = await exiger(req, 'responsable', 'equipe');
     if (req.params.id === moi.id) throw new Refus(400, 'Vous ne pouvez pas désactiver votre propre compte.');
@@ -319,8 +429,13 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
       const { rows: [m] } = await c.query(`select m.nom, a.role from membres m join appartenances a on a.membre_id = m.id
         where m.id = $1 and a.espace_id = $2 and m.desactive_le is null for update of m`, [req.params.id, moi.espaceId]);
       if (!m) throw new Refus(404, 'Ce compte n\'existe pas ou n\'est plus actif.');
-      await c.query('update membres set desactive_le = now() where id = $1', [req.params.id]);
-      await c.query('delete from auth_session where "userId" = $1', [req.params.id]);
+      await c.query('delete from appartenances where membre_id = $1 and espace_id = $2', [req.params.id, moi.espaceId]);
+      const { rowCount: autres } = await c.query('select 1 from appartenances where membre_id = $1 limit 1', [req.params.id]);
+      // Un compte qui n'appartient plus à aucun espace est désactivé ; ses autres espaces restent intacts.
+      if (!autres) {
+        await c.query('update membres set desactive_le = now() where id = $1', [req.params.id]);
+        await c.query('delete from auth_session where "userId" = $1', [req.params.id]);
+      }
       await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'membre.desactive', ressource: `membre:${req.params.id}`,
         details: { nom: m.nom, role: m.role } });
     });
@@ -369,11 +484,12 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
   // ---------- Lecture ----------
   app.get<{ Querystring: { depuis?: string } }>('/api/donnees', async (req, rep) => {
     const moi = await exiger(req, undefined, 'lecture');
-    const revision = `${moi.role}-${(await base.query('select last_value from revision')).rows[0].last_value}`;
+    const revision = `${moi.espaceId}-${moi.role}-${(await base.query('select last_value from revision')).rows[0].last_value}`;
     if (req.query.depuis === revision) return rep.code(204).send();
     const chef = moi.role === 'responsable';
     const reviewer = moi.role === 'reviewer';
-    const [campagnes, etatsCampagnes, accords, elements, contributions, revisions, versions, membres, invitations, affectations, etatsAffectations, audit, controlesAudio] = await Promise.all([
+    const [campagnes, etatsCampagnes, accords, elements, contributions, revisions, versions, membres, invitations, affectations, etatsAffectations, audit,
+      gestionnairesCampagne, commanditairesCampagne, autorisationsAcces, controlesAudio] = await Promise.all([
       // Un brouillon ou une campagne seulement configurée reste invisible aux autres rôles.
       // Le contenu affiché est celui de la version des règles applicable maintenant.
       // Un reviewer ne voit que les campagnes où il a une affectation active.
@@ -381,6 +497,7 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
           coalesce(v.langue, c.langue) as langue, coalesce(v.prix, c.prix) as prix, coalesce(v.devise, c.devise) as devise,
           coalesce(v.textes_relus, c.textes_relus) as "textesRelus", coalesce(v.taches, c.taches) as taches,
           coalesce(v.accord_texte, c.accord_texte) as "accordTexte", c.etat, c.cree_par as "creePar", c.cree_le as "creeLe",
+          c.initiateur_type as "initiateurType", c.initiateur_membre_id as "initiateurMembreId", c.initiateur_espace_id as "initiateurEspaceId",
           v.id as "versionId", v.numero as "versionNumero"
         from campagnes c
         left join lateral (
@@ -481,6 +598,26 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
       chef ? base.query(`select a.id, a.acteur_id as "acteurId", m.nom as "acteurNom", a.action, a.ressource, a.resultat, a.details, a.le
         from audit a left join membres m on m.id = a.acteur_id
         where a.espace_id = $1 order by a.id desc limit 200`, [moi.espaceId]) : null,
+      base.query(`select g.id, g.campagne_id as "campagneId", g.membre_id as "membreId", m.nom as "membreNom",
+          g.perimetre, g.mandat_par as "mandatPar", mp.nom as "mandatParNom", g.mandat_le as "mandatLe",
+          g.expire_le as "expireLe", g.revoque_le as "revoqueLe", g.revoque_par as "revoquePar"
+        from gestionnaires_campagne g join campagnes c on c.id = g.campagne_id
+          join membres m on m.id = g.membre_id left join membres mp on mp.id = g.mandat_par
+        where c.espace_id = $1 and ($2 or g.membre_id = $3)
+        order by g.mandat_le, g.id`, [moi.espaceId, chef, moi.id]),
+      chef ? base.query(`select cc.id, cc.campagne_id as "campagneId", cc.commanditaire_id as "commanditaireId",
+          co.type, co.nom, co.contact_ref as "contactRef", co.membre_id as "membreId", co.espace_id as "espaceId",
+          cc.role, cc.montant_engage as "montantEngage", cc.devise, cc.conditions_ref as "conditionsRef",
+          cc.ajoute_par as "ajoutePar", cc.ajoute_le as "ajouteLe"
+        from campagne_commanditaires cc join campagnes c on c.id = cc.campagne_id
+          join commanditaires co on co.id = cc.commanditaire_id
+        where c.espace_id = $1 order by cc.ajoute_le, cc.id`, [moi.espaceId]) : null,
+      chef ? base.query(`select a.id, a.campagne_id as "campagneId", a.beneficiaire_type as "beneficiaireType",
+          a.beneficiaire_membre_id as "beneficiaireMembreId", a.beneficiaire_espace_id as "beneficiaireEspaceId",
+          a.permissions, a.perimetre, a.accorde_par as "accordePar", a.accorde_le as "accordeLe",
+          a.expire_le as "expireLe", a.revoque_le as "revoqueLe", a.revoque_par as "revoquePar", a.motif
+        from autorisations_acces a join campagnes c on c.id = a.campagne_id
+        where c.espace_id = $1 order by a.accorde_le, a.id`, [moi.espaceId]) : null,
       // Les contrôles du son suivent les mêmes règles de visibilité que les révisions.
       base.query(`select c.id, c.revision_id as "revisionId", c.version_controles as "versionControles", c.statut,
           c.duree_ms as "dureeMs", c.silence_ms as "silenceMs", c.silence_max_ms as "silenceMaxMs",
@@ -537,20 +674,25 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
     return { revision, copieDeSecours: Boolean(copies), conserverVoix: config.conserverVoix, campagnes: campagnesAvecHistorique, accords: accords.rows,
       contributions: avecEtat, elements: elementsAvecControles, revisions: revisions.rows, versions: versionsAvecStatut,
       affectations: affectationsAvecHistorique, membres: membres?.rows ?? [], invitations: invitations?.rows ?? [],
-      controles: controlesAudio.rows,
+      gestionnaires: gestionnairesCampagne?.rows ?? [], commanditaires: commanditairesCampagne?.rows ?? [],
+      autorisations: autorisationsAcces?.rows ?? [], controles: controlesAudio.rows,
       ...(chef && { audit: audit?.rows ?? [] }) }; // l'historique n'est envoyé qu'au responsable
   });
 
   // ---------- Campagnes et accords ----------
-  app.post<{ Body: { titre: string; description: string; langue: string; prix: string; phrases: string; textesRelus: boolean; accordTexte: string } }>('/api/campagnes', {
-    schema: { body: corps({ titre: texte(100, 0), description: texte(160, 0), langue: texte(40, 0), prix: texte(20, 0), phrases: texte(200_000, 0), textesRelus: { type: 'boolean' }, accordTexte: texte(5000, 0) }) },
+  const champsInitiateur = { initiateurType: { enum: ['plateforme', 'membre', 'espace'] }, initiateurId: texte(100) };
+  app.post<{ Body: { titre: string; description: string; langue: string; prix: string; phrases: string; textesRelus: boolean; accordTexte: string; initiateurType?: string; initiateurId?: string } }>('/api/campagnes', {
+    schema: { body: corps({ titre: texte(100, 0), description: texte(160, 0), langue: texte(40, 0), prix: texte(20, 0), phrases: texte(200_000, 0), textesRelus: { type: 'boolean' }, accordTexte: texte(5000, 0), ...champsInitiateur }, ['titre', 'description', 'langue', 'prix', 'phrases', 'textesRelus', 'accordTexte']) },
   }, async (req, rep) => {
     const moi = await exiger(req, 'responsable', 'campagne');
     const c = M.creerCampagne({ ...req.body, accordTexte: M.verifierTexteAccord(req.body.accordTexte) }, { id: randomUUID(), maintenant: new Date().toISOString() });
     await ecrire(async (t) => {
-      await t.query(`insert into campagnes (id, espace_id, titre, langue, prix, devise, textes_relus, taches, accord_texte, cree_par, description, etat)
-        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-      [c.id, moi.espaceId, c.titre, c.langue, c.prix, c.devise, c.textesRelus, JSON.stringify(c.taches), c.accordTexte, moi.id, req.body.description.trim(), c.etat]);
+      const initiateur = await verifierInitiateur(t, moi, req.body.initiateurType, req.body.initiateurId);
+      await t.query(`insert into campagnes (id, espace_id, titre, langue, prix, devise, textes_relus, taches, accord_texte, cree_par, description, etat,
+          initiateur_type, initiateur_membre_id, initiateur_espace_id)
+        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+      [c.id, moi.espaceId, c.titre, c.langue, c.prix, c.devise, c.textesRelus, JSON.stringify(c.taches), c.accordTexte, moi.id, req.body.description.trim(), c.etat,
+        initiateur.type, initiateur.membreId, initiateur.espaceId]);
       await t.query('insert into campagne_etats (campagne_id, etat, auteur_id) values ($1, $2, $3)', [c.id, c.etat, moi.id]);
       await t.query(`insert into campagne_versions (campagne_id, numero, titre, description, langue, prix, devise, textes_relus,
           taches, accord_texte, auteur_id, motif, date_effet, statut)
@@ -561,18 +703,24 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
     return rep.code(201).send({ id: c.id });
   });
 
-  app.patch<{ Params: { id: string }; Body: { titre: string; description: string; langue: string; prix: string; phrases: string; textesRelus: boolean; accordTexte: string } }>('/api/campagnes/:id', {
-    schema: { params: avecId, body: corps({ titre: texte(100, 0), description: texte(160, 0), langue: texte(40, 0), prix: texte(20, 0), phrases: texte(200_000, 0), textesRelus: { type: 'boolean' }, accordTexte: texte(5000, 0) }) },
+  app.patch<{ Params: { id: string }; Body: { titre: string; description: string; langue: string; prix: string; phrases: string; textesRelus: boolean; accordTexte: string; initiateurType?: string; initiateurId?: string } }>('/api/campagnes/:id', {
+    schema: { params: avecId, body: corps({ titre: texte(100, 0), description: texte(160, 0), langue: texte(40, 0), prix: texte(20, 0), phrases: texte(200_000, 0), textesRelus: { type: 'boolean' }, accordTexte: texte(5000, 0), ...champsInitiateur }, ['titre', 'description', 'langue', 'prix', 'phrases', 'textesRelus', 'accordTexte']) },
   }, async (req) => {
-    const moi = await exiger(req, 'responsable', 'campagne');
+    const moi = await exiger(req, undefined, 'campagne');
     const c = M.creerCampagne({ ...req.body, accordTexte: M.verifierTexteAccord(req.body.accordTexte) }, { id: req.params.id, maintenant: new Date().toISOString() });
     await ecrire(async (t) => {
+      await autoriserGestionCampagne(t, moi, req.params.id);
       const { rows: [camp] } = await t.query('select etat from campagnes where id = $1 and espace_id = $2 for update', [req.params.id, moi.espaceId]);
       if (!camp) throw new Refus(404, 'Cette campagne n\'existe pas.');
       if (!M.campagneModifiable(camp.etat)) throw new Refus(409, 'Une campagne ne se modifie plus une fois ouverte.');
       await t.query(`update campagnes set titre = $3, langue = $4, prix = $5, devise = $6, textes_relus = $7, taches = $8, accord_texte = $9, description = $10
         where id = $1 and espace_id = $2`,
       [req.params.id, moi.espaceId, c.titre, c.langue, c.prix, c.devise, c.textesRelus, JSON.stringify(c.taches), c.accordTexte, req.body.description.trim()]);
+      if (req.body.initiateurType !== undefined) {
+        const initiateur = await verifierInitiateur(t, moi, req.body.initiateurType, req.body.initiateurId);
+        await t.query(`update campagnes set initiateur_type = $3, initiateur_membre_id = $4, initiateur_espace_id = $5
+          where id = $1 and espace_id = $2`, [req.params.id, moi.espaceId, initiateur.type, initiateur.membreId, initiateur.espaceId]);
+      }
       await t.query(`update campagne_versions set titre = $2, description = $3, langue = $4, prix = $5, devise = $6,
           textes_relus = $7, taches = $8, accord_texte = $9, date_effet = now()
         where campagne_id = $1 and numero = 1 and statut = 'draft'`,
@@ -585,8 +733,9 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
   app.post<{ Params: { id: string }; Body: { etat: string } }>('/api/campagnes/:id/etat', {
     schema: { params: avecId, body: corps({ etat: { enum: M.ETATS_CAMPAGNE } }) },
   }, async (req) => {
-    const moi = await exiger(req, 'responsable', 'campagne');
+    const moi = await exiger(req, undefined, 'campagne');
     await ecrire(async (t) => {
+      await autoriserGestionCampagne(t, moi, req.params.id);
       const { rows: [camp] } = await t.query('select etat, titre from campagnes where id = $1 and espace_id = $2 for update', [req.params.id, moi.espaceId]);
       if (!camp) throw new Refus(404, 'Cette campagne n\'existe pas.');
       const vers = M.verifierTransitionCampagne(camp.etat, req.body.etat);
@@ -609,13 +758,14 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
       textesRelus: { type: 'boolean' }, accordTexte: texte(5000, 0), motif: texte(500), dateEffet: texte(40), effectiveFrom: texte(40),
     }, ['titre', 'description', 'langue', 'prix', 'phrases', 'textesRelus', 'accordTexte', 'motif']) },
   }, async (req, rep) => {
-    const moi = await exiger(req, 'responsable', 'campagne');
-    const dateEffet = M.verifierDateEffet(req.body.dateEffet ?? req.body.effectiveFrom);
-    const motif = req.body.motif.trim();
-    if (!motif) throw new Refus(400, 'Indiquez le motif de la nouvelle version.');
-    const c = M.creerCampagne({ ...req.body, accordTexte: M.verifierTexteAccord(req.body.accordTexte) }, { id: req.params.id, maintenant: new Date().toISOString() });
+    const moi = await exiger(req, undefined, 'campagne');
     const id = randomUUID();
     await ecrire(async (t) => {
+      await autoriserGestionCampagne(t, moi, req.params.id);
+      const dateEffet = M.verifierDateEffet(req.body.dateEffet ?? req.body.effectiveFrom);
+      const motif = req.body.motif.trim();
+      if (!motif) throw new Refus(400, 'Indiquez le motif de la nouvelle version.');
+      const c = M.creerCampagne({ ...req.body, accordTexte: M.verifierTexteAccord(req.body.accordTexte) }, { id: req.params.id, maintenant: new Date().toISOString() });
       const { rows: [camp] } = await t.query('select etat, titre from campagnes where id = $1 and espace_id = $2 for update', [req.params.id, moi.espaceId]);
       if (!camp) throw new Refus(404, 'Cette campagne n\'existe pas.');
       if (!['open', 'paused'].includes(camp.etat)) throw new Refus(409, 'Une nouvelle version s\'ajoute à une campagne ouverte ou en pause.');
@@ -651,6 +801,153 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
     return { ok: true };
   });
 
+  // ---------- Gestionnaires mandatés, commanditaires et accès aux résultats ----------
+  app.post<{ Params: { id: string }; Body: { membreId: string; perimetre?: string; expireLe?: string } }>('/api/campagnes/:id/gestionnaires', {
+    schema: { params: avecId, body: corps({ membreId: texte(100), perimetre: texte(100), expireLe: texte(40) }, ['membreId']) },
+  }, async (req, rep) => {
+    const moi = await exiger(req, 'responsable', 'campagne');
+    const expireLe = req.body.expireLe ? new Date(req.body.expireLe) : null;
+    if (req.body.expireLe && (expireLe === null || Number.isNaN(expireLe.getTime()) || expireLe.getTime() <= Date.now())) {
+      throw new Refus(400, 'La fin du mandat doit être une date future.');
+    }
+    const id = await ecrire(async (c) => {
+      const { rows: [camp] } = await c.query('select id, titre from campagnes where id = $1 and espace_id = $2 for update', [req.params.id, moi.espaceId]);
+      if (!camp) throw new Refus(404, 'Cette campagne n\'existe pas.');
+      const { rows: [m] } = await c.query(`select m.id, m.nom from membres m join appartenances a on a.membre_id = m.id
+        where m.id = $1 and a.espace_id = $2 and m.desactive_le is null`, [req.body.membreId, moi.espaceId]);
+      if (!m) throw new Refus(400, 'Ce gestionnaire n\'appartient pas à cet espace.');
+      const { rowCount } = await c.query(`select 1 from gestionnaires_campagne
+        where campagne_id = $1 and membre_id = $2 and revoque_le is null and (expire_le is null or expire_le > now())`, [camp.id, m.id]);
+      if (rowCount) throw new Refus(409, 'Ce gestionnaire a déjà un mandat actif pour cette campagne.');
+      const { rows: [g] } = await c.query(`insert into gestionnaires_campagne (campagne_id, membre_id, perimetre, mandat_par, expire_le)
+        values ($1, $2, $3, $4, $5) returning id`,
+      [camp.id, m.id, (req.body.perimetre || 'campagne').trim() || 'campagne', moi.id, expireLe ? expireLe.toISOString() : null]);
+      await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'campagne.gestionnaire_mandate', ressource: `campagne:${camp.id}`,
+        details: { campagne: camp.titre, membre: m.nom } });
+      return g.id;
+    });
+    return rep.code(201).send({ id });
+  });
+  app.delete<{ Params: { id: string; gestionnaireId: string } }>('/api/campagnes/:id/gestionnaires/:gestionnaireId', {
+    schema: { params: { type: 'object', required: ['id', 'gestionnaireId'], properties: { id: UUID, gestionnaireId: UUID } } },
+  }, async (req) => {
+    const moi = await exiger(req, 'responsable', 'campagne');
+    await ecrire(async (c) => {
+      const { rows: [camp] } = await c.query('select id, titre from campagnes where id = $1 and espace_id = $2 for update', [req.params.id, moi.espaceId]);
+      if (!camp) throw new Refus(404, 'Cette campagne n\'existe pas.');
+      const { rows: [g] } = await c.query(`update gestionnaires_campagne set revoque_le = now(), revoque_par = $3
+        where id = $1 and campagne_id = $2 and revoque_le is null returning id, membre_id`, [req.params.gestionnaireId, camp.id, moi.id]);
+      if (!g) throw new Refus(404, 'Ce mandat n\'existe pas ou n\'est plus actif.');
+      await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'campagne.gestionnaire_revoque', ressource: `campagne:${camp.id}`,
+        details: { campagne: camp.titre, mandat: g.id } });
+    });
+    return { ok: true };
+  });
+
+  app.post<{ Params: { id: string }; Body: { nom: string; type?: string; role?: string; montantEngage?: number; devise?: string; contact?: string; membreId?: string; espaceId?: string } }>('/api/campagnes/:id/commanditaires', {
+    schema: { params: avecId, body: corps({
+      nom: texte(120), type: { enum: ['espace', 'organisation', 'personne'] }, role: { enum: ['financeur', 'porteur_de_besoin', 'les_deux'] },
+      montantEngage: { type: 'integer', minimum: 0, maximum: 1_000_000_000 }, devise: texte(20), contact: texte(200),
+      membreId: texte(100), espaceId: UUID,
+    }, ['nom']) },
+  }, async (req, rep) => {
+    const moi = await exiger(req, undefined, 'campagne');
+    const nom = req.body.nom.trim();
+    if (!nom) throw new Refus(400, 'Écrivez le nom du commanditaire.');
+    if (req.body.montantEngage !== undefined && !req.body.devise?.trim()) throw new Refus(400, 'Indiquez la devise du montant engagé.');
+    const resultat = await ecrire(async (c) => {
+      const camp = await autoriserGestionCampagne(c, moi, req.params.id);
+      if (req.body.membreId) {
+        const { rowCount } = await c.query('select 1 from membres where id = $1 and desactive_le is null', [req.body.membreId]);
+        if (!rowCount) throw new Refus(400, 'Ce commanditaire ne correspond à aucun compte actif.');
+      }
+      if (req.body.espaceId) {
+        const { rowCount } = await c.query('select 1 from espaces where id = $1', [req.body.espaceId]);
+        if (!rowCount) throw new Refus(400, 'Cet espace commanditaire n\'existe pas.');
+      }
+      const type = req.body.type ?? (req.body.espaceId ? 'espace' : req.body.membreId ? 'personne' : 'organisation');
+      const role = req.body.role ?? 'financeur';
+      const { rows: [co] } = await c.query(`insert into commanditaires (type, nom, contact_ref, membre_id, espace_id)
+        values ($1, $2, $3, $4, $5) returning id`,
+      [type, nom, req.body.contact?.trim() || null, req.body.membreId || null, req.body.espaceId || null]);
+      const { rows: [cc] } = await c.query(`insert into campagne_commanditaires (campagne_id, commanditaire_id, role, montant_engage, devise, conditions_ref, ajoute_par)
+        values ($1, $2, $3, $4, $5, $6, $7) returning id`,
+      [camp.id, co.id, role, req.body.montantEngage ?? null, req.body.devise?.trim() || null, null, moi.id]);
+      await tracer(c, { espaceId: camp.espace_id, acteurId: moi.id, action: 'campagne.commanditaire_ajoute', ressource: `campagne:${camp.id}`,
+        details: { campagne: camp.titre, commanditaire: nom, role } });
+      return { id: cc.id, commanditaireId: co.id };
+    });
+    return rep.code(201).send(resultat);
+  });
+
+  app.post<{ Params: { id: string }; Body: { beneficiaireType: 'membre' | 'espace'; beneficiaireId: string; permissions?: string[]; expireLe: string; motif: string } }>('/api/campagnes/:id/acces', {
+    schema: { params: avecId, body: corps({
+      beneficiaireType: { enum: ['membre', 'espace'] }, beneficiaireId: texte(100),
+      permissions: { type: 'array', minItems: 1, maxItems: 3, items: { enum: ['soumissions', 'resultats', 'exports'] } },
+      expireLe: texte(40), motif: texte(500),
+    }, ['beneficiaireType', 'beneficiaireId', 'expireLe', 'motif']) },
+  }, async (req, rep) => {
+    const moi = await exiger(req, 'responsable', 'campagne');
+    const expireLe = new Date(req.body.expireLe);
+    if (Number.isNaN(expireLe.getTime()) || expireLe.getTime() <= Date.now()) throw new Refus(400, 'La fin de l\'autorisation doit être une date future.');
+    const motif = req.body.motif.trim();
+    if (!motif) throw new Refus(400, 'Indiquez la raison de l\'autorisation.');
+    const permissions = [...new Set(req.body.permissions ?? ['resultats'])];
+    const id = await ecrire(async (c) => {
+      const { rows: [camp] } = await c.query('select id, titre from campagnes where id = $1 and espace_id = $2 for update', [req.params.id, moi.espaceId]);
+      if (!camp) throw new Refus(404, 'Cette campagne n\'existe pas.');
+      let beneficiaireMembreId: string | null = null;
+      let beneficiaireEspaceId: string | null = null;
+      if (req.body.beneficiaireType === 'membre') {
+        const { rowCount } = await c.query('select 1 from membres where id = $1 and desactive_le is null', [req.body.beneficiaireId]);
+        if (!rowCount) throw new Refus(400, 'Ce bénéficiaire ne correspond à aucun compte actif.');
+        beneficiaireMembreId = req.body.beneficiaireId;
+      } else {
+        if (!UUID_RE.test(req.body.beneficiaireId)) throw new Refus(400, 'Cet espace bénéficiaire est invalide.');
+        const { rowCount } = await c.query('select 1 from espaces where id = $1', [req.body.beneficiaireId]);
+        if (!rowCount) throw new Refus(400, 'Cet espace bénéficiaire n\'existe pas.');
+        beneficiaireEspaceId = req.body.beneficiaireId;
+      }
+      const { rows: [a] } = await c.query(`insert into autorisations_acces
+          (campagne_id, beneficiaire_type, beneficiaire_membre_id, beneficiaire_espace_id, permissions, accorde_par, expire_le, motif)
+        values ($1, $2, $3, $4, $5, $6, $7, $8) returning id`,
+      [camp.id, req.body.beneficiaireType, beneficiaireMembreId, beneficiaireEspaceId, permissions, moi.id, expireLe.toISOString(), motif]);
+      await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'campagne.acces_accorde', ressource: `campagne:${camp.id}`,
+        details: { campagne: camp.titre, beneficiaire: req.body.beneficiaireType, permissions: permissions.join(','), expireLe: expireLe.toISOString() } });
+      return a.id;
+    });
+    return rep.code(201).send({ id });
+  });
+  app.delete<{ Params: { id: string; accesId: string } }>('/api/campagnes/:id/acces/:accesId', {
+    schema: { params: { type: 'object', required: ['id', 'accesId'], properties: { id: UUID, accesId: UUID } } },
+  }, async (req) => {
+    const moi = await exiger(req, 'responsable', 'campagne');
+    await ecrire(async (c) => {
+      const { rows: [camp] } = await c.query('select id, titre from campagnes where id = $1 and espace_id = $2 for update', [req.params.id, moi.espaceId]);
+      if (!camp) throw new Refus(404, 'Cette campagne n\'existe pas.');
+      const { rows: [a] } = await c.query(`update autorisations_acces set revoque_le = now(), revoque_par = $3
+        where id = $1 and campagne_id = $2 and revoque_le is null returning id`, [req.params.accesId, camp.id, moi.id]);
+      if (!a) throw new Refus(404, 'Cette autorisation n\'existe pas ou n\'est plus active.');
+      await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'campagne.acces_revoque', ressource: `campagne:${camp.id}`,
+        details: { campagne: camp.titre, autorisation: a.id } });
+    });
+    return { ok: true };
+  });
+
+  // L'accès aux résultats exige le rôle de responsable de l'espace ou une autorisation explicite,
+  // vérifiée en base à chaque demande (une révocation ou une expiration agit immédiatement).
+  app.get<{ Params: { id: string } }>('/api/campagnes/:id/resultats', { schema: { params: avecId } }, async (req) => {
+    const moi = await exiger(req, undefined, 'lecture');
+    const camp = await autoriserResultats(base, moi, req.params.id, 'resultats');
+    const { rows } = await base.query(`select e.id, e.campagne_id as "campagneId", e.tache_id as "tacheId", e.statut,
+        r.numero as "revisionNumero", r.decide_le as "decideLe", e.prix, e.devise, e.duree_ms as "dureeMs", e.sha256,
+        'Contributeur ' || left(md5(e.contributeur_id), 4) as contributeur
+      from elements e join revisions r on r.id = e.revision_courante_id
+      where e.campagne_id = $1 and e.statut = 'accepte' and e.retire_le is null
+      order by r.decide_le, e.id`, [req.params.id]);
+    return { campagne: { id: camp.id, titre: camp.titre, etat: camp.etat }, elements: rows };
+  });
+
   // Le responsable affecte un reviewer aux voix en attente de sa campagne, une par une révision.
   app.post<{ Params: { id: string }; Body: { reviewerId: string } }>('/api/campagnes/:id/reviewers', {
     schema: { params: avecId, body: corps({ reviewerId: texte(100) }) },
@@ -658,7 +955,10 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
     const moi = await exiger(req, 'responsable', 'affectation');
     const { rows: [camp] } = await base.query('select cree_par from campagnes where id = $1 and espace_id = $2', [req.params.id, moi.espaceId]);
     if (!camp) throw new Refus(404, 'Cette campagne n\'existe pas.');
-    if (camp.cree_par === req.body.reviewerId) throw new Refus(403, 'Le gestionnaire de la campagne ne peut pas être reviewer de sa campagne.');
+    if (camp.cree_par === req.body.reviewerId || await estGestionnaireCampagne(base, req.params.id, req.body.reviewerId, moi.espaceId)
+      || await estCommanditaireMembre(base, req.params.id, req.body.reviewerId)) {
+      throw new Refus(403, 'Le gestionnaire de la campagne ou un commanditaire ne peut pas être reviewer de sa campagne.');
+    }
     const { rows: [rev] } = await base.query(`select m.id, m.nom from membres m join appartenances a on a.membre_id = m.id
       where m.id = $1 and a.espace_id = $2 and a.role = 'reviewer' and m.desactive_le is null`, [req.body.reviewerId, moi.espaceId]);
     if (!rev) throw new Refus(400, 'Cette personne n\'est pas reviewer dans cet espace.');
@@ -666,7 +966,10 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
       // Le verrou sur la campagne sérialise deux affectations simultanées.
       const { rows: [campagne] } = await c.query('select cree_par, titre from campagnes where id = $1 and espace_id = $2 for update', [req.params.id, moi.espaceId]);
       if (!campagne) throw new Refus(404, 'Cette campagne n\'existe pas.');
-      if (campagne.cree_par === req.body.reviewerId) throw new Refus(403, 'Le gestionnaire de la campagne ne peut pas être reviewer de sa campagne.');
+      if (campagne.cree_par === req.body.reviewerId || await estGestionnaireCampagne(c, req.params.id, req.body.reviewerId, moi.espaceId)
+        || await estCommanditaireMembre(c, req.params.id, req.body.reviewerId)) {
+        throw new Refus(403, 'Le gestionnaire de la campagne ou un commanditaire ne peut pas être reviewer de sa campagne.');
+      }
       const { rows } = await c.query(`select r.id as revision_id
         from elements e join revisions r on r.id = e.revision_courante_id
         where e.campagne_id = $1 and e.retire_le is null and r.fichier_efface_le is null and r.statut = 'envoye'
@@ -742,6 +1045,7 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
     const moi = await exiger(req, 'contributeur', 'accord');
     await ecrire(async (c) => {
       const { rows: [camp] } = await c.query('select titre from campagnes where id = $1 and espace_id = $2', [req.params.id, moi.espaceId]);
+      if (!camp) throw new Refus(404, 'Cette campagne n\'existe pas.');
       const { rowCount } = await c.query('update accords set retire_le = now() where campagne_id = $1 and contributeur_id = $2 and retire_le is null', [req.params.id, moi.id]);
       if (!rowCount) throw new Refus(404, 'Vous n\'avez pas d\'accord actif pour cette campagne.');
       const { rowCount: voixRetirees } = await c.query('update elements set retire_le = now() where campagne_id = $1 and contributeur_id = $2 and retire_le is null', [req.params.id, moi.id]);
@@ -754,14 +1058,13 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
 
   // L'export est préparé dans le navigateur du responsable ; le serveur en garde la trace.
   app.post<{ Params: { id: string } }>('/api/campagnes/:id/export', { schema: { params: avecId } }, async (req) => {
-    const moi = await exiger(req, 'responsable', 'lecture');
+    const moi = await exiger(req, undefined, 'lecture');
     const enregistrements = await ecrire(async (c) => {
-      const { rows: [camp] } = await c.query('select titre from campagnes where id = $1 and espace_id = $2 for share', [req.params.id, moi.espaceId]);
-      if (!camp) throw new Refus(404, 'Cette campagne n\'existe pas.');
+      const camp = await autoriserResultats(c, moi, req.params.id, 'exports');
       const { rows: [{ nombre }] } = await c.query(`select count(*)::int as nombre from elements
         where campagne_id = $1 and statut = 'accepte' and retire_le is null`, [req.params.id]);
       if (!nombre) throw new Refus(409, 'Aucun enregistrement accepté à exporter.');
-      await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'export.effectue', ressource: `campagne:${req.params.id}`,
+      await tracer(c, { espaceId: camp.espace_id, acteurId: moi.id, action: 'export.effectue', ressource: `campagne:${req.params.id}`,
         details: { campagne: camp.titre, enregistrements: nombre } });
       return nombre;
     });
@@ -779,8 +1082,10 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
     const { campagne, tache, dureeMs, cretes } = req.query;
     const format = Buffer.isBuffer(req.body) && formatAudio(req.body);
     if (!format) throw new Refus(415, 'Ce format audio n\'est pas accepté.');
-    const deja = await base.query('select contributeur_id from elements where id = $1', [req.params.id]);
+    const deja = await base.query(`select e.contributeur_id, c.espace_id from elements e join campagnes c on c.id = e.campagne_id
+      where e.id = $1`, [req.params.id]);
     if (deja.rowCount) { // le premier envoi était passé, seule la réponse s'est perdue
+      if (deja.rows[0].espace_id !== moi.espaceId) throw new Refus(404, 'Cet enregistrement n\'existe pas.');
       if (deja.rows[0].contributeur_id === moi.id) return { ok: true };
       throw new Refus(409, 'Cet enregistrement existe déjà.');
     }
@@ -838,10 +1143,11 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
     const { dureeMs, cretes } = req.query;
     const format = Buffer.isBuffer(req.body) && formatAudio(req.body);
     if (!format) throw new Refus(415, 'Ce format audio n\'est pas accepté.');
-    const existante = await base.query(`select r.element_id, r.est_courante, e.contributeur_id
-      from revisions r join elements e on e.id = r.element_id where r.id = $1`, [revisionId]);
+    const existante = await base.query(`select r.element_id, r.est_courante, e.contributeur_id, c.espace_id
+      from revisions r join elements e on e.id = r.element_id join campagnes c on c.id = e.campagne_id where r.id = $1`, [revisionId]);
     if (existante.rowCount) {
       const r = existante.rows[0];
+      if (r.espace_id !== moi.espaceId) throw new Refus(404, 'Cet enregistrement n\'existe pas.');
       if (r.element_id !== elementId || r.contributeur_id !== moi.id) throw new Refus(409, 'Cette révision existe déjà.');
       if (r.est_courante) return { ok: true }; // seul l'envoi a été répété après une coupure
       throw new Refus(409, 'Cette révision a déjà été remplacée.');
@@ -951,13 +1257,17 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
   /** Relit la révision courante en la verrouillant : deux reviewers ne peuvent pas décider en même temps. */
   async function verrouiller(c: Client, id: string, moi: Membre, action: 'decider' | 'annuler') {
     const { rows: [e] } = await c.query(`select e.id, e.contributeur_id, r.id as revision_id, r.statut, r.motif, r.fichier_efface_le,
-        c.cree_par, c.titre as campagne
+        c.id as campagne_id, c.espace_id, c.cree_par, c.titre as campagne
       from elements e join revisions r on r.id = e.revision_courante_id join campagnes c on c.id = e.campagne_id
       where e.id = $1 and c.espace_id = $2 and e.retire_le is null for update of e, r`, [id, moi.espaceId]);
     if (!e) throw new Refus(404, 'Cet enregistrement n\'est plus disponible.');
     if (e.contributeur_id === moi.id) throw new Refus(403, 'Vous ne pouvez pas vérifier votre propre voix.');
     if (action === 'decider') {
-      if (moi.role === 'responsable' || e.cree_par === moi.id) throw new Refus(403, 'Le gestionnaire de la campagne ne peut pas y décider.');
+      if (moi.role === 'responsable' || e.cree_par === moi.id
+        || await estGestionnaireCampagne(c, e.campagne_id, moi.id, e.espace_id)) {
+        throw new Refus(403, 'Le gestionnaire de la campagne ne peut pas y décider.');
+      }
+      if (await estCommanditaireMembre(c, e.campagne_id, moi.id)) throw new Refus(403, 'Un commanditaire ne peut pas y décider.');
       if (moi.role !== 'reviewer') throw new Refus(403, 'Votre rôle ne permet pas cette action.');
     }
     const { rows: [aff] } = action === 'annuler' && moi.role === 'responsable'

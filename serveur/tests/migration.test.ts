@@ -58,7 +58,7 @@ test('la migration 006 des révisions conserve les voix, décisions et retraits 
     await base.query(`insert into decisions (element_id, auteur_id, resultat, motif) values
       ($1, 'u2', 'accepte', null), ($2, 'u2', 'rejete', 'Bruit de fond')`, [e1, e2]);
 
-    assert.deepEqual(await migrer(base), ['006_revisions.sql', '007_versions_regles.sql', '008_affectations_reviewers.sql', '009_audit.sql', '010_controles_audio.sql']);
+    assert.deepEqual(await migrer(base), ['006_revisions.sql', '007_versions_regles.sql', '008_affectations_reviewers.sql', '009_audit.sql', '010_controles_audio.sql', '011_workspaces.sql']);
     assert.deepEqual(await migrer(base), [], 'une migration ne se joue qu\'une fois');
 
     assert.deepEqual((await base.query('select count(*)::int as n from contributions')).rows[0], { n: 3 });
@@ -67,6 +67,11 @@ test('la migration 006 des révisions conserve les voix, décisions et retraits 
     assert.deepEqual(versions.map((v) => ({ campagneId: v.campagne_id, numero: v.numero, prix: v.prix, texte: v.accord_texte, auteur: v.auteur_id, statut: v.statut })),
       [{ campagneId: campagne, numero: 1, prix: 100, texte: texteAccord, auteur: 'u1', statut: 'draft' }],
       'chaque campagne existante reçoit sa version initiale');
+    assert.deepEqual((await base.query('select initiateur_type, initiateur_membre_id, initiateur_espace_id from campagnes')).rows,
+      [{ initiateur_type: 'plateforme', initiateur_membre_id: null, initiateur_espace_id: null }],
+      'une campagne existante est initiée par la plateforme par défaut');
+    assert.deepEqual((await base.query('select count(*)::int as n from gestionnaires_campagne')).rows[0], { n: 0 },
+      'les mandats et accès sont explicites : la migration n\'en invente pas');
     const versionId = versions[0].id;
     for (const table of ['contributions', 'elements', 'revisions', 'accords']) {
       const resultat: { rows: Array<{ n: number }> } = await base.query(`select count(*)::int as n from ${table} where version_id is distinct from $1`, [versionId]);
