@@ -144,6 +144,9 @@ test('la page est servie avec sa protection, et le reste du dépôt n\'est pas e
   const page = await app.inject('/');
   assert.match(page.body, /js\/app\.js/);
   assert.match(String(page.headers['content-security-policy']), /default-src 'self'/);
+  assert.match(String(page.headers['content-security-policy']), /font-src 'self'/);
+  assert.doesNotMatch(String(page.headers['content-security-policy']), /fonts\.googleapis|fonts\.gstatic/);
+  assert.doesNotMatch(page.body, /fonts\.googleapis|fonts\.gstatic/);
   assert.equal(page.headers['x-content-type-options'], 'nosniff');
   assert.equal(page.headers['x-frame-options'], 'DENY');
   assert.equal(page.headers['referrer-policy'], 'no-referrer');
@@ -153,6 +156,20 @@ test('la page est servie avec sa protection, et le reste du dépôt n\'est pas e
   assert.equal(page.headers['cache-control'], 'no-cache');
   for (const f of ['/tests/parcours.cjs', '/package.json', '/js/../serve.js', '/.env']) assert.equal((await app.inject(f)).statusCode, 404, f);
   assert.equal((await app.inject('/api/sante')).statusCode, 200);
+});
+
+test('la police Onest et sa licence sont servies avec un cache long', async () => {
+  const police = await app.inject('/police/onest.woff2');
+  assert.equal(police.statusCode, 200);
+  assert.match(String(police.headers['content-type']), /^font\/woff2/);
+  assert.equal(police.headers['cache-control'], 'public, max-age=31536000, immutable');
+  assert.equal((await app.inject({ url: '/police/onest.woff2', headers: { 'if-none-match': String(police.headers.etag) } })).statusCode, 304);
+  const licence = await app.inject('/police/OFL.txt');
+  assert.equal(licence.statusCode, 200);
+  assert.match(String(licence.headers['content-type']), /^text\/plain/);
+  assert.match(licence.body, /SIL Open Font License/);
+  assert.equal((await app.inject('/police/../index.html')).statusCode, 404);
+  assert.equal((await app.inject('/police/inconnu.woff2')).statusCode, 404);
 });
 
 test('le code d\'installation ne sert qu\'une fois', async () => {

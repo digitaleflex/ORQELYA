@@ -35,19 +35,29 @@ const corps = (properties: Record<string, object>, required = Object.keys(proper
   ({ type: 'object', additionalProperties: false, required, properties });
 const texte = (maxLength: number, minLength = 1) => ({ type: 'string', minLength, maxLength });
 
-const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; "
+const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; "
   + "media-src 'self' blob:; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+
+type Fichier = { contenu: Buffer; type: string; etag: string; cache: string };
 
 /** Seuls ces fichiers sont servis : ni les tests, ni le reste du dépôt. */
 async function chargerInterface() {
   const racine = new URL('../../interface/', import.meta.url);
-  const noms = ['index.html', 'style.css', ...(await readdir(new URL('js/', racine))).filter((f) => f.endsWith('.js')).map((f) => `js/${f}`)];
-  const fichiers = new Map<string, { contenu: Buffer; type: string; etag: string }>();
+  const noms = [
+    'index.html', 'style.css',
+    ...(await readdir(new URL('js/', racine))).filter((f) => f.endsWith('.js')).map((f) => `js/${f}`),
+    ...(await readdir(new URL('police/', racine))).filter((f) => f.endsWith('.woff2') || f === 'OFL.txt').map((f) => `police/${f}`),
+  ];
+  const fichiers = new Map<string, Fichier>();
   for (const nom of noms) {
     const contenu = await readFile(new URL(nom, racine));
-    const type = nom.endsWith('.html') ? 'text/html' : nom.endsWith('.css') ? 'text/css' : 'text/javascript';
+    const type = nom.endsWith('.html') ? 'text/html' : nom.endsWith('.css') ? 'text/css'
+      : nom.endsWith('.woff2') ? 'font/woff2' : nom.endsWith('.txt') ? 'text/plain' : 'text/javascript';
+    const police = nom.startsWith('police/');
     fichiers.set(nom === 'index.html' ? '/' : `/${nom}`, {
-      contenu, type: `${type}; charset=utf-8`, etag: `"${createHash('sha256').update(contenu).digest('hex').slice(0, 20)}"`,
+      contenu, type: type.startsWith('text/') ? `${type}; charset=utf-8` : type,
+      etag: `"${createHash('sha256').update(contenu).digest('hex').slice(0, 20)}"`,
+      cache: police ? 'public, max-age=31536000, immutable' : 'no-cache',
     });
   }
   return fichiers;
@@ -145,7 +155,7 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
   // ---------- Interface et santé ----------
   for (const [url, f] of await chargerInterface()) {
     app.get(url, async (req, rep) => {
-      rep.header('Cache-Control', 'no-cache').header('ETag', f.etag); // une mise à jour est visible dès le rechargement
+      rep.header('Cache-Control', f.cache).header('ETag', f.etag); // la page et les scripts suivent les mises à jour ; la police reste en cache long
       if (req.headers['if-none-match'] === f.etag) return rep.code(304).send();
       return rep.type(f.type).send(f.contenu);
     });

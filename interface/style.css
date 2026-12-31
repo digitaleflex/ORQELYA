@@ -1,4 +1,11 @@
 /* ORQELYA. Couleurs franches, une police, des formes découpées. Téléphone d'abord, puis ordinateur à partir de 900 px. */
+@font-face {
+  font-family: Onest;
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("police/onest.woff2") format("woff2");
+}
 :root {
   --encre: #0E1230; --doux: #565B7A; --ligne: #E1E4F0; --bord-champ: #8A90B0; --bord-bouton: #B9BFD8; --fond: #F5F6FC;
   --cobalt: #2340F0; --cobalt-fonce: #1427A8; --ciel: #DCE5FF; --mangue: #FF8A1F; --soleil: #FFC93C; --hibiscus: #FF9EC4;

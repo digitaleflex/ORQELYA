@@ -5,6 +5,7 @@ HTML, CSS et modules JavaScript, sans dépendance ni compilation. Le [serveur](.
 | Fichier | Rôle |
 | --- | --- |
 | `style.css` | Couleurs, formes et mise en page. Les couleurs sont au début du fichier |
+| `police/onest.woff2`, `police/OFL.txt` | Police Onest et sa licence, servies par l'application avec un cache long |
 | `js/app.js` | Liste des pages, adresses, navigation et démarrage |
 | `js/publiques.js` | Accueil, inscription, invitation, connexion, mot de passe oublié |
 | `js/contributeur.js` | Campagnes, accord, studio, mes voix, mes gains |
