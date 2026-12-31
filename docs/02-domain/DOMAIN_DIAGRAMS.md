@@ -1,6 +1,6 @@
 # ORQELYA — Atlas des schémas métier et du domaine
 
-**Version :** 1.2 — décisions #3 à #6 intégrées  
+**Version :** 1.3 — décisions #3 à #8 intégrées  
 **Statut :** schémas conceptuels à analyser, non destinés à être implémentés directement  
 **Référence :** [Spécification fonctionnelle du domaine](DOMAIN_SPECIFICATION.md)
 
@@ -92,10 +92,18 @@ flowchart TB
     SP["Sponsor"]
     CS["CampaignSponsor"]
     CT["CampaignTask"]
-    W -->|"1:N responsable"| C
+    CMA["CampaignManagerAssignment"]
+    CAG["CampaignAccessGrant"]
+    U -->|"1:N créateur"| C
+    W -->|"0:N initiateur"| C
+    U -->|"0:N initiateur"| C
+    W -->|"1:N (unique par campagne)"| C
     C -->|"1:N"| CT
     C -->|"1:N"| CS
     SP -->|"1:N"| CS
+    C -->|"1:N"| CMA
+    U -->|"0:N gestionnaire"| CMA
+    C -->|"1:N"| CAG
   end
   subgraph CON["Contributions, preuves et personnes"]
     CO["Contribution"]
@@ -166,6 +174,11 @@ flowchart TB
     DR["DatasetRecord"]
     DVR["DatasetVersionRecord"]
     LIC["DatasetLicense"]
+    RGRANT["RightsGrant"]
+    UREST["UsageRestriction"]
+    REVID["RightsEvidence"]
+    REVAL["RightsEvaluation"]
+    VRS["VersionRightsSnapshot"]
     REL["DatasetRelease"]
     W -->|"1:N workspace responsable"| DS
     DS -->|"1:N"| SOURCE
@@ -183,6 +196,19 @@ flowchart TB
     DV -->|"N:N via"| DVR
     DR -->|"N:N via"| DVR
     DS -->|"1:N"| LIC
+    DS -->|"0:N"| RGRANT
+    DS -->|"0:N"| UREST
+    CITEM -->|"0:N"| RGRANT
+    CITEM -->|"0:N"| UREST
+    DR -->|"0:N"| RGRANT
+    DR -->|"0:N"| UREST
+    DV -->|"0:N"| RGRANT
+    DV -->|"0:N"| UREST
+    RGRANT -->|"1:N preuves"| REVID
+    UREST -->|"0:N preuves"| REVID
+    DV -->|"1:1"| VRS
+    VRS -->|"1:N"| REVAL
+    REVAL -->|"0:N"| DR
     DV -->|"1:N"| REL
   end
   subgraph DIST["Distribution"]
@@ -196,6 +222,7 @@ flowchart TB
     REQ -->|"0:N"| GRANT
     REQ -->|"0:N"| USAGE
     REQ -->|"0:N"| EXPORT
+    REQ -->|"1:1"| REVAL
   end
   subgraph GOV["Gouvernance"]
     AUDIT["AuditEvent"]
@@ -211,11 +238,11 @@ flowchart TB
   classDef distribution fill:#FFEDD5,stroke:#EA580C,color:#7C2D12,stroke-width:1.5px
   classDef governance fill:#E2E8F0,stroke:#64748B,color:#1E293B,stroke-width:1.5px
   class U,W,M,ROLE,SUBJ identity
-  class C,SP,CS,CT campaign
+  class C,SP,CS,CT,CMA,CAG campaign
   class CO,CITEM,REV,ASSET,PROV,CONS,COV,CW,DSR,LB contribution
   class RUN,RESULT,ASSIGN,REVIEW quality
   class PAYABLE,LEDGER,BATCH,BITEM,ATTEMPT,SETTLE,RECON,REVERSAL money
-  class DS,SOURCE,DRS,TRANS,TV,TRUN,PSE,DV,DR,DVR,LIC dataset
+  class DS,SOURCE,DRS,TRANS,TV,TRUN,PSE,DV,DR,DVR,LIC,RGRANT,UREST,REVID,REVAL,VRS dataset
   class REL,REQ,REC,GRANT,USAGE,EXPORT distribution
   class AUDIT governance
 ~~~
@@ -232,6 +259,8 @@ flowchart TB
 8. **Décidé (#5) :** ConsentRecord et ConsentWithdrawal ne suppriment pas l'historique ; une version publiée contenant un enregistrement retiré n'est jamais réécrite, une nouvelle version est produite.
 9. **Décidé (#4) :** un DatasetRecord possède 1..N DatasetRecordSource append-only, chacune pointant vers un item, une révision et si pertinent un asset précis ; les transformations sont versionnées (TransformationVersion) et exécutées (TransformationRun).
 10. **Décidé (#6) :** un Payable appartient à un seul lot actif, sans fractionnement ; une PaymentAttempt cible un seul PaymentBatchItem ; un Settlement confirmé unique par item garantit l'idempotence.
+11. **Décidé (#7) :** les droits portent sur access/processing/redistribution/commercial_exploitation ; l'autorisation effective est l'intersection des droits des sources et restrictions ; VersionRightsSnapshot fige les autorisations par version ; RightsEvaluation bloque l'export si un seul record échoue.
+12. **Décidé (#8) :** une campagne a un workspace responsable unique, un créateur et un initiateur distincts, 0..N sponsors ; gestionnaires et accès aux résultats sont explicites (CampaignManagerAssignment, CampaignAccessGrant) ; le financement ne confère aucun droit.
 
 ## 3. Cycle de vie d'une campagne
 
@@ -386,10 +415,10 @@ Chaque source est immuable et rattachée à l'item, la révision et l'asset exac
 ~~~mermaid
 flowchart TD
   A["Demande de distribution"] --> B["Identifier dataset et version"]
-  B --> C["Identifier destinataire et finalité"]
-  C --> D["Vérifier provenance, consentement et licences"]
-  D --> E{"Les droits permettent-ils cet usage ?"}
-  E -->|"Non"| F["Refuser ou régulariser"]
+  B --> C["Identifier destinataire, finalité, territoire et actions demandées"]
+  C --> D["Évaluer chaque enregistrement : RightsGrant, UsageRestriction, RightsEvidence, consentement"]
+  D --> E{"Tous les enregistrements sont-ils autorisés ?"}
+  E -->|"Non (même un seul)"| F["Bloquer l'export et lister les motifs — aucune exclusion silencieuse"]
   E -->|"Oui"| G{"Mode de distribution"}
   G -->|"Privé"| H["Accès nominatif / organisationnel"]
   G -->|"Sous licence"| I["Accepter les conditions"]

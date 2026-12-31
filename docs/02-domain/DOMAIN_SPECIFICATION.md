@@ -1,6 +1,6 @@
 # ORQELYA — Spécification fonctionnelle du domaine
 
-**Version :** 1.2 — décisions #3 à #6 intégrées  
+**Version :** 1.3 — décisions #3 à #8 intégrées  
 **Statut :** spécification Data du premier MVP  
 **Vision de plateforme :** voir [Vision stratégique](../STRATEGIC_VISION.md) et [Blueprint fonctionnel](../PROJECT_BLUEPRINT.md).  
 **Schémas :** voir l'[Atlas des schémas métier](DOMAIN_DIAGRAMS.md).  
@@ -42,7 +42,9 @@ Une contribution est une enveloppe de soumission ; un élément de contribution 
 - **Administrateur de plateforme :** gouvernance globale, sécurité et configuration.
 - **Workspace Owner :** responsabilité du workspace et de ses membres.
 - **Gestionnaire de campagne :** configuration et suivi d'une campagne.
-- **Commanditaire :** finance ou exprime un besoin ; ses droits sont définis contractuellement.
+- **Initiateur :** à l'origine du besoin de campagne (ORQELYA, utilisateur ou workspace/organisation).
+- **Créateur de campagne :** compte `User` qui enregistre la campagne ; distinct de l'initiateur et du gestionnaire.
+- **Commanditaire :** finance ou exprime un besoin ; l'accès aux résultats exige une autorisation explicite et n'est pas déduit du financement.
 - **Contributeur :** soumet des données ou annotations.
 - **Personne concernée :** personne à laquelle se rapportent certaines données ; elle peut être distincte du contributeur.
 - **Reviewer :** examine les résultats automatiques et prend les décisions de revue pour lesquelles il est habilité.
@@ -54,12 +56,28 @@ Les rôles sont contextualisés. Un reviewer ne peut pas approuver sa propre con
 ## 5. Domaines et entités
 
 ### 5.1 Identité et workspaces
-\`User\`, \`Workspace\`, \`Membership\`, \`Role\`, \`Permission\`.  
+`User`, `Workspace`, `Membership`, `Role`, `Permission`.  
 Un utilisateur peut appartenir à plusieurs workspaces, avec des rôles différents dans chacun.
+Les permissions d'administration d'un workspace ne confèrent aucun droit d'exploitation ou de distribution des données ; ces droits relèvent du modèle de droits (§5.6.2).
 
 ### 5.2 Campagnes et tâches
-\`Campaign\`, \`CampaignSponsor\`, \`CampaignBudget\`, \`CampaignRule\`, \`CampaignTask\`, \`CampaignTarget\`.  
-Chaque campagne a un workspace responsable et distingue son créateur, son initiateur, ses commanditaires et son gestionnaire.
+`Campaign`, `Sponsor`, `CampaignSponsor`, `CampaignBudget`, `CampaignRule`, `CampaignTask`, `CampaignTarget`, `CampaignManagerAssignment`, `CampaignAccessGrant`.  
+Chaque campagne a un workspace responsable unique et distingue son créateur, son initiateur, ses commanditaires et son gestionnaire.
+
+#### 5.2.1 Rôles de campagne et autorisations (#8)
+
+- **Initiateur :** acteur à l'origine du besoin (`User`, `Workspace`/organisation ou plateforme ORQELYA). Il est conservé sur la campagne et peut différer du créateur.
+- **Créateur :** compte `User` qui enregistre la campagne (`createdBy`). La création n'accorde pas implicitement les rôles de gestionnaire, reviewer, sponsor ou accès aux résultats.
+- **Workspace responsable :** un seul `Workspace` obligatoire par campagne ; il administre opérationnellement la campagne, ses règles, ses accès et ses données.
+- **Gestionnaire de campagne :** `User` mandaté par le workspace responsable via `CampaignManagerAssignment` (périmètre, date d'effet, expiration éventuelle, révocation). La délégation est explicite et révocable ; elle n'est pas déduite du rôle de créateur.
+- **Sponsor / financeur :** `Sponsor` associé via `CampaignSponsor` ; plusieurs sponsors peuvent être associés à une campagne (rôles `funder`, `need_holder`, `both`). Le financement, l'initiation et l'administration sont des rôles distincts.
+- **Accès aux résultats :** tout accès d'un sponsor, d'un workspace ou d'un utilisateur aux soumissions, résultats ou exports passe par un `CampaignAccessGrant` explicite (périmètre, permissions, durée, octroi par le workspace responsable). Aucun droit d'administration, de revue, de propriété ou d'exploitation des données n'est déduit du financement.
+- **Revue :** les reviewers sont habilités et affectés séparément (voir §5.4 et #10) ; ils ne sont pas gestionnaires ni sponsors par défaut.
+
+**Scénarios.**
+
+1. *Campagne initiée par ORQELYA* — l'initiateur est la plateforme ORQELYA ; un workspace responsable (ORQELYA ou partenaire) est désigné ; un compte utilisateur crée la campagne ; un ou plusieurs gestionnaires sont mandatés ; des sponsors externes peuvent cofinancer ; leurs accès sont accordés explicitement. Le créateur et l'initiateur restent enregistrés distinctement s'ils diffèrent.
+2. *Campagne initiée par une université ou une entreprise* — l'initiateur est le représentant de l'université ou de l'entreprise (éventuellement aussi sponsor) ; le workspace responsable unique est identifié et administre la campagne ; le créateur technique peut être un autre utilisateur ; plusieurs sponsors peuvent être liés ; l'accès aux résultats est régi par `CampaignAccessGrant`, sans transfert automatique de droits du fait du financement.
 
 ### 5.3 Contributions et provenance
 `CampaignTask`, `Contribution`, `ContributionItem`, `ContributionRevision`, `ContributionAsset`, `ProvenanceRecord`, `DataSubject`, `LegalBasis`, `ConsentRecord`, `ConsentCoverage`, `ConsentWithdrawal`, `DataSubjectRequest`.  
@@ -163,7 +181,7 @@ La somme due est distincte du paiement exécuté. Les reprises doivent être ide
 **Exemple — lot de 100 paiements, 95 succès, 5 échecs.** Un `PaymentBatch` contient 100 `PaymentBatchItem` (un par payable, chacun avec sa tentative et sa clé d'idempotence). 95 tentatives réussissent et donnent 95 `Settlement` rapprochés ; 5 échouent définitivement et restent `failed` dans l'historique. Le lot est `partially_completed`. Les 5 payables en échec peuvent être replacés dans un nouveau lot avec de nouvelles tentatives ; les 95 payables réglés ne peuvent plus être réglés une seconde fois.
 
 ### 5.6 Datasets et versions
-`Dataset`, `DatasetRecord`, `DatasetRecordSource`, `Transformation`, `TransformationVersion`, `TransformationRun`, `ProvenanceStatusEvent`, `DatasetVersion`, `DatasetVersionRecord`, `DatasetRelease`, `DatasetLicense`, `RightsGrant`, `UsageRestriction`.  
+`Dataset`, `DatasetRecord`, `DatasetRecordSource`, `Transformation`, `TransformationVersion`, `TransformationRun`, `ProvenanceStatusEvent`, `DatasetVersion`, `DatasetVersionRecord`, `DatasetRelease`, `DatasetLicense`, `RightsGrant`, `UsageRestriction`, `RightsEvidence`, `RightsEvaluation`, `VersionRightsSnapshot`.  
 Un dataset a un workspace responsable unique dans le MVP, mais peut agréger des enregistrements issus de plusieurs campagnes. Chaque enregistrement conserve sa provenance et ses restrictions.
 
 #### 5.6.1 Provenance au niveau de l'enregistrement (#4)
@@ -186,8 +204,31 @@ Chaque source conserve une photographie des restrictions et droits hérités au 
 
 **Exemples.** *Collecte audio* : un `DatasetRecord` « entretien_042 » provient de deux sources — l'item audio en révision R2 (asset `interview.wav`) et l'item transcription en révision R1 (asset `transcript.json`) — combinés par `TransformationVersion` « merge-audio-transcript v1.2 », exécutée dans un `TransformationRun`. *Annotation d'images* : un `DatasetRecord` « image_042 » combine l'asset image de l'item image (révision R1) et l'item annotation JSON (révision R3) via `TransformationVersion` « join-image-annotation v2.0 ». Dans les deux cas, chaque `DatasetRecordSource` pointe vers l'item, la révision et l'asset exacts, et le run de transformation est tracé.
 
+#### 5.6.2 Droits et restrictions (#7)
+
+Les droits d'exploitation des données sont distincts des droits d'administration du workspace (`Membership`, `Permission`). Un workspace peut administrer une campagne ou un dataset sans détenir le droit de redistribuer ou d'exploiter commercialement les données. Financer une campagne ne transfère aucun de ces droits.
+
+**Actions de droits.** Quatre actions distinctes sont modélisées : `access` (consultation), `processing` (traitement, transformation, annotation, dérivation), `redistribution` (partage, publication, mise à disposition) et `commercial_exploitation` (usage commercial). Un `RightsGrant` ou une `UsageRestriction` porte sur une ou plusieurs de ces actions, avec finalité, territoire et période.
+
+**Niveaux et héritage.**
+
+| Niveau | Ce qui est vérifié |
+|---|---|
+| Source (`ContributionItem`, `ContributionRevision`, `ContributionAsset`) | `RightsGrant` obtenus à la collecte ou par licence/contrat ; `UsageRestriction` éventuelles ; `RightsEvidence`. Droits hérités par tout enregistrement dérivé. |
+| Enregistrement (`DatasetRecord`) | Droits hérités des sources via `DatasetRecordSource` + grants/restrictions propres à l'enregistrement (licence tierce, restriction donateur, etc.). |
+| Dataset | Politique et `DatasetLicense` de distribution : elles peuvent ajouter des conditions ou restreindre, jamais élargir les droits des sources. |
+| Version (`DatasetVersion`) | Évaluation complète des droits pour chaque enregistrement à la date de composition/publication ; photographie figée dans `VersionRightsSnapshot`. |
+
+**Combinaison.** L'autorisation effective d'une action est l'**intersection** des droits applicables le long de la lignée (toutes les sources et l'enregistrement), diminuée de toutes les `UsageRestriction` applicables. Une action est autorisée seulement si chaque source l'autorise, qu'aucune restriction ne l'interdit et que la preuve correspondante existe. Une combinaison contradictoire (par exemple une licence autorisant le commercial et une autre l'interdisant, ou des conditions incompatibles) produit un résultat `conflict` et un **blocage explicite** ; aucun contournement ni choix implicite n'est permis.
+
+**Durée, territoire, finalité, révocation.** Chaque grant ou restriction porte `validFrom`, `validTo`, `territories`, `purposes`, `conditions` et `status` (`draft`, `active`, `suspended`, `revoked`, `expired`). L'évaluation vérifie la date, le territoire, la finalité et les conditions. Une révocation ou une expiration bloque les usages futurs ; une version déjà publiée conserve sa photographie, mais toute nouvelle distribution réévalue les droits courants et peut déclencher suspension ou takedown selon le workflow de retrait (§5.3.2).
+
+**Preuves.** `RightsEvidence` référence contrats, licences, consentements ou bases juridiques (`evidenceType`, `reference`, `redactedSummary`, `storageRef` restreint, dates). Seule une référence ou un résumé non sensible est exposé dans les métadonnées publiques ; le document complet reste dans un stockage à accès restreint et audité.
+
+**Évaluation et blocage avant export.** `RightsEvaluation` trace une évaluation pour un ensemble d'actions demandées, une finalité, un territoire et un destinataire (le cas échéant). Pour un export de version, l'évaluation est effectuée pour **chaque `DatasetRecord`** de la version ; si **un seul** enregistrement échoue (droit manquant, restrictif, expiré, révoqué, conflit, preuve absente ou consentement retiré), l'export est **refusé en bloc** avec un rapport listant les enregistrements et motifs. Aucun enregistrement n'est omis silencieusement : une version filtrée doit être composée et publiée comme nouvelle version. `DatasetExport` ne référence qu'une `RightsEvaluation` réussie. La `VersionRightsSnapshot` associée à la version fige les autorisations appliquées lors de la publication.
+
 ### 5.7 Distribution et audit
-\`DistributionRequest\`, \`Recipient\`, \`AccessGrant\`, \`UsageGrant\`, \`DatasetExport\`, \`AuditEvent\`, \`SecurityEvent\`, \`AccessLog\`.  
+`DistributionRequest`, `Recipient`, `AccessGrant`, `UsageGrant`, `DatasetExport`, `AuditEvent`, `SecurityEvent`, `AccessLog`.  
 Toute distribution est liée à une version précise et aux droits qui l'autorisent.
 
 ## 6. Processus métier de bout en bout
@@ -207,7 +248,8 @@ Toute distribution est liée à une version précise et aux droits qui l'autoris
 
 ## 7. Invariants essentiels
 
-- Chaque campagne possède un workspace responsable.
+- Chaque campagne possède un workspace responsable unique ; créateur, initiateur, gestionnaires, sponsors et accès aux résultats sont conservés distinctement.
+- Le financement, l'initiation, l'administration, la revue et l'accès aux résultats ne se déduisent pas les uns des autres ; financer une campagne ne transfère aucun droit d'exploitation des données.
 - Chaque contribution est liée à une campagne et à exactement une tâche de cette campagne.
 - Chaque contribution contient au moins un élément ; chaque élément conserve ses révisions immuables.
 - Chaque élément, et non la contribution en bloc, porte la décision d'acceptation, l'éligibilité dataset et la rémunération.
@@ -221,7 +263,8 @@ Toute distribution est liée à une version précise et aux droits qui l'autoris
 - Un paiement ne peut pas être exécuté deux fois à cause d'une reprise technique ; un item de lot n'a qu'un seul `Settlement` confirmé.
 - Un dataset peut recevoir des enregistrements de plusieurs campagnes.
 - Chaque enregistrement est relié à au moins une source de provenance pointant vers une révision précise ; la provenance est append-only.
-- Les droits et restrictions sont contrôlés avant intégration et distribution.
+- Les droits effectifs d'un enregistrement sont l'intersection des droits de ses sources et des restrictions applicables ; un droit manquant ou un conflit bloque l'intégration et l'export.
+- Les droits et restrictions sont contrôlés avant intégration et distribution ; une version publiée fige la photographie des autorisations appliquées.
 - Une version publiée est immuable.
 - Toute action sensible est auditée.
 
@@ -263,6 +306,8 @@ Les transitions exactes, préconditions et permissions doivent être détaillée
 10. Les droits insuffisants bloquent l'intégration ou la publication.
 11. Une version publiée ne peut pas être modifiée.
 12. Les actions sensibles sont consultables dans l'audit.
+13. Une campagne conserve séparément initiateur, créateur, workspace responsable unique, sponsors et gestionnaires ; un sponsor n'accède aux résultats que par autorisation explicite.
+14. Les droits d'exploitation sont évalués par enregistrement avant export ; un droit manquant, un conflit ou un retrait bloque l'export en bloc.
 
 ## 11. Hors périmètre du MVP Data
 
@@ -270,7 +315,6 @@ Registre de modèles IA, entraînement et inférence hébergés, orchestration G
 
 ## 12. Questions à résoudre avant le schéma physique
 
-- Combinaison des licences et restrictions incompatibles.
 - Retrait, correction et takedown des enregistrements déjà publiés.
 - Cardinalités définitives et contraintes d'intégrité.
 

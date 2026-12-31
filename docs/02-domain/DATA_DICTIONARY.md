@@ -1,10 +1,10 @@
 # ORQELYA — Dictionnaire conceptuel du domaine Data
 
-**Version :** 0.2 — extrait issu des décisions #3 à #6  
+**Version :** 0.3 — extrait issu des décisions #3 à #8  
 **Statut :** dictionnaire conceptuel ; aucun type physique, clé technique ou schéma SQL n'est défini ici  
 **Références :** [Spécification fonctionnelle du domaine](DOMAIN_SPECIFICATION.md) · [Atlas des schémas métier](DOMAIN_DIAGRAMS.md)
 
-Ce dictionnaire fixe le vocabulaire des entités touchées par les décisions sur l'unité de travail, la personne concernée, la provenance des enregistrements et le paiement par lots. Les types sont conceptuels (`ID`, `texte`, `date`, `booléen`, `montant`, `référence`). Les contraintes définitives seront précisées avant le schéma relationnel.
+Ce dictionnaire fixe le vocabulaire des entités touchées par les décisions sur l'unité de travail, la personne concernée, la provenance des enregistrements, le paiement par lots, les droits et les rôles de campagne. Les types sont conceptuels (`ID`, `texte`, `date`, `booléen`, `montant`, `référence`). Les contraintes définitives seront précisées avant le schéma relationnel.
 
 ## 1. Unité de travail, contributions et révisions (#3)
 
@@ -288,7 +288,103 @@ Tentative d'exécution sur un seul `PaymentBatchItem`.
 | `PaymentReconciliation` | `id`, `settlementId`, `providerReference`, `reconciledAt`, `reconciledBy`, `status`, `differenceAmount`, `evidenceRef` | Rapprochement entre tentative, settlement et relevé de l'opérateur. |
 | `PaymentReversal` | `id`, `settlementId`, `amount`, `currency`, `reason`, `evidenceRef`, `createdAt`, `status` | Remboursement ou correction d'un règlement ; crée une écriture compensatoire sans modifier le settlement. |
 
-## 5. Cardinalités de référence
+## 5. Droits et restrictions (#7)
+
+Les droits d'exploitation des données sont distincts des permissions d'administration du workspace. Actions modélisées : `access`, `processing`, `redistribution`, `commercial_exploitation`.
+
+### 5.1 `RightsGrant`
+
+Autorisation accordée sur une source, un enregistrement, un dataset ou une version.
+
+| Champ | Type conceptuel | Description |
+|---|---|---|
+| `id` | ID | Identifiant du droit. |
+| `scopeType` | énumération | `source`, `record`, `dataset` ou `version`. |
+| `scopeId` | référence | Entité ciblée (item, révision, asset, record, dataset ou version). |
+| `holderId` | référence | Titulaire du droit. |
+| `beneficiaryId` | référence | Bénéficiaire de l'autorisation. |
+| `actions` | liste | Sous-ensemble de `access`, `processing`, `redistribution`, `commercial_exploitation`. |
+| `purposes` | liste | Finalités autorisées. |
+| `territories` | liste | Territoires autorisés. |
+| `validFrom` / `validTo` | dates | Durée de validité. |
+| `conditions` | texte / liste | Conditions (attribution, partage à l'identique, etc.). |
+| `status` | énumération | `draft`, `active`, `suspended`, `revoked`, `expired`. |
+| `revokedAt` / `revokedBy` / `revocationReason` | date / référence / texte | Révocation éventuelle. |
+| `evidenceId` | référence | `RightsEvidence` justificative (1..N). |
+
+### 5.2 `UsageRestriction`
+
+Restriction ou interdiction applicable à une source, un enregistrement, un dataset ou une version.
+
+| Champ | Type conceptuel | Description |
+|---|---|---|
+| `id` | ID | Identifiant de la restriction. |
+| `scopeType` / `scopeId` | énumération / référence | Niveau et entité ciblés. |
+| `actions` | liste | Actions restreintes ou interdites. |
+| `restriction` | texte | Nature de la restriction. |
+| `purposes` / `territories` | listes | Périmètre de la restriction. |
+| `validFrom` / `validTo` | dates | Durée de validité. |
+| `conditions` | texte / liste | Conditions associées. |
+| `reason` | texte | Motif. |
+| `status` | énumération | `active`, `suspended`, `revoked`, `expired`. |
+| `evidenceId` | référence (optionnelle) | Preuve justificative. |
+| `createdBy` | référence | Acteur ayant posé la restriction. |
+
+### 5.3 `RightsEvidence` et `DatasetLicense`
+
+| Entité | Champs conceptuels principaux | Rôle |
+|---|---|---|
+| `RightsEvidence` | `id`, `evidenceType`, `reference`, `redactedSummary`, `storageRef`, `accessRestriction`, `validFrom`, `validTo`, `createdAt` | Référence un contrat, une licence, un consentement ou une base juridique ; le document complet reste à accès restreint, seul un résumé non sensible est exposé. |
+| `DatasetLicense` | `id`, `datasetId`, `versionId` (optionnel), `licenseCode`, `termsRef`, `permittedActions`, `conditions`, `attribution`, `validFrom`, `validTo`, `evidenceId` | Licence de distribution du dataset ou d'une version ; elle ne peut jamais élargir les droits des sources. |
+
+### 5.4 `RightsEvaluation` et `VersionRightsSnapshot`
+
+| Entité | Champs conceptuels principaux | Rôle |
+|---|---|---|
+| `RightsEvaluation` | `id`, `targetType`, `targetId`, `requestedActions`, `purpose`, `territory`, `recipientId` (optionnel), `evaluatedAt`, `evaluatedBy`, `outcome` (`allowed`, `denied`, `conflict`), `reasons`, `appliedGrantIds`, `appliedRestrictionIds` | Évaluation tracée des droits pour un usage ; bloquante pour un export. |
+| `VersionRightsSnapshot` | `id`, `datasetVersionId`, `evaluatedAt`, `evaluatedBy`, `outcomeSummary`, `snapshotHash` | Photographie figée des autorisations appliquées lors de la publication d'une version ; liée aux évaluations par enregistrement. |
+
+## 6. Rôles de campagne et autorisations (#8)
+
+### 6.1 `Campaign`
+
+| Champ | Type conceptuel | Description |
+|---|---|---|
+| `id` | ID | Identifiant de la campagne. |
+| `code` | texte | Code de campagne. |
+| `title` | texte | Intitulé. |
+| `initiatorType` | énumération | `platform`, `user` ou `workspace`. |
+| `initiatorUserId` | référence (optionnelle) | Utilisateur initiateur. |
+| `initiatorWorkspaceId` | référence (optionnelle) | Workspace ou organisation initiatrice. |
+| `createdByUserId` | référence | Compte `User` créateur technique. |
+| `responsibleWorkspaceId` | référence | Workspace responsable unique, obligatoire. |
+| `status` | énumération | État de la campagne. |
+| `createdAt` | date | Date de création. |
+
+### 6.2 `CampaignManagerAssignment`
+
+Mandat explicite et révocable de gestion de campagne.
+
+| Champ | Type conceptuel | Description |
+|---|---|---|
+| `id` | ID | Identifiant du mandat. |
+| `campaignId` | référence | Campagne concernée. |
+| `userId` | référence | Gestionnaire mandaté. |
+| `scope` | texte / liste | Périmètre de gestion délégué. |
+| `assignedBy` | référence | Acteur du workspace responsable ayant mandaté. |
+| `assignedAt` | date | Début du mandat. |
+| `expiresAt` | date (optionnelle) | Fin prévue. |
+| `revokedAt` | date (optionnelle) | Révocation. |
+
+### 6.3 `Sponsor`, `CampaignSponsor`, `CampaignAccessGrant`
+
+| Entité | Champs conceptuels principaux | Rôle |
+|---|---|---|
+| `Sponsor` | `id`, `sponsorType` (`workspace`, `organization`, `person`), `name`, `contactRef` | Organisation ou personne sponsor. |
+| `CampaignSponsor` | `id`, `campaignId`, `sponsorId`, `sponsorRole` (`funder`, `need_holder`, `both`), `committedAmount`, `currency`, `conditionsRef` | Association de 0..N sponsors à une campagne. |
+| `CampaignAccessGrant` | `id`, `campaignId`, `beneficiaryType`, `beneficiaryId`, `permissions`, `scope`, `grantedBy`, `grantedAt`, `expiresAt`, `revokedAt`, `reason` | Autorisation explicite d'accès aux soumissions, résultats ou exports ; jamais déduite du financement. |
+
+## 7. Cardinalités de référence
 
 | Relation | Cardinalité |
 |---|---|
@@ -319,11 +415,20 @@ Tentative d'exécution sur un seul `PaymentBatchItem`.
 | `PaymentBatchItem` — `Settlement` | 1 — 0..1 confirmé |
 | `Settlement` — `PaymentReconciliation` | 1 — 0..N |
 | `Settlement` — `PaymentReversal` | 1 — 0..N |
+| `Campaign` — `User` (créateur) | N — 1 |
+| `Campaign` — `Workspace` (responsable) | N — 1 |
+| `Campaign` — `CampaignSponsor` | 1 — 0..N |
+| `Campaign` — `CampaignManagerAssignment` | 1 — 0..N |
+| `Campaign` — `CampaignAccessGrant` | 1 — 0..N |
+| `CampaignManagerAssignment` — `User` | N — 1 |
+| `CampaignSponsor` — `Sponsor` | N — 1 |
+| `DatasetVersion` — `VersionRightsSnapshot` | 1 — 1 |
+| `VersionRightsSnapshot` — `RightsEvaluation` | 1 — 1..N |
+| `RightsGrant` — `RightsEvidence` | 0..N — 1..N |
+| `UsageRestriction` — `RightsEvidence` | 0..N — 0..N |
 
-## 6. Hors périmètre de cet extrait
+## 8. Hors périmètre de cet extrait
 
-- La combinaison des licences et restrictions relève de l'issue #7.
-- La séparation des rôles campagne, sponsor et workspace relève de l'issue #8.
 - Le versionnement des règles de campagne, validation et rémunération relève de l'issue #9.
 - L'affectation des reviewers, les conflits d'intérêts et les recours relèvent de l'issue #10.
 - La sémantique des versions et releases de datasets relève de l'issue #11.
