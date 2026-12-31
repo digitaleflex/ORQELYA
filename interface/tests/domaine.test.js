@@ -247,4 +247,36 @@ test('l\'historique nomme les actions sensibles et résume chaque événement', 
   assert.equal(M.resumeAudit({ action: 'export.effectue', details: { campagne: 'Essai', enregistrements: 2 } }), 'Essai · 2 enregistrements');
   assert.equal(M.resumeAudit({ action: 'action.inconnue', details: { campagne: 'Essai' } }), '');
   assert.equal(M.libelleRole('responsable'), 'Responsable');
+  assert.equal(M.libelleActionAudit('reglement.enregistre'), 'Règlement noté');
+  assert.equal(M.resumeAudit({ action: 'lot.cree', details: { moyen: 'Mobile Money', devise: 'XOF', elements: 100 } }), 'Mobile Money · XOF · 100 sommes dues');
+  assert.equal(M.resumeAudit({ action: 'reglement.enregistre', details: { montant: 150, devise: 'XOF', moyen: 'Mobile Money' } }), '150 XOF · Mobile Money');
+  assert.equal(M.resumeAudit({ action: 'tentative.enregistree', details: { montant: 150, devise: 'XOF', resultat: 'inconnu' } }), '150 XOF · Résultat inconnu');
+});
+
+test('les sommes dues, lots et règlements suivent les règles de paiement', () => {
+  assert.equal(M.libelleStatutSommeDue('du'), 'À payer');
+  assert.equal(M.libelleStatutLot('partiellement_termine'), 'Partiellement terminé');
+  assert.equal(M.libelleStatutItemLot('en_attente'), 'En attente');
+  assert.equal(M.libelleStatutTentative('inconnu'), 'Résultat inconnu');
+  assert.equal(M.lotActif({ statut: 'ouvert' }), true);
+  assert.equal(M.lotActif({ statut: 'termine' }), false);
+  assert.deepEqual(M.verifierLot({ moyen: 'Mobile Money', devise: 'XOF', sommes: [{ statut: 'du', devise: 'XOF' }] }), { moyen: 'Mobile Money', devise: 'XOF' });
+  assert.throws(() => M.verifierLot({ moyen: ' ', devise: 'XOF', sommes: [{ statut: 'du', devise: 'XOF' }] }), /moyen/);
+  assert.throws(() => M.verifierLot({ moyen: 'M', devise: 'XOF', sommes: [] }), /Aucune/);
+  assert.throws(() => M.verifierLot({ moyen: 'M', devise: 'XOF', sommes: [{ statut: 'du', devise: 'USD' }] }), /devise/);
+  assert.throws(() => M.verifierLot({ moyen: 'M', devise: 'XOF', sommes: [{ statut: 'en_lot', devise: 'XOF' }] }), /déjà/);
+
+  const tentative = { id: 't1', itemId: 'i1', numero: 1, resultat: 'inconnu' };
+  const rapprochement = { id: 'r1', tentativeId: 't1', resultat: 'reussi' };
+  assert.equal(M.resultatTentative(tentative, []), 'inconnu');
+  assert.equal(M.resultatTentative(tentative, [rapprochement]), 'reussi');
+  assert.ok(M.tentativeEnAttente([tentative], []));
+  assert.equal(M.tentativeEnAttente([tentative], [rapprochement]), null);
+  assert.equal(M.derniereTentative('i1', [tentative, { ...tentative, id: 't2', numero: 2, resultat: 'echoue' }], [rapprochement]).resultatEffectif, 'echoue');
+
+  const somme = { id: 's1', montant: 150, statut: 'regle' };
+  const regs = [{ id: 'r1', sommeDueId: 's1', montantRegle: 150 }];
+  assert.equal(M.montantRegle('s1', regs, [{ reglementId: 'r1', montant: 50 }]), 100);
+  assert.equal(M.resteAPayer(somme, regs, [{ reglementId: 'r1', montant: 50 }]), 50);
+  assert.equal(M.resteAPayer({ ...somme, statut: 'annule' }, regs, []), 0);
 });

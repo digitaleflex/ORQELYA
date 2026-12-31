@@ -234,14 +234,27 @@ const phrase = (donnees, e) => M.campagneDe(donnees, e.campagneId).taches.find((
 export function gains({ donnees, moi }) {
   const miens = donnees.elements.filter((e) => e.contributeurId === moi.id);
   const n = M.compter(miens);
+  const sommes = (donnees.sommesDues || []).filter((s) => s.beneficiaireId === moi.id && s.statut !== 'annule');
+  const reglements = (donnees.reglements || []).filter((r) => r.beneficiaireId === moi.id);
+  const totalDu = sommes.length ? sommes.reduce((t, s) => t + s.montant, 0) : n.du;
+  const paye = reglements.reduce((t, r) => t + r.montantRegle - (r.corrige || 0), 0);
+  const reste = Math.max(0, totalDu - paye);
   const attendu = miens.filter((e) => e.statut === 'envoye' && !e.retireLe).reduce((t, e) => t + e.prix, 0);
   const lignes = donnees.campagnes.map((c) => ({ c, n: M.compter(miens.filter((e) => e.campagneId === c.id)) })).filter((l) => l.n.accepte);
   return [h('h1', {}, 'Mes gains'),
-    h('div', { className: 'gains' }, h('section', { className: 'bloc f-cobalt' }, h('p', { className: 'fort' }, 'Somme due'), h('p', { className: 'montant', id: 'montant' }, nombre(n.du), h('small', {}, 'FCFA')),
-      h('p', {}, `${nombre(n.accepte)} voix acceptée${n.accepte > 1 ? 's' : ''}`), motif('gains')),
+    h('div', { className: 'gains' }, h('section', { className: 'bloc f-cobalt' }, h('p', { className: 'fort' }, 'Somme due'), h('p', { className: 'montant', id: 'montant' }, nombre(totalDu), h('small', {}, 'FCFA')),
+      h('p', {}, `${nombre(n.accepte)} voix acceptée${n.accepte > 1 ? 's' : ''}${paye > 0 ? ` · déjà payé : ${fcfa(paye)}` : ''}`), motif('gains')),
     h('div', { className: 'pile' }, attendu > 0 && h('section', { className: 'bloc f-soleil' }, h('h2', { className: 'gros' }, `+ ${fcfa(attendu)} possibles`), h('p', {}, n.envoye > 1 ? `si vos ${n.envoye} voix en vérification sont acceptées.` : 'si votre voix en vérification est acceptée.')),
       carte('Par campagne', lignes.length ? h('ul', { className: 'lignes' }, lignes.map((l) => h('li', {}, h('i', { className: `trait f-${couleurDe(donnees.campagnes, l.c.id)}` }),
         h('span', { className: 'txt' }, h('b', {}, l.c.titre), h('small', {}, `${l.n.accepte} voix à ${fcfa(l.c.prix)}`)), h('b', { className: 'num' }, fcfa(l.n.du)))))
-        : h('p', { className: 'doux' }, 'Vos gains apparaîtront ici dès la première voix acceptée.')))),
-    h('p', { className: 'doux etroit' }, 'Le versement se règle avec le responsable de la campagne. ORQELYA calcule la somme, mais n\'envoie pas encore l\'argent.')];
+        : h('p', { className: 'doux' }, 'Vos gains apparaîtront ici dès la première voix acceptée.')),
+      sommes.length > 0 && carte('Sommes dues et payées', h('ul', { className: 'lignes' }, sommes.map((s) => h('li', {},
+        h('span', { className: 'txt' }, h('b', {}, fcfa(s.montant)), h('small', {}, `barème version ${s.versionNumero ?? ''} · ${M.libelleStatutSommeDue(s.statut)}`)),
+        h('b', { className: 'num' }, s.statut === 'regle' ? 'Payé' : M.libelleStatutSommeDue(s.statut))))))),
+    reglements.length > 0 && carte('Règlements reçus', h('ul', { className: 'lignes' }, reglements.map((r) => h('li', {},
+      h('span', { className: 'txt' }, h('b', {}, fcfa(r.montantRegle - (r.corrige || 0))),
+        h('small', {}, `${r.referenceExterne || 'Règlement'} · ${quelJour(r.confirmeLe)}${r.corrige ? ` · corrigé de ${fcfa(r.corrige)}` : ''}`)),
+      pastille('accepte')))))),
+    h('p', { className: 'doux etroit' }, reste > 0 ? `Reste à recevoir : ${fcfa(reste)}. Le versement se règle avec le responsable de la campagne. ORQELYA calcule la somme et note les règlements, mais n'envoie pas encore l'argent.`
+      : 'Tout est réglé. ORQELYA note les règlements, mais n\'envoie pas encore l\'argent.')];
 }

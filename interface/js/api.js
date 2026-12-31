@@ -82,5 +82,13 @@ export function ouvrirApi() {
     changerRole: (id, role) => ecrire('PATCH', `membres/${encodeURIComponent(id)}/role`, { role }),
     nouveauMotDePasse: async (id) => (await demander('POST', `membres/${encodeURIComponent(id)}/mot-de-passe`)).motDePasse,
     signalerExport: (campagneId) => ecrire('POST', `campagnes/${campagneId}/export`),
+    creerLot: async (champs) => (await ecrire('POST', 'lots', champs)).id,
+    cloreLot: (id) => ecrire('POST', `lots/${id}/clos`),
+    annulerLot: (id) => ecrire('POST', `lots/${id}/annuler`),
+    annulerItemLot: (lotId, itemId) => ecrire('POST', `lots/${lotId}/items/${itemId}/annuler`),
+    noterTentative: (lotId, itemId, champs) => ecrire('POST', `lots/${lotId}/items/${itemId}/tentatives`, champs),
+    rapprocherTentative: (lotId, itemId, champs) => ecrire('POST', `lots/${lotId}/items/${itemId}/rapprochements`, champs),
+    noterReglement: (lotId, itemId, champs) => ecrire('POST', `lots/${lotId}/items/${itemId}/reglements`, champs),
+    corrigerReglement: (reglementId, champs) => ecrire('POST', `reglements/${reglementId}/corrections`, champs),
   };
 }

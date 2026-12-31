@@ -13,7 +13,7 @@ Le moteur est l'ensemble des règles qui font avancer une voix, de la campagne �
 | Révision (fichier, empreinte et décision) | `ContributionRevision` |
 | Accord | `ConsentRecord` |
 | Décision | `ReviewDecision` |
-| Somme due (calculée, pas enregistrée) | `Payable` |
+| Somme due enregistrée (`sommes_dues`), lot, tentative, rapprochement, règlement, correction | `Payable`, `PaymentBatch`, `PaymentAttempt`, `PaymentReconciliation`, `Settlement`, `PaymentReversal` |
 
 ## L'état d'un élément et de ses révisions
 
@@ -80,6 +80,14 @@ stateDiagram-v2
 | Un fichier illisible est refusé avec un motif compréhensible | Décision du moteur, sans auteur |
 | Un contrôle ne prend jamais la décision d'accepter ou de rejeter une voix lisible | Worker et tests |
 | Un travail de contrôle interrompu par un redémarrage est repris | File durable pg-boss et reprise au démarrage |
+| Un élément accepté crée une seule somme due, avec la version exacte du barème | Colonne `sommes_dues` et index unique partiel ; API et migration |
+| Un lot regroupe des sommes dues d'un seul moyen et d'une seule devise | API et déclencheur de la base |
+| Une somme due n'est que dans un seul lot actif à la fois, sans fractionnement | Index unique partiel et verrou de transaction |
+| Une somme due n'est jamais réglée deux fois, même par deux demandes simultanées | Contraintes uniques et verrous de transaction |
+| Un paiement au résultat inconnu bloque toute nouvelle tentative, le règlement, la clôture et l'annulation jusqu'au rapprochement | API et historique des tentatives |
+| Une tentative échouée, un rapprochement, un règlement et une correction sont en ajout seul ; une correction ajoute une écriture | Déclencheurs de la base et API |
+| Les lots, tentatives, rapprochements, règlements et corrections sont tracés dans l'audit, sans preuve recopiée | API et table `audit` |
+| Le cas de 100 paiements, 95 réussis et 5 échoués est testé ; les 5 sommes en échec peuvent repartir dans un nouveau lot | Test serveur |
 
 L'écran bloque aussi la décision avant la fin de l'écoute. C'est une aide au reviewer, pas une garantie du serveur.
 
@@ -91,7 +99,7 @@ L'écran bloque aussi la décision avant la fin de l'écoute. C'est une aide au 
 | Personne concernée | Toujours le contributeur | Personne, base juridique et consentement séparés (#5) | [#23](https://github.com/digitaleflex/ORQELYA/issues/23) |
 | Rôles | Un espace, trois rôles | Plusieurs espaces, gestionnaires et commanditaires (#8) | [#33](https://github.com/digitaleflex/ORQELYA/issues/33) |
 | Recours | Aucun | Double revue et recours indépendant (#10) | [#34](https://github.com/digitaleflex/ORQELYA/issues/34) |
-| Paiement | Total dû | Lots, tentatives et règlements (#6) | [#35](https://github.com/digitaleflex/ORQELYA/issues/35) |
+| Paiement | Lots, tentatives, rapprochements et règlements notés à la main (#6, #35) | Envoi réel par Mobile Money ou banque (hors périmètre #35) | future décision |
 | Dataset | Export d'une campagne | Dataset, origine, droits et versions figées (#4, #7, #11) | [#36](https://github.com/digitaleflex/ORQELYA/issues/36), [#37](https://github.com/digitaleflex/ORQELYA/issues/37), [#38](https://github.com/digitaleflex/ORQELYA/issues/38) |
 
 Le mode du premier test efface aussi le son accepté. Un dataset complet demande donc d'abord la conservation des voix ([#30](https://github.com/digitaleflex/ORQELYA/issues/30)).

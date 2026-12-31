@@ -222,7 +222,12 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
       await base.query("select nextval('revision')");
       return resultat;
     } catch (e: any) {
-      if (e.code === '23505' && e.constraint === 'elements_un_par_phrase') throw new Refus(409, 'Cette phrase a déjà un enregistrement en cours.');
+      if (e.code === '23505') {
+        if (e.constraint === 'elements_un_par_phrase') throw new Refus(409, 'Cette phrase a déjà un enregistrement en cours.');
+        if (['sommes_dues_un_element_actif', 'lots_paiement_items_un_actif'].includes(e.constraint)) throw new Refus(409, 'Cette somme due est déjà engagée dans un lot actif.');
+        if (['reglements_un_item', 'reglements_une_somme'].includes(e.constraint)) throw new Refus(409, 'Cette somme due est déjà réglée.');
+        if (['tentatives_paiement_numero', 'tentatives_paiement_cle_idempotence_key', 'rapprochements_paiement_tentative_id_key'].includes(e.constraint)) throw new Refus(409, 'Cette tentative existe déjà. Rechargez la page.');
+      }
       if (e.code === '23514') throw new Refus(400, 'Une valeur est hors des limites autorisées.');
       throw e;
     }
@@ -489,7 +494,8 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
     const chef = moi.role === 'responsable';
     const reviewer = moi.role === 'reviewer';
     const [campagnes, etatsCampagnes, accords, elements, contributions, revisions, versions, membres, invitations, affectations, etatsAffectations, audit,
-      gestionnairesCampagne, commanditairesCampagne, autorisationsAcces, controlesAudio] = await Promise.all([
+      gestionnairesCampagne, commanditairesCampagne, autorisationsAcces, controlesAudio,
+      sommesDues, reglements, lotsPaiement, lotsPaiementItems, tentativesPaiement, rapprochementsPaiement, correctionsReglement] = await Promise.all([
       // Un brouillon ou une campagne seulement configurée reste invisible aux autres rôles.
       // Le contenu affiché est celui de la version des règles applicable maintenant.
       // Un reviewer ne voit que les campagnes où il a une affectation active.
@@ -630,6 +636,47 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
             select 1 from affectations_reviewers a where a.revision_id = e.revision_courante_id and a.reviewer_id = $3 and a.etat <> 'recused'))
             or (not $4 and e.contributeur_id = $3))
         order by c.mesure_le desc, c.id desc`, [moi.espaceId, chef, moi.id, reviewer]),
+      base.query(`select s.id, s.element_id as "elementId", s.revision_id as "revisionId", s.beneficiaire_id as "beneficiaireId",
+          m.nom as "beneficiaireNom", s.montant, s.devise, s.version_id as "versionId", v.numero as "versionNumero",
+          s.statut, s.cree_le as "creeLe", e.campagne_id as "campagneId", e.tache_id as "tacheId"
+        from sommes_dues s join elements e on e.id = s.element_id join campagnes c on c.id = e.campagne_id
+          join membres m on m.id = s.beneficiaire_id left join campagne_versions v on v.id = s.version_id
+        where c.espace_id = $1 and ($2 or (not $4 and s.beneficiaire_id = $3))
+        order by s.cree_le desc, s.id`, [moi.espaceId, chef, moi.id, reviewer]),
+      base.query(`select r.id, r.item_id as "itemId", r.somme_due_id as "sommeDueId", r.beneficiaire_id as "beneficiaireId",
+          m.nom as "beneficiaireNom", r.montant_regle as "montantRegle", r.frais, r.devise,
+          r.reference_externe as "referenceExterne", r.preuve, r.confirme_le as "confirmeLe", r.cree_par as "creePar",
+          coalesce((select sum(cr.montant)::int from corrections_reglement cr where cr.reglement_id = r.id), 0) as "corrige"
+        from reglements r join lots_paiement_items i on i.id = r.item_id join lots_paiement l on l.id = i.lot_id
+          join membres m on m.id = r.beneficiaire_id
+        where l.espace_id = $1 and ($2 or (not $4 and r.beneficiaire_id = $3))
+        order by r.confirme_le desc, r.id`, [moi.espaceId, chef, moi.id, reviewer]),
+      chef ? base.query(`select l.id, l.moyen, l.devise, l.statut, l.reference_externe as "referenceExterne",
+          l.cree_par as "creePar", m.nom as "creeParNom", l.cree_le as "creeLe", l.clos_le as "closLe"
+        from lots_paiement l left join membres m on m.id = l.cree_par
+        where l.espace_id = $1 order by l.cree_le desc, l.id`, [moi.espaceId]) : null,
+      chef ? base.query(`select i.id, i.lot_id as "lotId", i.somme_due_id as "sommeDueId", i.beneficiaire_id as "beneficiaireId",
+          m.nom as "beneficiaireNom", i.montant, i.devise, i.frais, i.statut, i.actif, i.cree_le as "creeLe",
+          s.element_id as "elementId", s.revision_id as "revisionId", e.campagne_id as "campagneId", e.tache_id as "tacheId"
+        from lots_paiement_items i join lots_paiement l on l.id = i.lot_id
+          join sommes_dues s on s.id = i.somme_due_id join elements e on e.id = s.element_id
+          join membres m on m.id = i.beneficiaire_id
+        where l.espace_id = $1 order by i.cree_le, i.id`, [moi.espaceId]) : null,
+      chef ? base.query(`select t.id, t.item_id as "itemId", t.numero, t.cle_idempotence as "cleIdempotence", t.resultat,
+          t.montant, t.devise, t.beneficiaire_id as "beneficiaireId", t.reference_externe as "referenceExterne",
+          t.preuve, t.motif, t.cree_par as "creePar", t.cree_le as "creeLe"
+        from tentatives_paiement t join lots_paiement_items i on i.id = t.item_id join lots_paiement l on l.id = i.lot_id
+        where l.espace_id = $1 order by t.item_id, t.numero`, [moi.espaceId]) : null,
+      chef ? base.query(`select r.id, r.tentative_id as "tentativeId", r.resultat, r.reference_externe as "referenceExterne",
+          r.preuve, r.cree_par as "creePar", r.cree_le as "creeLe"
+        from rapprochements_paiement r join tentatives_paiement t on t.id = r.tentative_id
+          join lots_paiement_items i on i.id = t.item_id join lots_paiement l on l.id = i.lot_id
+        where l.espace_id = $1 order by r.cree_le, r.id`, [moi.espaceId]) : null,
+      chef ? base.query(`select c.id, c.reglement_id as "reglementId", c.montant, c.devise, c.motif, c.preuve,
+          c.cree_par as "creePar", c.cree_le as "creeLe"
+        from corrections_reglement c join reglements r on r.id = c.reglement_id
+          join lots_paiement_items i on i.id = r.item_id join lots_paiement l on l.id = i.lot_id
+        where l.espace_id = $1 order by c.cree_le, c.id`, [moi.espaceId]) : null,
     ]);
     const historique = new Map<string, any[]>();
     for (const { campagneId, ...evenement } of etatsCampagnes.rows) {
@@ -676,6 +723,10 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
       affectations: affectationsAvecHistorique, membres: membres?.rows ?? [], invitations: invitations?.rows ?? [],
       gestionnaires: gestionnairesCampagne?.rows ?? [], commanditaires: commanditairesCampagne?.rows ?? [],
       autorisations: autorisationsAcces?.rows ?? [], controles: controlesAudio.rows,
+      sommesDues: sommesDues.rows, reglements: reglements.rows,
+      lotsPaiement: lotsPaiement?.rows ?? [], lotsPaiementItems: lotsPaiementItems?.rows ?? [],
+      tentativesPaiement: tentativesPaiement?.rows ?? [], rapprochementsPaiement: rapprochementsPaiement?.rows ?? [],
+      correctionsReglement: correctionsReglement?.rows ?? [],
       ...(chef && { audit: audit?.rows ?? [] }) }; // l'historique n'est envoyé qu'au responsable
   });
 
@@ -1256,8 +1307,8 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
 
   /** Relit la révision courante en la verrouillant : deux reviewers ne peuvent pas décider en même temps. */
   async function verrouiller(c: Client, id: string, moi: Membre, action: 'decider' | 'annuler') {
-    const { rows: [e] } = await c.query(`select e.id, e.contributeur_id, r.id as revision_id, r.statut, r.motif, r.fichier_efface_le,
-        c.id as campagne_id, c.espace_id, c.cree_par, c.titre as campagne
+    const { rows: [e] } = await c.query(`select e.id, e.contributeur_id, e.prix, e.devise, r.id as revision_id, r.version_id,
+        r.statut, r.motif, r.fichier_efface_le, c.id as campagne_id, c.espace_id, c.cree_par, c.titre as campagne
       from elements e join revisions r on r.id = e.revision_courante_id join campagnes c on c.id = e.campagne_id
       where e.id = $1 and c.espace_id = $2 and e.retire_le is null for update of e, r`, [id, moi.espaceId]);
     if (!e) throw new Refus(404, 'Cet enregistrement n\'est plus disponible.');
@@ -1301,6 +1352,15 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
         [e.id, statut, decision.motif || null, decision.le]);
       await c.query('insert into decisions (element_id, revision_id, auteur_id, resultat, motif) values ($1, $2, $3, $4, $5)',
         [e.id, e.revision_id, moi.id, statut, decision.motif || null]);
+      if (statut === 'accepte') {
+        // Une somme due, avec le barème exact de la révision acceptée : une seule active par élément.
+        const { rows: [somme] } = await c.query(`insert into sommes_dues (element_id, revision_id, beneficiaire_id, montant, devise, version_id)
+          values ($1, $2, $3, $4, $5, $6)
+          on conflict do nothing
+          returning id`, [e.id, e.revision_id, e.contributeur_id, e.prix, e.devise, e.version_id]);
+        if (somme) await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'somme.creee', ressource: `somme:${somme.id}`,
+          details: { campagne: e.campagne, montant: e.prix, devise: e.devise } });
+      }
       if (e.affectation.etat !== 'completed') {
         await c.query("update affectations_reviewers set etat = 'completed', terminee_le = now(), mise_a_jour_le = now() where id = $1",
           [e.affectation.id]);
@@ -1320,6 +1380,16 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
       if (e.fichier_efface_le) throw new Refus(409, 'La voix est déjà effacée. Cette décision ne peut plus être annulée.');
       const { rows: [derniere] } = await c.query('select auteur_id from decisions where revision_id = $1 order by id desc limit 1', [e.revision_id]);
       if (derniere.auteur_id !== moi.id && moi.role !== 'responsable') throw new Refus(403, 'Seul l\'auteur de la décision ou un responsable peut l\'annuler.');
+      if (e.statut === 'accepte') {
+        const { rows: [somme] } = await c.query(`select id, statut from sommes_dues
+          where element_id = $1 and statut <> 'annule' for update`, [e.id]);
+        if (somme && somme.statut !== 'du') throw new Refus(409, 'Cette somme due est déjà engagée dans un lot ou réglée.');
+        if (somme) {
+          await c.query("update sommes_dues set statut = 'annule' where id = $1", [somme.id]);
+          await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'somme.annulee', ressource: `somme:${somme.id}`,
+            details: { campagne: e.campagne, montant: e.prix, devise: e.devise } });
+        }
+      }
       await c.query("update revisions set statut = 'envoye', motif = null, decide_le = null where id = $1", [e.revision_id]);
       await c.query("update elements set statut = 'envoye', motif = null, decide_le = null where id = $1", [e.id]);
       await c.query("insert into decisions (element_id, revision_id, auteur_id, resultat) values ($1, $2, $3, 'annule')", [e.id, e.revision_id, moi.id]);
@@ -1333,6 +1403,287 @@ export async function creerApi({ config, base, comptes, voix, copies, controles 
         details: { campagne: e.campagne } });
     });
     return { ok: true };
+  });
+
+  // ---------- Sommes dues, lots et règlements (#35) ----------
+  /** Verrouille un élément de lot et sa somme due ; renvoie aussi le lot. */
+  async function verrouillerItemLot(c: Client, lotId: string, itemId: string, espaceId: string) {
+    // Toujours verrouiller le lot avant l'élément et la somme due : évite les interblocages.
+    const { rows: [lot] } = await c.query(`select id, statut, moyen, espace_id from lots_paiement
+      where id = $1 and espace_id = $2 for update`, [lotId, espaceId]);
+    if (!lot) throw new Refus(404, 'Cet élément de lot n\'existe pas.');
+    const { rows: [item] } = await c.query(`select i.id, i.lot_id, i.somme_due_id, i.beneficiaire_id, i.montant, i.devise, i.frais,
+        i.statut, i.actif, s.statut as somme_statut
+      from lots_paiement_items i join sommes_dues s on s.id = i.somme_due_id
+      where i.id = $1 and i.lot_id = $2
+      for update of i, s`, [itemId, lotId]);
+    if (!item) throw new Refus(404, 'Cet élément de lot n\'existe pas.');
+    return { ...item, lot_statut: lot.statut, moyen: lot.moyen, espace_id: lot.espace_id };
+  }
+  async function tentativeInconnue(c: Client, itemId: string) {
+    const { rows: [t] } = await c.query(`select t.id from tentatives_paiement t
+      where t.item_id = $1 and t.resultat = 'inconnu'
+        and not exists (select 1 from rapprochements_paiement r where r.tentative_id = t.id)
+      order by t.numero desc limit 1`, [itemId]);
+    return t || null;
+  }
+  async function tentativeReussie(c: Client, itemId: string) {
+    const { rows: [t] } = await c.query(`select t.id from tentatives_paiement t
+      left join rapprochements_paiement r on r.tentative_id = t.id
+      where t.item_id = $1 and coalesce(r.resultat, t.resultat) = 'reussi'
+      order by t.numero desc limit 1`, [itemId]);
+    return t || null;
+  }
+
+  app.post<{ Body: { moyen: string; devise: string; sommes?: string[]; reference?: string } }>('/api/lots', {
+    schema: {
+      body: corps({
+        moyen: texte(60), devise: texte(20), reference: texte(120),
+        sommes: { type: 'array', items: UUID, minItems: 1, maxItems: 500 },
+      }, ['moyen', 'devise']),
+    },
+  }, async (req, rep) => {
+    const moi = await exiger(req, 'responsable', 'paiement');
+    const moyen = req.body.moyen.trim();
+    const devise = req.body.devise.trim();
+    const reference = req.body.reference?.trim() || null;
+    const ids = req.body.sommes ? [...new Set(req.body.sommes)] : null;
+    const resultat = await ecrire(async (c) => {
+      const sommes = ids
+        ? (await c.query(`select s.id, s.montant, s.devise, s.beneficiaire_id, s.statut
+            from sommes_dues s join elements e on e.id = s.element_id join campagnes ca on ca.id = e.campagne_id
+            where s.id = any($1::uuid[]) and ca.espace_id = $2 order by s.id for update of s`, [ids, moi.espaceId])).rows
+        : (await c.query(`select s.id, s.montant, s.devise, s.beneficiaire_id, s.statut
+            from sommes_dues s join elements e on e.id = s.element_id join campagnes ca on ca.id = e.campagne_id
+            where ca.espace_id = $1 and s.devise = $2 and s.statut = 'du'
+            order by s.cree_le, s.id for update of s`, [moi.espaceId, devise])).rows;
+      if (ids && sommes.length !== ids.length) throw new Refus(404, 'Une somme due n\'existe pas dans cet espace.');
+      if (!ids && !sommes.length) throw new Refus(409, 'Aucune somme due à regrouper pour cette devise.');
+      try { M.verifierLot({ moyen, devise, sommes }); }
+      catch (e: any) { throw new Refus(409, e.message); }
+      const lotId = randomUUID();
+      await c.query(`insert into lots_paiement (id, espace_id, moyen, devise, reference_externe, cree_par)
+        values ($1, $2, $3, $4, $5, $6)`, [lotId, moi.espaceId, moyen, devise, reference, moi.id]);
+      for (const s of sommes) {
+        await c.query(`insert into lots_paiement_items (lot_id, somme_due_id, beneficiaire_id, montant, devise)
+          values ($1, $2, $3, $4, $5)`, [lotId, s.id, s.beneficiaire_id, s.montant, s.devise]);
+      }
+      await c.query("update sommes_dues set statut = 'en_lot' where id = any($1::uuid[])", [sommes.map((s: any) => s.id)]);
+      await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'lot.cree', ressource: `lot:${lotId}`,
+        details: { moyen, devise, elements: sommes.length } });
+      return { id: lotId, elements: sommes.length };
+    });
+    return rep.code(201).send(resultat);
+  });
+
+  app.post<{ Params: { id: string } }>('/api/lots/:id/clos', { schema: { params: avecId } }, async (req) => {
+    const moi = await exiger(req, 'responsable', 'paiement');
+    return ecrire(async (c) => {
+      const { rows: [lot] } = await c.query(`select id, moyen, devise, statut from lots_paiement
+        where id = $1 and espace_id = $2 for update`, [req.params.id, moi.espaceId]);
+      if (!lot) throw new Refus(404, 'Ce lot n\'existe pas.');
+      if (lot.statut !== 'ouvert') throw new Refus(409, 'Ce lot est déjà clôturé.');
+      const items = (await c.query(`select i.id, i.statut, s.id as somme_id, s.statut as somme_statut
+        from lots_paiement_items i join sommes_dues s on s.id = i.somme_due_id
+        where i.lot_id = $1 order by i.id for update of i, s`, [lot.id])).rows;
+      for (const item of items) {
+        if (await tentativeInconnue(c, item.id)) {
+          throw new Refus(409, 'Un paiement au résultat inconnu doit être rapproché avant de clôturer le lot.');
+        }
+        if (item.statut === 'en_attente' && await tentativeReussie(c, item.id)) {
+          throw new Refus(409, 'Une tentative réussie attend encore son règlement.');
+        }
+      }
+      let regles = 0; let echoues = 0; let annules = 0;
+      for (const item of items) {
+        if (item.statut === 'en_attente') {
+          await c.query("update lots_paiement_items set statut = 'echoue', actif = false where id = $1", [item.id]);
+          await c.query("update sommes_dues set statut = 'du' where id = $1 and statut = 'en_lot'", [item.somme_id]);
+          echoues += 1;
+        } else {
+          await c.query('update lots_paiement_items set actif = false where id = $1', [item.id]);
+          if (item.statut === 'regle') regles += 1;
+          else if (item.statut === 'annule') annules += 1;
+          else echoues += 1;
+        }
+      }
+      const statut = regles === items.length ? 'termine' : regles > 0 ? 'partiellement_termine'
+        : annules === items.length ? 'annule' : 'echoue';
+      await c.query('update lots_paiement set statut = $2, clos_le = now() where id = $1', [lot.id, statut]);
+      await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'lot.clos', ressource: `lot:${lot.id}`,
+        details: { moyen: lot.moyen, devise: lot.devise, statut, regles, echoues } });
+      return { statut };
+    });
+  });
+
+  app.post<{ Params: { id: string } }>('/api/lots/:id/annuler', { schema: { params: avecId } }, async (req) => {
+    const moi = await exiger(req, 'responsable', 'paiement');
+    return ecrire(async (c) => {
+      const { rows: [lot] } = await c.query(`select id, moyen, devise, statut from lots_paiement
+        where id = $1 and espace_id = $2 for update`, [req.params.id, moi.espaceId]);
+      if (!lot) throw new Refus(404, 'Ce lot n\'existe pas.');
+      if (lot.statut !== 'ouvert') throw new Refus(409, 'Ce lot est déjà clôturé.');
+      const items = (await c.query(`select i.id, i.statut, s.id as somme_id from lots_paiement_items i
+        join sommes_dues s on s.id = i.somme_due_id where i.lot_id = $1 for update of i, s`, [lot.id])).rows;
+      if (items.some((i: any) => i.statut === 'regle')) throw new Refus(409, 'Un lot avec un règlement ne peut pas être annulé.');
+      for (const item of items) {
+        if (await tentativeInconnue(c, item.id)) {
+          throw new Refus(409, 'Un paiement au résultat inconnu doit être rapproché avant d\'annuler le lot.');
+        }
+      }
+      await c.query("update lots_paiement_items set statut = 'annule', actif = false where lot_id = $1", [lot.id]);
+      await c.query(`update sommes_dues s set statut = 'du' from lots_paiement_items i
+        where i.somme_due_id = s.id and i.lot_id = $1 and s.statut = 'en_lot'`, [lot.id]);
+      await c.query("update lots_paiement set statut = 'annule', clos_le = now() where id = $1", [lot.id]);
+      await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'lot.annule', ressource: `lot:${lot.id}`,
+        details: { moyen: lot.moyen, devise: lot.devise, statut: 'annule' } });
+      return { statut: 'annule' };
+    });
+  });
+
+  app.post<{ Params: { id: string; itemId: string } }>('/api/lots/:id/items/:itemId/annuler', {
+    schema: { params: { type: 'object', required: ['id', 'itemId'], properties: { id: UUID, itemId: UUID } } },
+  }, async (req) => {
+    const moi = await exiger(req, 'responsable', 'paiement');
+    return ecrire(async (c) => {
+      const item = await verrouillerItemLot(c, req.params.id, req.params.itemId, moi.espaceId);
+      if (item.lot_statut !== 'ouvert') throw new Refus(409, 'Ce lot est clôturé.');
+      if (item.statut === 'regle') throw new Refus(409, 'Un élément réglé ne peut plus être annulé.');
+      if (item.statut !== 'en_attente') throw new Refus(409, 'Cet élément de lot n\'est plus en attente.');
+      if (await tentativeInconnue(c, item.id)) {
+        throw new Refus(409, 'Un paiement au résultat inconnu bloque l\'annulation jusqu\'au rapprochement.');
+      }
+      await c.query("update lots_paiement_items set statut = 'annule', actif = false where id = $1", [item.id]);
+      await c.query("update sommes_dues set statut = 'du' where id = $1 and statut = 'en_lot'", [item.somme_due_id]);
+      await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'lot.item_annule', ressource: `lot:${item.lot_id}`,
+        details: { montant: item.montant, devise: item.devise } });
+      return { ok: true };
+    });
+  });
+
+  app.post<{ Params: { id: string; itemId: string }; Body: { resultat: string; reference?: string; preuve: string; motif?: string } }>('/api/lots/:id/items/:itemId/tentatives', {
+    schema: {
+      params: { type: 'object', required: ['id', 'itemId'], properties: { id: UUID, itemId: UUID } },
+      body: corps({
+        resultat: { type: 'string', enum: M.STATUTS_TENTATIVE }, preuve: texte(500), motif: texte(500), reference: texte(120),
+      }, ['resultat', 'preuve']),
+    },
+  }, async (req, rep) => {
+    const moi = await exiger(req, 'responsable', 'paiement');
+    const resultat = await ecrire(async (c) => {
+      const item = await verrouillerItemLot(c, req.params.id, req.params.itemId, moi.espaceId);
+      if (item.lot_statut !== 'ouvert') throw new Refus(409, 'Ce lot est clôturé.');
+      if (item.statut === 'regle') throw new Refus(409, 'Cet élément est déjà réglé.');
+      if (item.statut !== 'en_attente') throw new Refus(409, 'Cet élément de lot n\'est plus en attente.');
+      if (await tentativeInconnue(c, item.id)) {
+        throw new Refus(409, 'Un paiement au résultat inconnu bloque toute nouvelle tentative jusqu\'au rapprochement.');
+      }
+      if (await tentativeReussie(c, item.id)) {
+        throw new Refus(409, 'Une tentative a déjà réussi. Notez son règlement.');
+      }
+      const { rows: [{ numero }] } = await c.query(`select coalesce(max(numero), 0) + 1 as numero
+        from tentatives_paiement where item_id = $1`, [item.id]);
+      const id = randomUUID();
+      const cle = `${item.id}:${numero}`;
+      await c.query(`insert into tentatives_paiement (id, item_id, numero, cle_idempotence, resultat, montant, devise,
+          beneficiaire_id, reference_externe, preuve, motif, cree_par)
+        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+      [id, item.id, numero, cle, req.body.resultat, item.montant, item.devise, item.beneficiaire_id,
+        req.body.reference?.trim() || null, req.body.preuve.trim(), req.body.motif?.trim() || null, moi.id]);
+      await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'tentative.enregistree', ressource: `lot:${item.lot_id}`,
+        details: { montant: item.montant, devise: item.devise, resultat: req.body.resultat } });
+      return { id, numero, cleIdempotence: cle };
+    });
+    return rep.code(201).send(resultat);
+  });
+
+  app.post<{ Params: { id: string; itemId: string }; Body: { resultat: string; reference?: string; preuve: string } }>('/api/lots/:id/items/:itemId/rapprochements', {
+    schema: {
+      params: { type: 'object', required: ['id', 'itemId'], properties: { id: UUID, itemId: UUID } },
+      body: corps({ resultat: { type: 'string', enum: ['reussi', 'echoue'] }, preuve: texte(500), reference: texte(120) }, ['resultat', 'preuve']),
+    },
+  }, async (req, rep) => {
+    const moi = await exiger(req, 'responsable', 'paiement');
+    const resultat = await ecrire(async (c) => {
+      const item = await verrouillerItemLot(c, req.params.id, req.params.itemId, moi.espaceId);
+      const inconnue = await tentativeInconnue(c, item.id);
+      if (!inconnue) throw new Refus(409, 'Aucune tentative au résultat inconnu à rapprocher.');
+      const id = randomUUID();
+      await c.query(`insert into rapprochements_paiement (id, tentative_id, resultat, reference_externe, preuve, cree_par)
+        values ($1, $2, $3, $4, $5, $6)`,
+      [id, inconnue.id, req.body.resultat, req.body.reference?.trim() || null, req.body.preuve.trim(), moi.id]);
+      await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'rapprochement.enregistre', ressource: `lot:${item.lot_id}`,
+        details: { resultat: req.body.resultat } });
+      return { id };
+    });
+    return rep.code(201).send(resultat);
+  });
+
+  app.post<{ Params: { id: string; itemId: string }; Body: { montant?: number; frais?: number; reference: string; preuve: string } }>('/api/lots/:id/items/:itemId/reglements', {
+    schema: {
+      params: { type: 'object', required: ['id', 'itemId'], properties: { id: UUID, itemId: UUID } },
+      body: corps({
+        montant: { type: 'integer', minimum: 0, maximum: 1_000_000_000 },
+        frais: { type: 'integer', minimum: 0, maximum: 1_000_000_000 },
+        reference: texte(120), preuve: texte(500),
+      }, ['reference', 'preuve']),
+    },
+  }, async (req, rep) => {
+    const moi = await exiger(req, 'responsable', 'paiement');
+    const resultat = await ecrire(async (c) => {
+      const item = await verrouillerItemLot(c, req.params.id, req.params.itemId, moi.espaceId);
+      if (item.lot_statut !== 'ouvert') throw new Refus(409, 'Ce lot est clôturé.');
+      if (item.statut === 'regle' || item.somme_statut === 'regle') throw new Refus(409, 'Cette somme due est déjà réglée.');
+      if (item.statut !== 'en_attente') throw new Refus(409, 'Cet élément de lot n\'est plus en attente.');
+      if (await tentativeInconnue(c, item.id)) {
+        throw new Refus(409, 'Un paiement au résultat inconnu bloque le règlement jusqu\'au rapprochement.');
+      }
+      if (!await tentativeReussie(c, item.id)) {
+        throw new Refus(409, 'Aucune tentative réussie ne permet de noter ce règlement.');
+      }
+      const montant = req.body.montant ?? item.montant;
+      if (montant !== item.montant) throw new Refus(400, 'Le paiement partiel n\'est pas pris en charge : réglez la somme due en une fois.');
+      const frais = req.body.frais ?? 0;
+      const id = randomUUID();
+      await c.query(`insert into reglements (id, item_id, somme_due_id, beneficiaire_id, montant_regle, frais, devise,
+          reference_externe, preuve, cree_par)
+        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+      [id, item.id, item.somme_due_id, item.beneficiaire_id, montant, frais, item.devise,
+        req.body.reference.trim(), req.body.preuve.trim(), moi.id]);
+      await c.query("update lots_paiement_items set statut = 'regle' where id = $1", [item.id]);
+      await c.query("update sommes_dues set statut = 'regle' where id = $1", [item.somme_due_id]);
+      await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'reglement.enregistre', ressource: `lot:${item.lot_id}`,
+        details: { montant, devise: item.devise, moyen: item.moyen } });
+      return { id };
+    });
+    return rep.code(201).send(resultat);
+  });
+
+  app.post<{ Params: { id: string }; Body: { montant: number; motif: string; preuve: string } }>('/api/reglements/:id/corrections', {
+    schema: {
+      params: avecId,
+      body: corps({
+        montant: { type: 'integer', minimum: 1, maximum: 1_000_000_000 }, motif: texte(500), preuve: texte(500),
+      }),
+    },
+  }, async (req, rep) => {
+    const moi = await exiger(req, 'responsable', 'paiement');
+    const resultat = await ecrire(async (c) => {
+      const { rows: [r] } = await c.query(`select r.id, r.montant_regle, r.devise, l.espace_id
+        from reglements r join lots_paiement_items i on i.id = r.item_id join lots_paiement l on l.id = i.lot_id
+        where r.id = $1 and l.espace_id = $2 for update of r`, [req.params.id, moi.espaceId]);
+      if (!r) throw new Refus(404, 'Ce règlement n\'existe pas.');
+      const { rows: [{ deja }] } = await c.query('select coalesce(sum(montant), 0)::int as deja from corrections_reglement where reglement_id = $1', [r.id]);
+      if (deja + req.body.montant > r.montant_regle) throw new Refus(400, 'La correction dépasse le montant réglé.');
+      const id = randomUUID();
+      await c.query(`insert into corrections_reglement (id, reglement_id, montant, devise, motif, preuve, cree_par)
+        values ($1, $2, $3, $4, $5, $6, $7)`,
+      [id, r.id, req.body.montant, r.devise, req.body.motif.trim(), req.body.preuve.trim(), moi.id]);
+      await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'reglement.corrige', ressource: `reglement:${r.id}`,
+        details: { montant: req.body.montant, devise: r.devise } });
+      return { id };
+    });
+    return rep.code(201).send(resultat);
   });
 
   return app;

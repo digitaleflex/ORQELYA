@@ -257,6 +257,77 @@ export function sommesDues(elements) {
   return [...parPersonne.values()].sort((a, b) => b.total - a.total);
 }
 
+// ---------- Sommes dues, lots, tentatives et règlements (#35) ----------
+export const STATUTS_SOMME_DUE = ['du', 'en_lot', 'regle', 'annule'];
+export const LIBELLES_STATUTS_SOMME_DUE = {
+  du: 'À payer', en_lot: 'Dans un lot', regle: 'Réglée', annule: 'Annulée',
+};
+export const libelleStatutSommeDue = (statut) => LIBELLES_STATUTS_SOMME_DUE[statut] || statut;
+
+export const STATUTS_LOT = ['ouvert', 'termine', 'partiellement_termine', 'echoue', 'annule'];
+export const LIBELLES_STATUTS_LOT = {
+  ouvert: 'Ouvert', termine: 'Terminé', partiellement_termine: 'Partiellement terminé', echoue: 'Échoué', annule: 'Annulé',
+};
+export const libelleStatutLot = (statut) => LIBELLES_STATUTS_LOT[statut] || statut;
+export const lotActif = (lot) => Boolean(lot) && lot.statut === 'ouvert';
+
+export const STATUTS_ITEM_LOT = ['en_attente', 'regle', 'echoue', 'annule'];
+export const LIBELLES_STATUTS_ITEM_LOT = {
+  en_attente: 'En attente', regle: 'Réglé', echoue: 'Échoué', annule: 'Annulé',
+};
+export const libelleStatutItemLot = (statut) => LIBELLES_STATUTS_ITEM_LOT[statut] || statut;
+
+export const STATUTS_TENTATIVE = ['reussi', 'echoue', 'inconnu'];
+export const LIBELLES_STATUTS_TENTATIVE = { reussi: 'Réussi', echoue: 'Échoué', inconnu: 'Résultat inconnu' };
+export const libelleStatutTentative = (statut) => LIBELLES_STATUTS_TENTATIVE[statut] || statut;
+
+/** Un lot est homogène : un seul moyen de paiement et une seule devise, au moins une somme due. */
+export function verifierLot({ moyen, devise, sommes }) {
+  if (!String(moyen || '').trim()) throw new ErreurMetier('Indiquez le moyen de paiement du lot.');
+  if (String(moyen).trim().length > 60) throw new ErreurMetier('Le moyen de paiement est trop long.');
+  if (!String(devise || '').trim()) throw new ErreurMetier('Indiquez la devise du lot.');
+  if (!sommes?.length) throw new ErreurMetier('Aucune somme due à regrouper pour cette devise.');
+  if (sommes.some((s) => s.devise !== devise)) throw new ErreurMetier('Un lot ne regroupe qu\'une seule devise.');
+  if (sommes.some((s) => s.statut !== 'du')) throw new ErreurMetier('Une somme due est déjà dans un lot ou réglée.');
+  return { moyen: String(moyen).trim(), devise: String(devise).trim() };
+}
+
+/** Rapprochement éventuel d'une tentative au résultat inconnu. */
+export const rapprochementDe = (tentativeId, rapprochements) =>
+  (rapprochements || []).find((r) => r.tentativeId === tentativeId) || null;
+
+/** Résultat effectif d'une tentative : le rapprochement tranche un résultat inconnu. */
+export function resultatTentative(tentative, rapprochements = []) {
+  if (tentative?.resultat !== 'inconnu') return tentative?.resultat;
+  return rapprochementDe(tentative.id, rapprochements)?.resultat || 'inconnu';
+}
+
+/** Une tentative inconnue non rapprochée bloque toute nouvelle tentative. */
+export const tentativeEnAttente = (tentatives = [], rapprochements = []) =>
+  (tentatives || []).find((t) => resultatTentative(t, rapprochements) === 'inconnu') || null;
+
+/** Dernière tentative effective pour un élément de lot. */
+export const derniereTentative = (itemId, tentatives = [], rapprochements = []) => {
+  const siennes = (tentatives || []).filter((t) => t.itemId === itemId).sort((a, b) => a.numero - b.numero);
+  const derniere = siennes.at(-1) || null;
+  return derniere ? { ...derniere, resultatEffectif: resultatTentative(derniere, rapprochements) } : null;
+};
+
+/** Montant net réglé pour une somme due : règlements moins corrections, sans modifier les écritures. */
+export function montantRegle(sommeDueId, reglements = [], corrections = []) {
+  const regs = (reglements || []).filter((r) => r.sommeDueId === sommeDueId);
+  const ids = new Set(regs.map((r) => r.id));
+  const regle = regs.reduce((t, r) => t + r.montantRegle, 0);
+  const corrige = (corrections || []).filter((c) => ids.has(c.reglementId)).reduce((t, c) => t + c.montant, 0);
+  return regle - corrige;
+}
+
+/** Ce qui reste dû sur une somme due, une fois les règlements et corrections comptés. */
+export function resteAPayer(somme, reglements = [], corrections = []) {
+  if (!somme || somme.statut === 'annule') return 0;
+  return Math.max(0, somme.montant - montantRegle(somme.id, reglements, corrections));
+}
+
 export function compter(elements) {
   const n = { envoye: 0, accepte: 0, rejete: 0, a_corriger: 0, du: 0 };
   for (const e of elements) {
@@ -443,11 +514,26 @@ export const LIBELLES_ACTIONS_AUDIT = {
   'decision.prise': 'Décision rendue',
   'decision.annulee': 'Décision annulée',
   'export.effectue': 'Export effectué',
+  'somme.creee': 'Somme due créée',
+  'somme.annulee': 'Somme due annulée',
+  'lot.cree': 'Lot de paiement créé',
+  'lot.clos': 'Lot de paiement clôturé',
+  'lot.annule': 'Lot de paiement annulé',
+  'lot.item_annule': 'Élément de lot annulé',
+  'tentative.enregistree': 'Tentative de paiement notée',
+  'rapprochement.enregistre': 'Rapprochement noté',
+  'reglement.enregistre': 'Règlement noté',
+  'reglement.corrige': 'Règlement corrigé',
 };
 export const libelleActionAudit = (action) => LIBELLES_ACTIONS_AUDIT[action] || action;
 
 const LIBELLES_DECISIONS = { accepte: 'Acceptée', rejete: 'Rejetée', a_corriger: 'À corriger' };
-const quantite = (n, mot) => `${n} ${mot}${n > 1 && mot !== 'voix' ? 's' : ''}`;
+const nombre = (n) => Number(n).toLocaleString('fr-FR');
+const quantite = (n, mot) => {
+  const accord = n > 1 && mot !== 'voix';
+  if (accord && mot === 'somme due') return `${n} sommes dues`;
+  return `${n} ${mot}${accord ? 's' : ''}`;
+};
 
 /** Résumé lisible d'un événement d'audit, à partir de ses seuls détails non sensibles. */
 export function resumeAudit(evenement) {
@@ -470,6 +556,16 @@ export function resumeAudit(evenement) {
     case 'decision.prise': return morceaux(campagne, LIBELLES_DECISIONS[d.resultat] || d.resultat);
     case 'export.effectue': return morceaux(campagne, quantite(d.enregistrements, 'enregistrement'));
     case 'accord.retire': return morceaux(campagne, d.voixRetirees ? quantite(d.voixRetirees, 'voix retirée') : '');
+    case 'somme.creee':
+    case 'somme.annulee': return morceaux(d.montant !== undefined ? `${nombre(d.montant)} ${d.devise || 'FCFA'}` : '', d.campagne || '');
+    case 'lot.cree': return morceaux(d.moyen, d.devise, quantite(d.elements || 0, 'somme due'));
+    case 'lot.clos':
+    case 'lot.annule': return morceaux(d.moyen, d.devise, d.statut ? libelleStatutLot(d.statut) : '');
+    case 'lot.item_annule': return morceaux(d.montant !== undefined ? `${nombre(d.montant)} ${d.devise || 'FCFA'}` : '', d.beneficiaire || '');
+    case 'tentative.enregistree': return morceaux(d.montant !== undefined ? `${nombre(d.montant)} ${d.devise || 'FCFA'}` : '', LIBELLES_STATUTS_TENTATIVE[d.resultat] || d.resultat || '');
+    case 'rapprochement.enregistre': return LIBELLES_STATUTS_TENTATIVE[d.resultat] || d.resultat || '';
+    case 'reglement.enregistre': return morceaux(d.montant !== undefined ? `${nombre(d.montant)} ${d.devise || 'FCFA'}` : '', d.moyen || '');
+    case 'reglement.corrige': return morceaux(d.montant !== undefined ? `${nombre(d.montant)} ${d.devise || 'FCFA'}` : '', 'correction');
     case 'accord.donne':
     case 'campagne.creee':
     case 'campagne.modifiee':
