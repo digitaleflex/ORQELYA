@@ -13,6 +13,7 @@ import { lireConfig } from '../src/config.ts';
 import { creerEnvoyeur } from '../src/courriel.ts';
 import { voixSurDisque } from '../src/voix.ts';
 import { corpsLisible, demarrerFauxSmtp, sujetDuCourriel, type FauxSmtp } from './faux-smtp.ts';
+import { migrationsDepuis } from './migrations.ts';
 
 const ADRESSE = process.env.BASE_TEST || 'postgres://postgres:test@127.0.0.1:55432/postgres';
 const NOM = `identite_${process.pid}`;
@@ -77,7 +78,7 @@ before(async () => {
     SMTP_URL: faux.url, SMTP_EXPEDITEUR: 'orqelya@exemple.test',
   });
   base = ouvrirBase(config.baseDeDonnees);
-  assert.equal((await migrer(base)).length, 17);
+  assert.deepEqual(await migrer(base), migrationsDepuis());
   const voix = await voixSurDisque(dossier);
   const envoyeur = creerEnvoyeur(config.smtp);
   const comptes = creerComptes(base, config, envoyeur);

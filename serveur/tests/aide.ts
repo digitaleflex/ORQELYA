@@ -16,6 +16,7 @@ import { lireConfig } from '../src/config.ts';
 import { creerControles } from '../src/controles.ts';
 import { creerCopies } from '../src/copies.ts';
 import { voixSurDisque } from '../src/voix.ts';
+import { migrationsDepuis } from './migrations.ts';
 
 export const ADRESSE = process.env.BASE_TEST || 'postgres://postgres:test@127.0.0.1:55432/postgres';
 export const NOM = `test_${process.pid}`;
@@ -184,7 +185,7 @@ before(async () => {
     COPIE_S3_URL: `http://127.0.0.1:${(s3.address() as any).port}/seau`, COPIE_S3_CLE_ID: 'id', COPIE_S3_CLE_SECRETE: 'secret', COPIE_MOT_DE_CHIFFREMENT: 'c'.repeat(40),
   });
   base = ouvrirBase(config.baseDeDonnees);
-  assert.equal((await migrer(base)).length, 17);
+  assert.deepEqual(await migrer(base), migrationsDepuis());
   assert.equal((await migrer(base)).length, 0, 'une migration ne se joue qu\'une fois');
   const voix = await voixSurDisque(dossier);
   const controles = creerControles({ base, config, voix });

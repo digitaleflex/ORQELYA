@@ -12,6 +12,7 @@ Ce journal suit une structure simple inspirée de Keep a Changelog. Dans la mesu
 
 - Pages d'ORQELYA dans `interface/` : accueil, comptes, studio d'enregistrement, poste d'écoute, gains, campagnes, sommes dues et équipe.
 - Guide du premier test pour les collaborateurs.
+- Conception du traitement des voix, du micro au dataset, dans `docs/03-architecture/TRAITEMENT_DES_VOIX.md`.
 - Serveur dans `serveur/` pour un usage réel : comptes sur invitation, rôles, retrait de l'accord, copie de secours chiffrée des voix et mise en ligne sur EFLEX.
 - Affectation des reviewers par révision, exclusion du gestionnaire de campagne et récusation pour conflit d'intérêts (#22).
 - Affectation automatique de chaque nouvelle voix au reviewer qui a le moins de voix à écouter, réglable avec `AFFECTATION_AUTOMATIQUE`.
@@ -19,6 +20,17 @@ Ce journal suit une structure simple inspirée de Keep a Changelog. Dans la mesu
 - Limites d'usage par compte et globales pour chaque action, seuil d'espace disque avant envoi, Dependabot et analyse CodeQL (#26).
 - Contrôles du son sur le serveur avec FFmpeg et pg-boss : durée, silence, volume et saturation mesurés en arrière-plan, résultats versionnés et alertes montrées au reviewer ; un fichier illisible est refusé avec un motif clair (#27).
 - Envoi SMTP facultatif réglé par variables d'environnement : vérification de l'adresse par lien valable 30 minutes, nouveau mot de passe par lien à usage unique qui ferme les autres sessions, réponse identique que l'adresse ait un compte ou non, et invitation par e-mail en gardant le lien à copier ; sans SMTP, l'application garde son fonctionnement manuel (#25). Le service d'envoi reste à choisir et à créer par l'équipe.
+
+### Modifié
+
+- Chaque voix acceptée est payée une seule fois : une seule somme active par personne et par phrase, garantie par la base. « À payer » vient des sommes réelles et baisse après un règlement (#44, #64).
+- Un refus sans reviewer (fichier illisible, son disparu ou délai dépassé) libère aussi les affectations ouvertes, et un recours ouvert garde le son jusqu'à sa décision (#64). Le reste de ce travail continue dans #45, #47 et #48.
+- La migration `018` referme ce qui restait ouvert : avis annulés, affectations et recours sans objet, sommes suspendues d'une voix retirée. Chaque changement garde son historique (#64).
+- Une transaction arrêtée par PostgreSQL à cause d'un blocage avec une autre est rejouée, trois essais au plus (#64).
+
+### Corrigé
+
+- Les tests du serveur déduisent la liste des migrations du dossier `serveur/migrations/`, et la migration `018` est testée sur une base déjà remplie (#73).
 
 ### Sécurité
 

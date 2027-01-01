@@ -6,6 +6,7 @@ Ce répertoire rassemble la documentation stratégique, produit, métier, archit
 
 - **[Ligne directrice du développement](04-delivery/LIGNE_DIRECTRICE.md) — à lire en premier pour coder : ce qui est décidé, les jalons et les issues dans l'ordre.**
 - [Pages](01-product/PAGES.md), [architecture](03-architecture/ARCHITECTURE.md), [moteur](03-architecture/MOTEUR.md) et [décisions techniques](03-architecture/DECISIONS_TECHNIQUES.md) de la première version.
+- [Traitement des voix](03-architecture/TRAITEMENT_DES_VOIX.md) — son, dates, transcription, métadonnées et suivi, du micro au dataset.
 - [Vision stratégique](STRATEGIC_VISION.md) — vision de plateforme, principes produit et premier cap Data.
 - [Blueprint fonctionnel du produit](PROJECT_BLUEPRINT.md) — acteurs, capacités collaboratives communes, MVP Data et futures verticales.
 - [Feuille de route d'expansion des ressources](RESOURCE_EXPANSION_ROADMAP.md) — phases, jalons, critères de réussite et conditions d'ajout d'une verticale.

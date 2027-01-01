@@ -18,6 +18,7 @@ import {
   audioSilence, base, campagne, changerEtat, chef, coffre, cookie, corriger, creerCampagne, derniereTrace, donnees, dossier,
   envoyer, idDe, inscrire, inviter, juge, jugeId, kofi, outils, ouvrir, traces, webm, type Personne,
 } from './aide.ts';
+import { migrationsDepuis, migrerAvant } from './migrations.ts';
 
 test('la page est servie avec sa protection, et le reste du dépôt n\'est pas exposé', async () => {
   const page = await app.inject('/');
@@ -702,12 +703,7 @@ test('la migration transforme les campagnes existantes en campagnes ouvertes', a
   const client = new pg.Client(url.href);
   await client.connect();
   try {
-    const dossierMigrations = new URL('../migrations/', import.meta.url);
-    await client.query('create table migrations (nom text primary key, jouee_le timestamptz not null default now())');
-    for (const fichier of ['001_comptes.sql', '002_collecte.sql', '003_revue_courte.sql', '004_pages.sql']) {
-      await client.query(await readFile(new URL(fichier, dossierMigrations), 'utf8'));
-      await client.query('insert into migrations (nom) values ($1)', [fichier]);
-    }
+    await migrerAvant(client, '005');
     await client.query(`insert into auth_user (id, name, email, "emailVerified", "createdAt", "updatedAt") values ('u1', 'Ancien', 'ancien@exemple.test', false, now(), now())`);
     await client.query(`insert into membres (id, nom) values ('u1', 'Ancien')`);
     await client.query(`insert into appartenances (membre_id, espace_id, role) select 'u1', id, 'responsable' from espaces limit 1`);
@@ -717,7 +713,7 @@ test('la migration transforme les campagnes existantes en campagnes ouvertes', a
   } finally { await client.end(); }
   const pool = ouvrirBase(url.href);
   try {
-    assert.deepEqual(await migrer(pool), ['005_etats_campagnes.sql', '006_revisions.sql', '007_versions_regles.sql', '008_affectations_reviewers.sql', '009_audit.sql', '010_controles_audio.sql', '011_workspaces.sql', '012_finance.sql', '013_double_revue.sql', '014_feedback.sql', '015_identite.sql', '016_affectation_automatique.sql', '017_paiements_justes.sql']);
+    assert.deepEqual(await migrer(pool), migrationsDepuis('005'));
     assert.equal((await pool.query(`select "emailVerified" from auth_user where id = 'u1'`)).rows[0].emailVerified, true,
       'un compte existant reste utilisable quand la vérification du courriel est activée');
     assert.deepEqual((await pool.query('select version, seuils->>\'saturationDb\' as saturation from versions_controles_audio')).rows,
@@ -1615,7 +1611,8 @@ test('finance : 100 paiements, 95 réussis et 5 échoués, sans double règlemen
   // Les 5 sommes en échec peuvent repartir dans un nouveau lot ; les 95 réglées non.
   const enEchec = (await base.query(`select id from sommes_dues where id = any($1::uuid[]) and statut = 'du'`, [sommes])).rows.map((r: any) => r.id);
   assert.equal(enEchec.length, 5);
-  assert.equal((await appeler(chef, 'POST', 'lots', { moyen: 'Mobile Money', devise: 'XOF', sommes: [sommes[0], sommes[1]] })).code, 409);
+  const reglees = (await base.query(`select id from sommes_dues where id = any($1::uuid[]) and statut = 'regle' limit 2`, [sommes])).rows.map((r: any) => r.id);
+  assert.equal((await appeler(chef, 'POST', 'lots', { moyen: 'Mobile Money', devise: 'XOF', sommes: reglees })).code, 409);
   const nouveau = await appeler(chef, 'POST', 'lots', { moyen: 'Virement', devise: 'XOF', sommes: enEchec });
   assert.equal(nouveau.code, 201, JSON.stringify(nouveau.corps));
   assert.equal(nouveau.corps.elements, 5);
