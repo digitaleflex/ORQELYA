@@ -61,7 +61,7 @@ Le bouton « Donner mon avis » est aussi proposé à la fin d'une campagne, dan
 ## Règles de l'interface
 
 - Le téléphone d'abord : chaque page marche à 360 pixels de large.
-- Les plateformes dont nous nous inspirons sont dans les [décisions 9 et 10](../03-architecture/DECISIONS_TECHNIQUES.md#9-plateformes-dinspiration-pour-les-parcours).
+- Les plateformes dont nous nous inspirons et l'organisation des écrans sont dans les [décisions 9 et 10](../03-architecture/DECISIONS_TECHNIQUES.md#9-plateformes-dinspiration-pour-les-parcours).
 - L'écran du studio est orange seulement quand le micro est ouvert.
 - La case de l'accord n'est jamais cochée d'avance.
 - Accepter et rejeter restent bloqués avant la fin de l'écoute.
@@ -69,11 +69,24 @@ Le bouton « Donner mon avis » est aussi proposé à la fin d'une campagne, dan
 - Chaque page prévoit quatre situations : vide, chargement, erreur et hors ligne.
 - Les textes sont courts, en français simple. La police contient les lettres du fon.
 
-## Pages à venir
+## Organisation prévue
+
+Ces changements sont décidés, mais pas encore codés. Le contributeur n'est pas concerné : son parcours reste une action à la fois.
+
+| Rôle | Écran | Ce qui change | Issue |
+|---|---|---|---|
+| Responsable, reviewer | Tous | Style plus sobre, frise d'Abomey en signature, couleur vive réservée aux actions et aux états | [#57](https://github.com/digitaleflex/ORQELYA/issues/57) |
+| Reviewer | `#a-verifier`, `#decisions` | Listes complètes, avec filtres et recherche | [#58](https://github.com/digitaleflex/ORQELYA/issues/58) |
+| Reviewer | `#ecoute/ID` | Prise et contrôles dans un bloc replié, l'écoute reste au centre | [#60](https://github.com/digitaleflex/ORQELYA/issues/60) |
+| Responsable | `#apercu` | Commence par ce qui attend une action | [#61](https://github.com/digitaleflex/ORQELYA/issues/61) |
+| Responsable | `#campagnes` | Liste par état, campagnes ouvertes d'abord | [#58](https://github.com/digitaleflex/ORQELYA/issues/58) |
+| Responsable | `#campagnes/ID/ONGLET` | Onglets Aperçu, Phrases, Voix, Revue, Règles et Activité | [#59](https://github.com/digitaleflex/ORQELYA/issues/59) |
+| Responsable | `#voix/ID` | Nouvelle page : toute l'histoire d'une voix dans un fil | [#60](https://github.com/digitaleflex/ORQELYA/issues/60) |
+| Responsable | `#sommes`, `#sommes/lots`, `#sommes/lots/ID` | Sommes, lots et suivi d'un paiement séparés | [#62](https://github.com/digitaleflex/ORQELYA/issues/62) |
+
+## Autres pages à venir
 
 | Besoin | Issue |
 |---|---|
-| Changer l'état d'une campagne | [#20](https://github.com/digitaleflex/ORQELYA/issues/20) |
-| Versionner les règles d'une campagne | [#21](https://github.com/digitaleflex/ORQELYA/issues/21) |
-| Corriger une voix à la demande du reviewer | [#19](https://github.com/digitaleflex/ORQELYA/issues/19) |
-| Recours, lots de paiement, datasets et versions | [#34](https://github.com/digitaleflex/ORQELYA/issues/34) à [#38](https://github.com/digitaleflex/ORQELYA/issues/38) |
+| Demandes d'accès, de retrait et d'effacement | [#53](https://github.com/digitaleflex/ORQELYA/issues/53) |
+| Datasets, droits d'usage, versions et livraisons | [#36](https://github.com/digitaleflex/ORQELYA/issues/36), [#37](https://github.com/digitaleflex/ORQELYA/issues/37), [#38](https://github.com/digitaleflex/ORQELYA/issues/38) |

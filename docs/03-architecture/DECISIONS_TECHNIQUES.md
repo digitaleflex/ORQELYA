@@ -4,7 +4,7 @@ La [structure du projet](../PROJECT_STRUCTURE.md#10-décisions-architecturales-�
 
 **État commun :** *proposé*, sauf mention contraire. Ces choix sont déjà appliqués dans la [PR #14](https://github.com/digitaleflex/ORQELYA/pull/14), pour que le prototype puisse être essayé. Ils deviennent officiels après l'accord du responsable principal de la maintenance, demandé dans [#18](https://github.com/digitaleflex/ORQELYA/issues/18).
 
-Les décisions 9 et 10 portent sur le produit et le design. Elles s'ajoutent aux huit demandées, et chacune indique son propre état.
+Les décisions 9 à 11 portent sur le produit, le design et les évolutions. Elles s'ajoutent aux huit demandées, et chacune indique son propre état.
 
 Pour changer une décision, ne réécrivez pas l'ancienne : marquez-la *remplacée* et ajoutez la nouvelle à la suite.
 
@@ -76,9 +76,30 @@ Pour changer une décision, ne réécrivez pas l'ancienne : marquez-la *remplac�
 
 ## 10. Organisation des écrans inspirée de GitHub
 
-- **État :** *proposé*. Giovany pense à GitHub, sans certitude. Ce point n'est pas tranché.
+- **État :** *accepté* par Giovany le 1er janvier 2027. Le rendu de chaque écran reste à valider sur capture, avant sa fusion.
 - **Contexte :** la vision d'ORQELYA applique déjà aux données le principe de la pull request. Mais GitHub s'adresse à des habitués sur ordinateur, alors que nos contributeurs enregistrent surtout au téléphone.
-- **Proposition :** s'inspirer de GitHub pour l'organisation des écrans du responsable et du reviewer : listes denses, états clairs, historique visible et [revue comme une pull request](https://docs.github.com/en/pull-requests/reference/pull-request-reviews) (approuver, demander une correction, garder chaque décision dans un fil).
-- **Ce qui ne change pas :** l'écran du contributeur reste très simple, avec une action à la fois. Les couleurs, les formes et la police restent celles de la maquette, elle-même à confirmer dans [#18](https://github.com/digitaleflex/ORQELYA/issues/18).
-- **Écarté :** reprendre l'apparence de GitHub, ou donner la même interface à tous les rôles.
-- **Conséquences si la proposition est acceptée :** seules les pages du responsable et du reviewer sont à revoir, chacune dans sa propre issue. D'ici là, aucun écran ne change.
+- **Décision :**
+  - Le responsable et le reviewer ont une organisation à la GitHub : listes denses, filtres, onglets, états clairs et [revue comme une pull request](https://docs.github.com/en/pull-requests/reference/pull-request-reviews), avec chaque décision dans un fil.
+  - Le contributeur garde un écran très simple, avec une action à la fois.
+  - Le style est professionnel et garde son identité africaine : les ondes découpées, inspirées des tentures d'Abomey. Sur les pages de travail, le motif devient une signature discrète et la couleur vive sert à agir ou à montrer un état.
+- **Ce qui reste propre à ORQELYA :** l'accord lu avant la voix, le studio qui devient orange quand le micro est ouvert, la décision bloquée avant la fin de l'écoute, l'avis indépendant en double revue, et la somme due liée à chaque voix acceptée.
+- **Écarté :** reprendre l'apparence de GitHub, donner la même interface à tous les rôles, ou changer la palette, la police et le logo.
+- **Conséquences :** les écrans changent un par un, dans [#56](https://github.com/digitaleflex/ORQELYA/issues/56), [#57](https://github.com/digitaleflex/ORQELYA/issues/57), [#58](https://github.com/digitaleflex/ORQELYA/issues/58), [#59](https://github.com/digitaleflex/ORQELYA/issues/59), [#60](https://github.com/digitaleflex/ORQELYA/issues/60), [#61](https://github.com/digitaleflex/ORQELYA/issues/61), [#62](https://github.com/digitaleflex/ORQELYA/issues/62). L'API et les règles métier ne changent pas.
+
+## 11. Évoluer sans tout refaire
+
+- **État :** *proposé*, à la demande de Giovany le 1er janvier 2027.
+- **Contexte :** ORQELYA commencera par la voix en fon, puis pourra accueillir d'autres langues, d'autres types de données et d'autres rôles. Construire tout cela maintenant alourdirait le MVP sans servir personne.
+- **Décision :** garder chaque chose à un seul endroit, et ajouter une capacité quand un premier cas réel la demande. Une règle métier va dans `interface/js/domaine.js`, un droit se vérifie sur le serveur, un écran a son fichier. On ne crée pas de moteur générique avant d'avoir deux cas réels à comparer.
+
+| Évolution | Déjà prêt | À faire le moment venu | Signal pour commencer |
+|---|---|---|---|
+| Nouvelle langue à enregistrer | La langue et les phrases sont des données de chaque version de campagne | Liste de langues normalisée, vérification des lettres dans la police, textes d'accueil qui citent le fon | Une campagne prévue dans une autre langue |
+| Nouvelle langue d'interface | Peu de choses : les textes sont dans les pages, en français | Sortir les textes dans un fichier par langue | Un partenaire qui ne lit pas le français |
+| Nouveau type de données, comme le texte ou l'image | Un élément a un type. Accords, révisions, décisions et sommes dues sont à part du fichier | Saisie, aperçu et contrôles propres au type, et une migration, car une révision exige aujourd'hui une durée de son | Un pilote accepté pour ce type |
+| Nouveau rôle | Un rôle par espace, des pages et un menu par rôle, des droits vérifiés sur le serveur | Valeur ajoutée dans la base, droits de chaque demande, pages du rôle | Un travail réel que les trois rôles ne couvrent pas |
+| Plus de volume | Travaux en arrière-plan, et aucune donnée renvoyée quand rien n'a changé | Découper la réponse de `/api/donnees` en pages | La réponse dépasse 1 Mo, ou 2 secondes au téléphone |
+
+- **Limites :** ces signaux sont une proposition de Claude, à ajuster après les premiers essais. Le tableau vient de la lecture du code, pas d'un essai avec une autre langue ou un autre type.
+- **Écarté :** microservices, système de modules à installer, ou nouvelle famille de ressources avant que le parcours des voix soit validé. La [feuille de route](../RESOURCE_EXPANSION_ROADMAP.md) ajoute une famille à la fois.
+- **Conséquences :** aucune issue n'est créée pour ces évolutions. Quand un signal apparaît, on relit ce tableau, puis on écrit l'issue.
