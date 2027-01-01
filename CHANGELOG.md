@@ -25,9 +25,10 @@ Ce journal suit une structure simple inspirée de Keep a Changelog. Dans la mesu
 
 - Chaque voix acceptée est payée une seule fois : une seule somme active par personne et par phrase, garantie par la base, même après un retrait, un nouvel accord et une nouvelle prise acceptée. « À payer » vient des sommes réelles, compte les sommes à payer et en lot, et baisse après un règlement (#44, #64).
 - L'état d'une somme due se déduit des faits à un seul endroit : un paiement réussi ou au résultat inconnu ne s'annule plus, un paiement échoué libère la somme pour un autre lot, un recours ne change pas une somme déjà réglée, une correction totale du règlement remet la somme à payer si la voix reste acceptée, et chaque changement d'état laisse une ligne dans l'historique de la somme (#44, #64).
-- Un refus sans reviewer (fichier illisible, son disparu ou délai dépassé) libère aussi les affectations ouvertes, et un recours ouvert garde le son jusqu'à sa décision (#64). Le reste de ce travail continue dans #45, #47 et #48.
+- Un refus sans reviewer (fichier illisible, son disparu ou délai dépassé) libère aussi les affectations ouvertes, et un recours ouvert garde le son jusqu'à sa décision (#64). Le reste de ce travail continue dans #45 et #47.
 - La migration `018` referme ce qui restait ouvert : avis annulés, affectations et recours sans objet, sommes suspendues d'une voix retirée. Chaque changement garde son historique (#64).
 - Une transaction arrêtée par PostgreSQL à cause d'un blocage avec une autre est rejouée, trois essais au plus (#64).
+- Un envoi ou une correction identique arrivé deux fois en même temps ne crée pas de doublon : l'auteur reçoit la réponse du premier envoi, un autre contributeur reçoit 409 sans révéler la voix, et seul le fichier de la demande en double est supprimé. Le rejeu des interblocages PostgreSQL (`40P01`, trois essais au plus) est testé (#48).
 
 ### Corrigé
 

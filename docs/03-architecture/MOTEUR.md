@@ -73,7 +73,8 @@ stateDiagram-v2
 | L'historique des actions n'est envoyé qu'au responsable | API et interface |
 | Une somme n'est comptée qu'une fois | Sommes dues réelles et une seule somme active par personne et par phrase |
 | L'export exclut les voix rejetées ou retirées, et les noms | Règles du parcours |
-| Un envoi ou une correction répété après une coupure ne crée pas de doublon | Identifiant choisi par le navigateur |
+| Un envoi ou une correction répété, même simultanément, ne crée pas de doublon : l'auteur reçoit la réponse du premier envoi, un autre contributeur reçoit 409 sans apprendre le contenu de la voix, et seul le fichier en double est supprimé | API, contraintes uniques de la base et test serveur |
+| Une transaction arrêtée par un interblocage PostgreSQL (`40P01`) est rejouée, trois essais au plus ; aucune autre erreur n'est rejouée | `transaction()` dans `serveur/src/base.ts` et test serveur |
 | Une migration conserve les voix, décisions et retraits existants | Test de migration sur une base déjà remplie |
 | Durée, silence, volume et saturation d'une voix sont mesurés sur le serveur avec FFmpeg, en arrière-plan avec pg-boss | File PostgreSQL et worker `src/controles.ts` |
 | Chaque résultat de contrôle garde la version des contrôles utilisée | Colonne et table `versions_controles_audio` |
