@@ -15,6 +15,13 @@
 - [ ] Amélioration de la sécurité ou de la confidentialité
 - [ ] Changement incompatible
 
+## Sobriété
+
+<!-- Règles : AGENTS.md. Répondez en une ou deux phrases. -->
+
+- Peut-on faire pareil avec moins de code ?
+- Nouvelle dépendance ou exception au contrôle : laquelle, et pourquoi ? Sinon, écrivez « Aucune ».
+
 ## Validation
 
 - [ ] J'ai testé la modification ou expliqué pourquoi les tests ne sont pas applicables.

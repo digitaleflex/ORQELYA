@@ -1,0 +1,24 @@
+name: Sobriété
+on:
+  pull_request:
+    branches: [master]
+permissions:
+  contents: read
+concurrency:
+  group: sobriete-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  sobriete:
+    name: Sobriété
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # La comparaison avec master demande l'historique.
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - run: npm ci --ignore-scripts
+      - run: npm run sobriete

@@ -1,0 +1,27 @@
+// Contrôles de sobriété du code : voir AGENTS.md. Seul ce qu'une pull request ajoute peut la bloquer.
+{
+  "$schema": "./node_modules/fallow/schema.json",
+  "workspaces": { "patterns": ["serveur", "interface"] },
+  "entry": ["serveur/src/commandes.ts", "serveur/tests/parcours.cjs"],
+  // Un export utilisé dans son propre fichier n'est pas du code mort.
+  "ignoreExportsUsedInFile": true,
+  "health": {
+    "maxCyclomatic": 20,
+    "maxCognitive": 15,
+    "maxFileLines": 500 // Même limite que le découpage de api.ts (#49).
+  },
+  "ignoreDependencies": ["playwright"], // Installé à part, pour parcours.cjs.
+  "audit": { "css": false },
+  "rules": {
+    "unused-file": "error",
+    "unused-dev-dependency": "error",
+    "unresolved-import": "error",
+    "introduced-clone-group": "error",
+    "high-cyclomatic-complexity": "error",
+    "high-cognitive-complexity": "error",
+    "long-file": "error",
+    "high-crap-score": "off", // Demande une mesure de couverture, que nous n'avons pas.
+    "missing-suppression-reason": "error",
+    "added-dependency": "warn"
+  }
+}

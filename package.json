@@ -1,0 +1,12 @@
+{
+  "name": "orqelya",
+  "private": true,
+  "description": "Outil commun au dépôt : contrôle de la sobriété du code. L'application est dans serveur/ et interface/.",
+  "license": "Apache-2.0",
+  "scripts": {
+    "sobriete": "fallow audit --base origin/master"
+  },
+  "devDependencies": {
+    "fallow": "4.2.0"
+  }
+}
