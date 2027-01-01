@@ -4,6 +4,8 @@ La [structure du projet](../PROJECT_STRUCTURE.md#10-décisions-architecturales-�
 
 **État commun :** *proposé*, sauf mention contraire. Ces choix sont déjà appliqués dans la [PR #14](https://github.com/digitaleflex/ORQELYA/pull/14), pour que le prototype puisse être essayé. Ils deviennent officiels après l'accord du responsable principal de la maintenance, demandé dans [#18](https://github.com/digitaleflex/ORQELYA/issues/18).
 
+Les décisions 9 à 11 portent sur le produit, le design et les évolutions. Elles s'ajoutent aux huit demandées, et chacune indique son propre état.
+
 Pour changer une décision, ne réécrivez pas l'ancienne : marquez-la *remplacée* et ajoutez la nouvelle à la suite.
 
 ## 1. Langage, framework et interface
@@ -54,3 +56,50 @@ Pour changer une décision, ne réécrivez pas l'ancienne : marquez-la *remplac�
 - **Décision :** l'accord est obligatoire avant tout envoi, et son texte exact est gardé. L'export ne contient pas le nom. Un retrait efface les voix et leurs copies.
 - **À confirmer :** la durée de conservation et la somme due après un retrait ([#18](https://github.com/digitaleflex/ORQELYA/issues/18)).
 - **Conséquences :** un juriste doit relire l'accord et le cadre applicable avant toute vraie collecte.
+
+## 9. Plateformes d'inspiration pour les parcours
+
+- **État :** *proposé*, ajouté à la demande de Giovany le 1er janvier 2027.
+- **Contexte :** des plateformes connues ont déjà résolu une partie de nos parcours. Une référence commune évite de tout réinventer et aide à trancher un choix d'écran.
+- **Décision :** s'inspirer de quatre plateformes, chacune pour un parcours précis. Karya et Common Voice passent en premier, car elles sont les plus proches de la collecte de voix.
+
+| Plateforme | Ce qu'elle fait | Ce que nous en gardons | Pour qui |
+|---|---|---|---|
+| [Karya](https://time.com/6297403/india-ai-karya-startup) | Lire une phrase sur son téléphone, être payé, puis recevoir un bonus si la voix est validée | Une seule tâche simple à la fois, et un gain toujours visible | Contributeur |
+| [Mozilla Common Voice](https://community.mozilla.org/en/activities/contributing-to-common-voice/) | Enregistrer au moins cinq phrases par envoi, et valider une voix par oui ou par non | De petites séries et une écoute rapide | Contributeur, reviewer |
+| [Label Studio](https://docs.humansignal.com/guide/quality) | Accepter, corriger ou rejeter à la suite, et suivre l'accord entre annotateurs | Un enchaînement sans retour à la liste, et un suivi de la qualité | Reviewer, responsable |
+| [Prolific](https://researcher-help.prolific.com/en/articles/445230-prolific-s-payment-model) | Réserver le budget à la publication, puis payer à l'approbation | Un parcours clair, de la campagne au paiement | Responsable, client |
+
+- **Limites :** on reprend des idées de parcours, ni le design ni le code. Ces plateformes ont été étudiées dans leur documentation et dans la presse, sans être essayées. Le gain toujours visible est notre choix : la source sur Karya n'en parle pas. La revue de Label Studio n'existe que dans sa version payante.
+- **Écarté :** copier une plateforme entière, ou remplacer le moteur par l'une d'elles.
+- **Conséquences :** ces exemples n'ajoutent aucune fonctionnalité au MVP. Une idée retenue a sa propre issue. En cas de désaccord, la [spécification du domaine](../02-domain/DOMAIN_SPECIFICATION.md) l'emporte : par exemple, un rejet garde toujours un motif.
+
+## 10. Organisation des écrans inspirée de GitHub
+
+- **État :** *accepté* par Giovany le 1er janvier 2027. Le rendu de chaque écran reste à valider sur capture, avant sa fusion.
+- **Contexte :** la vision d'ORQELYA applique déjà aux données le principe de la pull request. Mais GitHub s'adresse à des habitués sur ordinateur, alors que nos contributeurs enregistrent surtout au téléphone.
+- **Décision :**
+  - Le responsable et le reviewer ont une organisation à la GitHub : listes denses, filtres, onglets, états clairs et [revue comme une pull request](https://docs.github.com/en/pull-requests/reference/pull-request-reviews), avec chaque décision dans un fil.
+  - Le contributeur garde un écran très simple, avec une action à la fois.
+  - Le style est professionnel et garde son identité africaine : les ondes découpées, inspirées des tentures d'Abomey. Sur les pages de travail, le motif devient une signature discrète et la couleur vive sert à agir ou à montrer un état.
+- **Ce qui reste propre à ORQELYA :** l'accord lu avant la voix, le studio qui devient orange quand le micro est ouvert, la décision bloquée avant la fin de l'écoute, l'avis indépendant en double revue, et la somme due liée à chaque voix acceptée.
+- **Écarté :** reprendre l'apparence de GitHub, donner la même interface à tous les rôles, ou changer la palette, la police et le logo.
+- **Conséquences :** les écrans changent un par un, dans [#56](https://github.com/digitaleflex/ORQELYA/issues/56), [#57](https://github.com/digitaleflex/ORQELYA/issues/57), [#58](https://github.com/digitaleflex/ORQELYA/issues/58), [#59](https://github.com/digitaleflex/ORQELYA/issues/59), [#60](https://github.com/digitaleflex/ORQELYA/issues/60), [#61](https://github.com/digitaleflex/ORQELYA/issues/61), [#62](https://github.com/digitaleflex/ORQELYA/issues/62). L'API et les règles métier ne changent pas.
+
+## 11. Évoluer sans tout refaire
+
+- **État :** *proposé*, à la demande de Giovany le 1er janvier 2027.
+- **Contexte :** ORQELYA commencera par la voix en fon, puis pourra accueillir d'autres langues, d'autres types de données et d'autres rôles. Construire tout cela maintenant alourdirait le MVP sans servir personne.
+- **Décision :** garder chaque chose à un seul endroit, et ajouter une capacité quand un premier cas réel la demande. Une règle métier va dans `interface/js/domaine.js`, un droit se vérifie sur le serveur, un écran a son fichier. On ne crée pas de moteur générique avant d'avoir deux cas réels à comparer.
+
+| Évolution | Déjà prêt | À faire le moment venu | Signal pour commencer |
+|---|---|---|---|
+| Nouvelle langue à enregistrer | La langue et les phrases sont des données de chaque version de campagne | Liste de langues normalisée, vérification des lettres dans la police, textes d'accueil qui citent le fon | Une campagne prévue dans une autre langue |
+| Nouvelle langue d'interface | Peu de choses : les textes sont dans les pages, en français | Sortir les textes dans un fichier par langue | Un partenaire qui ne lit pas le français |
+| Nouveau type de données, comme le texte ou l'image | Un élément a un type. Accords, révisions, décisions et sommes dues sont à part du fichier | Saisie, aperçu et contrôles propres au type, et une migration, car une révision exige aujourd'hui une durée de son | Un pilote accepté pour ce type |
+| Nouveau rôle | Un rôle par espace, des pages et un menu par rôle, des droits vérifiés sur le serveur | Valeur ajoutée dans la base, droits de chaque demande, pages du rôle | Un travail réel que les trois rôles ne couvrent pas |
+| Plus de volume | Travaux en arrière-plan, et aucune donnée renvoyée quand rien n'a changé | Découper la réponse de `/api/donnees` en pages | La réponse dépasse 1 Mo, ou 2 secondes au téléphone |
+
+- **Limites :** ces signaux sont une proposition de Claude, à ajuster après les premiers essais. Le tableau vient de la lecture du code, pas d'un essai avec une autre langue ou un autre type.
+- **Écarté :** microservices, système de modules à installer, ou nouvelle famille de ressources avant que le parcours des voix soit validé. La [feuille de route](../RESOURCE_EXPANSION_ROADMAP.md) ajoute une famille à la fois.
+- **Conséquences :** aucune issue n'est créée pour ces évolutions. Quand un signal apparaît, on relit ce tableau, puis on écrit l'issue.
