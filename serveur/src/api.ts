@@ -1417,6 +1417,25 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
   });
 
   // ---------- Enregistrements ----------
+  // Un envoi déjà reçu répond comme au premier envoi : succès pour son auteur, refus pour les autres,
+  // sans jamais révéler le contenu de la voix. Sert aussi quand la base refuse une demande simultanée.
+  async function dejaRecuElement(id: string, moi: Membre): Promise<{ ok: true } | null> {
+    const { rows: [e] } = await base.query(`select e.contributeur_id, c.espace_id from elements e join campagnes c on c.id = e.campagne_id
+      where e.id = $1`, [id]);
+    if (!e) return null;
+    if (e.espace_id !== moi.espaceId) throw new Refus(404, 'Cet enregistrement n\'existe pas.');
+    if (e.contributeur_id === moi.id) return { ok: true };
+    throw new Refus(409, 'Cet enregistrement existe déjà.');
+  }
+  async function dejaRecuRevision(elementId: string, revisionId: string, moi: Membre): Promise<{ ok: true } | null> {
+    const { rows: [r] } = await base.query(`select r.element_id, r.est_courante, e.contributeur_id, c.espace_id
+      from revisions r join elements e on e.id = r.element_id join campagnes c on c.id = e.campagne_id where r.id = $1`, [revisionId]);
+    if (!r) return null;
+    if (r.espace_id !== moi.espaceId) throw new Refus(404, 'Cet enregistrement n\'existe pas.');
+    if (r.element_id !== elementId || r.contributeur_id !== moi.id) throw new Refus(409, 'Cette révision existe déjà.');
+    if (r.est_courante) return { ok: true }; // seul l'envoi a été répété après une coupure
+    throw new Refus(409, 'Cette révision a déjà été remplacée.');
+  }
   app.addContentTypeParser(/^audio\//, { parseAs: 'buffer', bodyLimit: TAILLE_MAX }, (_req, octets, fini) => fini(null, octets));
   app.put<{ Params: { id: string }; Querystring: { campagne: string; tache: string; dureeMs: number; cretes: string }; Body: Buffer }>('/api/elements/:id', {
     bodyLimit: TAILLE_MAX,
@@ -1427,13 +1446,8 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
     const { campagne, tache, dureeMs, cretes } = req.query;
     const format = Buffer.isBuffer(req.body) && formatAudio(req.body);
     if (!format) throw new Refus(415, 'Ce format audio n\'est pas accepté.');
-    const deja = await base.query(`select e.contributeur_id, c.espace_id from elements e join campagnes c on c.id = e.campagne_id
-      where e.id = $1`, [req.params.id]);
-    if (deja.rowCount) { // le premier envoi était passé, seule la réponse s'est perdue
-      if (deja.rows[0].espace_id !== moi.espaceId) throw new Refus(404, 'Cet enregistrement n\'existe pas.');
-      if (deja.rows[0].contributeur_id === moi.id) return { ok: true };
-      throw new Refus(409, 'Cet enregistrement existe déjà.');
-    }
+    const deja = await dejaRecuElement(req.params.id, moi); // le premier envoi était passé, seule la réponse s'est perdue
+    if (deja) return deja;
     await verifierEspaceDisque();
     const fichier = `${randomUUID()}.${format.ext}`;
     const revisionId = randomUUID();
@@ -1473,7 +1487,16 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
           values ($1, $2, 1, $3, $4, $5, $6, $7, $8, $9, $10)`,
         [revisionId, req.params.id, moi.id, format.mime, dureeMs, req.body.length, sha256, cretesJson, fichier, v.id]);
       });
-    } catch (e) { await voix.supprimer(fichier); throw e; }
+    } catch (e: any) {
+      try {
+        // Deux demandes identiques simultanées : la base refuse l'identifiant du second, on répond comme au premier.
+        if (e.code === '23505' && e.constraint === 'elements_pkey') {
+          const deja = await dejaRecuElement(req.params.id, moi);
+          if (deja) return rep.code(200).send(deja);
+        }
+        throw e;
+      } finally { await voix.supprimer(fichier); } // le fichier de la demande en double, et lui seul
+    }
     await affecterNouvelles(moi.espaceId);
     await planifierControle(revisionId, moi.id);
     return rep.code(201).send({ ok: true });
@@ -1489,15 +1512,8 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
     const { dureeMs, cretes } = req.query;
     const format = Buffer.isBuffer(req.body) && formatAudio(req.body);
     if (!format) throw new Refus(415, 'Ce format audio n\'est pas accepté.');
-    const existante = await base.query(`select r.element_id, r.est_courante, e.contributeur_id, c.espace_id
-      from revisions r join elements e on e.id = r.element_id join campagnes c on c.id = e.campagne_id where r.id = $1`, [revisionId]);
-    if (existante.rowCount) {
-      const r = existante.rows[0];
-      if (r.espace_id !== moi.espaceId) throw new Refus(404, 'Cet enregistrement n\'existe pas.');
-      if (r.element_id !== elementId || r.contributeur_id !== moi.id) throw new Refus(409, 'Cette révision existe déjà.');
-      if (r.est_courante) return { ok: true }; // seul l'envoi a été répété après une coupure
-      throw new Refus(409, 'Cette révision a déjà été remplacée.');
-    }
+    const deja = await dejaRecuRevision(elementId, revisionId, moi); // le premier envoi était passé, seule la réponse s'est perdue
+    if (deja) return deja;
     const fiche = await base.query(`select e.contributeur_id, e.retire_le, r.statut, c.etat as campagne_etat
       from elements e join revisions r on r.id = e.revision_courante_id join campagnes c on c.id = e.campagne_id
       where e.id = $1 and c.espace_id = $2`, [elementId, moi.espaceId]);
@@ -1505,7 +1521,12 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
     if (fiche.rows[0].campagne_etat === 'draft') throw new Refus(404, 'Cet enregistrement n\'existe pas.');
     if (!M.campagneOuverte(fiche.rows[0].campagne_etat)) throw new Refus(409, M.messageCampagneNonOuverte(fiche.rows[0].campagne_etat));
     if (fiche.rows[0].retire_le) throw new Refus(409, 'Cette voix a été retirée.');
-    if (!['rejete', 'a_corriger'].includes(fiche.rows[0].statut)) throw new Refus(409, 'Cette voix n\'est pas à corriger.');
+    if (!['rejete', 'a_corriger'].includes(fiche.rows[0].statut)) {
+      // La correction a pu passer entre les deux lectures : le doublon reprend la main.
+      const tard = await dejaRecuRevision(elementId, revisionId, moi);
+      if (tard) return tard;
+      throw new Refus(409, 'Cette voix n\'est pas à corriger.');
+    }
     await verifierEspaceDisque();
     const fichier = `${randomUUID()}.${format.ext}`;
     const sha256 = createHash('sha256').update(req.body).digest('hex');
@@ -1520,34 +1541,48 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
         if (!camp) throw new Refus(404, 'Cet enregistrement n\'existe pas.');
         if (camp.etat === 'draft') throw new Refus(404, 'Cet enregistrement n\'existe pas.');
         if (!M.campagneOuverte(camp.etat)) throw new Refus(409, M.messageCampagneNonOuverte(camp.etat));
-        const { rows: [e] } = await c.query(`select e.id, e.campagne_id, e.accord_id, e.contributeur_id, e.retire_le, e.version_id,
-            r.id as revision_id, r.numero, r.statut, r.motif
-          from elements e join revisions r on r.id = e.revision_courante_id join campagnes c on c.id = e.campagne_id
-          where e.id = $1 and c.espace_id = $2 for update of e, r`, [elementId, moi.espaceId]);
-        if (!e || e.contributeur_id !== moi.id) throw new Refus(404, 'Cet enregistrement n\'existe pas.');
-        if (e.retire_le) throw new Refus(409, 'Cette voix a été retirée.');
-        // Le verrou empêche un retrait de l'accord pendant la correction.
-        const { rows: [accord] } = await c.query('select id from accords where id = $1 and retire_le is null for update', [e.accord_id]);
-        if (!accord) throw new Refus(403, 'Votre accord est obligatoire avant tout envoi.');
+        // Le verrou sur l'élément sérialise les corrections simultanées de la même voix.
+        const { rows: [element] } = await c.query(`select e.id, e.accord_id, e.contributeur_id, e.retire_le, e.version_id, e.revision_courante_id
+          from elements e where e.id = $1 for update`, [elementId]);
+        if (!element || element.contributeur_id !== moi.id) throw new Refus(404, 'Cet enregistrement n\'existe pas.');
+        // La révision courante est relue après le verrou : une correction concurrente a pu la remplacer.
+        const { rows: [e] } = await c.query(`select r.id as revision_id, r.numero, r.statut, r.motif
+          from revisions r where r.id = $1 for update`, [element.revision_courante_id]);
+        if (!e) throw new Refus(404, 'Cet enregistrement n\'existe pas.');
+        // Le doublon se reconnaît avant l'état de la voix : une correction déjà reçue reste un succès.
         const deja = await c.query('select element_id, est_courante from revisions where id = $1', [revisionId]);
         if (deja.rowCount) {
           if (deja.rows[0].element_id !== elementId) throw new Refus(409, 'Cette révision existe déjà.');
           if (deja.rows[0].est_courante) return false;
           throw new Refus(409, 'Cette révision a déjà été remplacée.');
         }
+        if (element.retire_le) throw new Refus(409, 'Cette voix a été retirée.');
+        if (!['rejete', 'a_corriger'].includes(e.statut)) throw new Refus(409, 'Cette voix n\'est pas à corriger.');
+        // Le verrou empêche un retrait de l'accord pendant la correction.
+        const { rows: [accord] } = await c.query('select id from accords where id = $1 and retire_le is null for update', [element.accord_id]);
+        if (!accord) throw new Refus(403, 'Votre accord est obligatoire avant tout envoi.');
         const audio = { source: 'microphone', mime: format.mime, dureeMs, octets: req.body.length, sha256, cretes: cretes ? cretes.split(',').map(Number) : [] };
-        const suivante = M.nouvelleRevision({ id: e.id, statut: e.statut, revisionNumero: e.numero }, audio, { revisionId, maintenant: new Date().toISOString() });
+        const suivante = M.nouvelleRevision({ id: element.id, statut: e.statut, revisionNumero: e.numero }, audio, { revisionId, maintenant: new Date().toISOString() });
         await c.query('update revisions set est_courante = false where id = $1', [e.revision_id]);
         await c.query(`insert into revisions (id, element_id, numero, soumise_par, motif_changement, mime, duree_ms, octets, sha256, cretes, fichier, version_id)
           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-        [revisionId, e.id, suivante.revisionNumero, moi.id, e.motif, format.mime, Math.round(dureeMs), req.body.length, sha256, cretesJson, fichier, e.version_id]);
+        [revisionId, element.id, suivante.revisionNumero, moi.id, e.motif, format.mime, Math.round(dureeMs), req.body.length, sha256, cretesJson, fichier, element.version_id]);
         await c.query(`update elements set revision_courante_id = $2, statut = 'envoye', motif = null, decide_le = null,
             mime = $3, duree_ms = $4, octets = $5, sha256 = $6, cretes = $7, fichier = $8, fichier_efface_le = null, copie_le = null
           where id = $1`,
-        [e.id, revisionId, format.mime, Math.round(dureeMs), req.body.length, sha256, cretesJson, fichier]);
+        [element.id, revisionId, format.mime, Math.round(dureeMs), req.body.length, sha256, cretesJson, fichier]);
         return true;
       });
-    } catch (e) { await voix.supprimer(fichier); throw e; }
+    } catch (e: any) {
+      try {
+        // Deux corrections identiques simultanées : la base refuse la seconde, on répond comme à la première.
+        if (e.code === '23505' && ['revisions_pkey', 'revisions_une_courante', 'revisions_numero'].includes(e.constraint)) {
+          const deja = await dejaRecuRevision(elementId, revisionId, moi);
+          if (deja) return deja;
+        }
+        throw e;
+      } finally { await voix.supprimer(fichier); } // le fichier de la demande en double, et lui seul
+    }
     if (!cree) { await voix.supprimer(fichier); return { ok: true }; }
     await affecterNouvelles(moi.espaceId);
     await planifierControle(revisionId, moi.id);
