@@ -137,6 +137,75 @@ test('la migration 006 des révisions conserve les voix, décisions et retraits 
   /revisions_un_accepte/, 'un élément ne peut pas avoir deux révisions acceptées');
 }));
 
+test('la migration 017 garde une seule somme active par personne et par phrase sans changer les sommes existantes', () => surBaseNeuve(async (base) => {
+  await migrerAvant(base, '017');
+  for (const id of ['ada', 'juge']) {
+    await base.query(`insert into auth_user (id, name, email, "emailVerified") values ($1, $1, $1 || '@exemple.test', true)`, [id]);
+    await base.query('insert into membres (id, nom) values ($1, $1)', [id]);
+  }
+  const { rows: [{ id: espace }] } = await base.query('select id from espaces limit 1');
+  await base.query(`insert into appartenances (membre_id, espace_id, role) values ('ada', $1, 'contributeur'), ('juge', $1, 'reviewer')`, [espace]);
+  const accordTexte = 'Un texte d\'accord assez long pour respecter la contrainte de la base.';
+  const taches = JSON.stringify(Array.from({ length: 3 }, (_, i) => ({ id: `t${i + 1}`, texte: `Phrase ${i + 1}`, traduction: '' })));
+  const campagne = randomUUID();
+  const version = randomUUID();
+  const accord = randomUUID();
+  await base.query(`insert into campagnes (id, espace_id, titre, langue, prix, devise, textes_relus, taches, accord_texte, cree_par)
+    values ($1, $2, 'Essai', 'fon', 100, 'XOF', false, $3, $4, 'juge')`, [campagne, espace, taches, accordTexte]);
+  await base.query(`insert into campagne_versions (id, campagne_id, numero, titre, langue, prix, devise, textes_relus, taches, accord_texte,
+      auteur_id, motif, date_effet) values ($1, $2, 1, 'Essai', 'fon', 100, 'XOF', false, $3, $4, 'juge', 'Version initiale', now() + interval '1 day')`,
+  [version, campagne, taches, accordTexte]);
+  await base.query(`insert into accords (id, campagne_id, contributeur_id, version, texte, version_id) values ($1, $2, 'ada', '1', $3, $4)`,
+    [accord, campagne, accordTexte, version]);
+
+  const element = async (tache: string, retiree = false) => {
+    const [contribution, id, revision] = [randomUUID(), randomUUID(), randomUUID()];
+    const fichier = `${revision}.webm`;
+    const c = await base.connect(); // l'élément et sa révision se désignent l'un l'autre : même transaction
+    try {
+      await c.query('begin');
+      await c.query(`insert into contributions (id, campagne_id, tache_id, contributeur_id, accord_id, version_id)
+        values ($1, $2, $3, 'ada', $4, $5)`, [contribution, campagne, tache, accord, version]);
+      await c.query(`insert into elements (id, campagne_id, tache_id, contributeur_id, accord_id, prix, devise, contribution_id,
+          revision_courante_id, version_id, statut, decide_le, retire_le, mime, duree_ms, octets, fichier, sha256)
+        values ($1, $2, $3, 'ada', $4, 100, 'XOF', $5, $6, $7, 'accepte', now(), $10, 'audio/webm', 1500, 300, $8, $9)`,
+      [id, campagne, tache, accord, contribution, revision, version, fichier, 'a'.repeat(64), retiree ? new Date() : null]);
+      await c.query(`insert into revisions (id, element_id, numero, soumise_par, version_id, statut, decide_le, mime, duree_ms, octets, fichier, sha256)
+        values ($1, $2, 1, 'ada', $3, 'accepte', now(), 'audio/webm', 1500, 300, $4, $5)`,
+      [revision, id, version, fichier, 'a'.repeat(64)]);
+      await c.query('commit');
+      return { element: id, revision };
+    } finally { c.release(); }
+  };
+  const somme = async (v: { element: string; revision: string }, statut: string, montant: number, jours: number) => {
+    const id = randomUUID();
+    await base.query(`insert into sommes_dues (id, element_id, revision_id, beneficiaire_id, montant, devise, version_id, statut, cree_le)
+      values ($1, $2, $3, 'ada', $4, 'XOF', $5, $6, now() - make_interval(days => $7))`,
+    [id, v.element, v.revision, montant, version, statut, jours]);
+    return id;
+  };
+  const e1 = await element('t1', true); // ancienne prise retirée, dont la somme active est restée
+  const e2 = await element('t1'); // nouvelle prise acceptée de la même phrase
+  const e3 = await element('t2');
+  const active = await somme(e1, 'du', 100, 3);
+  const doublon = await somme(e2, 'du', 250, 2);
+  const autrePhrase = await somme(e3, 'regle', 150, 1);
+  const annulee = await somme(e1, 'annule', 300, 0);
+
+  const colonnes = 'id, element_id, revision_id, beneficiaire_id, montant, devise, version_id, statut, cree_le';
+  const avant = (await base.query(`select ${colonnes} from sommes_dues order by id`)).rows;
+  assert.deepEqual(await migrer(base), migrationsDepuis('017'));
+  assert.deepEqual((await base.query(`select ${colonnes} from sommes_dues order by id`)).rows, avant,
+    'la migration passe sur une base déjà remplie sans changer aucune somme existante');
+
+  const phrases = Object.fromEntries((await base.query('select id, phrase from sommes_dues')).rows.map((r) => [r.id, r.phrase]));
+  assert.deepEqual(phrases, {
+    [active]: `${campagne}:t1`, [annulee]: `${campagne}:t1`, [autrePhrase]: `${campagne}:t2`, [doublon]: null,
+  }, 'un doublon déjà enregistré garde une phrase vide, une autre phrase reste payable');
+  await assert.rejects(base.query('update sommes_dues set phrase = $1 where id = $2', [`${campagne}:t1`, doublon]),
+    /sommes_dues_une_par_phrase/, 'une seconde somme active pour la même personne et la même phrase est refusée');
+}));
+
 test('la migration 018 referme ce qui restait ouvert, avec son historique', () => surBaseNeuve(async (base) => {
   await migrerAvant(base, '018');
   const noms = ['ada', 'juge', 'parti', 'appel'];

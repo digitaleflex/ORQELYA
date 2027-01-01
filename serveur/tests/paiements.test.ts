@@ -27,6 +27,7 @@ test('P1 : un paiement échoué rend la somme à un autre lot', async () => {
   await s.juger(voix, 'accepte');
   const lot = await mettreEnLot(voix);
   await reussir(lot.tenter('inconnu'));
+  await assert.rejects(base.query("update lots_paiement_items set statut = 'annule', actif = false where id = $1", [lot.item]), /ne s'annule pas/);
   await refuser(lot.annuler(), /rapproché/);
   await reussir(lot.rapprocher('echoue'));
   await reussir(lot.annuler());

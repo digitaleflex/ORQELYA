@@ -23,7 +23,8 @@ Ce journal suit une structure simple inspirée de Keep a Changelog. Dans la mesu
 
 ### Modifié
 
-- Chaque voix acceptée est payée une seule fois : une seule somme active par personne et par phrase, garantie par la base. « À payer » vient des sommes réelles et baisse après un règlement (#44, #64).
+- Chaque voix acceptée est payée une seule fois : une seule somme active par personne et par phrase, garantie par la base, même après un retrait, un nouvel accord et une nouvelle prise acceptée. « À payer » vient des sommes réelles, compte les sommes à payer et en lot, et baisse après un règlement (#44, #64).
+- L'état d'une somme due se déduit des faits à un seul endroit : un paiement réussi ou au résultat inconnu ne s'annule plus, un paiement échoué libère la somme pour un autre lot, un recours ne change pas une somme déjà réglée, une correction totale du règlement remet la somme à payer si la voix reste acceptée, et chaque changement d'état laisse une ligne dans l'historique de la somme (#44, #64).
 - Un refus sans reviewer (fichier illisible, son disparu ou délai dépassé) libère aussi les affectations ouvertes, et un recours ouvert garde le son jusqu'à sa décision (#64). Le reste de ce travail continue dans #45, #47 et #48.
 - La migration `018` referme ce qui restait ouvert : avis annulés, affectations et recours sans objet, sommes suspendues d'une voix retirée. Chaque changement garde son historique (#64).
 - Une transaction arrêtée par PostgreSQL à cause d'un blocage avec une autre est rejouée, trois essais au plus (#64).
@@ -31,6 +32,7 @@ Ce journal suit une structure simple inspirée de Keep a Changelog. Dans la mesu
 ### Corrigé
 
 - Les tests du serveur déduisent la liste des migrations du dossier `serveur/migrations/`, et la migration `018` est testée sur une base déjà remplie (#73).
+- La migration `017` est testée sur une base déjà remplie : elle ne change aucune somme existante et refuse une seconde somme active pour la même personne et la même phrase (#44).
 
 ### Sécurité
 

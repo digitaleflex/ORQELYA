@@ -71,7 +71,7 @@ stateDiagram-v2
 | Un export est signalé au serveur, qui en garde la trace | API et interface |
 | Changer le rôle d'un membre est réservé au responsable et tracé ; un reviewer avec des voix en attente ne change pas de rôle | API |
 | L'historique des actions n'est envoyé qu'au responsable | API et interface |
-| Une somme n'est comptée qu'une fois | Calcul à partir des éléments acceptés |
+| Une somme n'est comptée qu'une fois | Sommes dues réelles et une seule somme active par personne et par phrase |
 | L'export exclut les voix rejetées ou retirées, et les noms | Règles du parcours |
 | Un envoi ou une correction répété après une coupure ne crée pas de doublon | Identifiant choisi par le navigateur |
 | Une migration conserve les voix, décisions et retraits existants | Test de migration sur une base déjà remplie |
@@ -83,6 +83,14 @@ stateDiagram-v2
 | Un contrôle ne prend jamais la décision d'accepter ou de rejeter une voix lisible | Worker et tests |
 | Un travail de contrôle interrompu par un redémarrage est repris | File durable pg-boss et reprise au démarrage |
 | Un élément accepté crée une seule somme due, avec la version exacte du barème | Colonne `sommes_dues` et index unique partiel ; API et migration |
+| Une seule somme active par personne et par phrase : un retrait suivi d'un nouvel accord ne crée pas une seconde somme, une autre phrase reste payable | Index unique partiel `sommes_dues_une_par_phrase` (migration `017`) et `creerSomme` dans `serveur/src/sommes.ts` |
+| L'état d'une somme due se déduit des faits à un seul endroit, dans cet ordre : règlement, paiement réussi ou inconnu, voix non acceptée, recours ouvert, lot actif, sinon « à payer » | `actualiserSommes` dans `serveur/src/sommes.ts` |
+| Un lot ou un élément dont un paiement a réussi, ou dont le résultat est inconnu, ne s'annule pas | API et déclencheur `proteger_item_paye` de la migration `017` |
+| Un paiement échoué, ou rapproché en échec, libère la somme due, qui peut repartir dans un autre lot | API et `actualiserSommes` |
+| Un recours ne change pas une somme déjà réglée ; un paiement en cours pendant un recours se termine, puis la somme suit la décision | `actualiserSommes` et test serveur |
+| Une correction totale du règlement remet la somme à payer si la voix est toujours acceptée ; une correction partielle la laisse réglée | API et `actualiserSommes` |
+| « À payer » compte les sommes `du` et `en_lot`, jamais les sommes réglées, annulées ou suspendues | `aPayer` dans `interface/js/domaine.js`, sur les sommes dues réelles |
+| Chaque changement d'état d'une somme due ajoute une ligne dans `sommes_dues_etats` (précédent, nouveau, motif, auteur, recours) | `actualiserSommes` et historique en ajout seul |
 | Un lot regroupe des sommes dues d'un seul moyen et d'une seule devise | API et déclencheur de la base |
 | Une somme due n'est que dans un seul lot actif à la fois, sans fractionnement | Index unique partiel et verrou de transaction |
 | Une somme due n'est jamais réglée deux fois, même par deux demandes simultanées | Contraintes uniques et verrous de transaction |
