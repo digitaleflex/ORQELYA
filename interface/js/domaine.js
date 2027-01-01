@@ -327,24 +327,19 @@ export const accordActif = (accords, campagneId, contributeurId, versionId, acco
   .find((a) => a.campagneId === campagneId && a.contributeurId === contributeurId && !a.retireLe
     && (versionId === undefined || a.versionId === versionId || (accordTexte !== undefined && a.texte === accordTexte)));
 
-/**
- * La somme due est calculée à partir des éléments acceptés, même retirés ensuite : elle ne peut pas être comptée deux fois.
- * Un élément n'est compté qu'une fois, même si plusieurs de ses révisions apparaissent.
- */
-export function sommesDues(elements) {
-  const parElement = new Map();
-  for (const e of elements) {
-    if (e.statut === 'accepte' && !parElement.has(e.id)) parElement.set(e.id, e);
-  }
-  const parPersonne = new Map();
-  for (const e of parElement.values()) {
-    const ligne = parPersonne.get(e.contributeurId) || { contributeurId: e.contributeurId, nom: e.contributeurNom, nombre: 0, total: 0 };
+/** Ce qu'il reste à payer à chaque personne, d'après les sommes dues du serveur. Une somme réglée, annulée ou suspendue n'y est pas. */
+export function aPayer(sommes = []) {
+  const personnes = new Map();
+  for (const { statut, beneficiaireId, beneficiaireNom, montant } of sommes) {
+    if (!['du', 'en_lot'].includes(statut)) continue;
+    const ligne = personnes.get(beneficiaireId) ?? { beneficiaireId, nom: beneficiaireNom, nombre: 0, total: 0 };
     ligne.nombre += 1;
-    ligne.total += e.prix;
-    parPersonne.set(e.contributeurId, ligne);
+    ligne.total += montant;
+    personnes.set(beneficiaireId, ligne);
   }
-  return [...parPersonne.values()].sort((a, b) => b.total - a.total);
+  return [...personnes.values()].sort((a, b) => b.total - a.total);
 }
+export const totalDe = (lignes) => lignes.reduce((t, l) => t + l.total, 0);
 
 // ---------- Sommes dues, lots, tentatives et règlements (#35) ----------
 export const STATUTS_SOMME_DUE = ['du', 'en_lot', 'regle', 'annule', 'suspendu'];
@@ -418,11 +413,10 @@ export function resteAPayer(somme, reglements = [], corrections = []) {
 }
 
 export function compter(elements) {
-  const n = { envoye: 0, accepte: 0, rejete: 0, a_corriger: 0, du: 0 };
+  const n = { envoye: 0, accepte: 0, rejete: 0, a_corriger: 0 };
   for (const e of elements) {
-    if (e.retireLe && e.statut !== 'accepte') continue; // une voix retirée ne reste comptée que si elle est due
+    if (e.retireLe && e.statut !== 'accepte') continue; // une voix acceptée puis retirée reste comptée
     if (e.statut in n) n[e.statut] += 1;
-    if (e.statut === 'accepte') n.du += e.prix;
   }
   return n;
 }

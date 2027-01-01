@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import { PgBoss, type Job } from 'pg-boss';
 import { transaction, type Base } from './base.ts';
 import type { Config } from './config.ts';
+import { rejeterParLeMoteur } from './decisions.ts';
 import type { StockageVoix } from './voix.ts';
 
 export const VERSION_CONTROLES = '1';
@@ -220,10 +221,7 @@ export function creerControles({ base, config, voix, file = QUEUE_CONTROLES, tra
             e.retire_le, e.revision_courante_id
           from revisions r join elements e on e.id = r.element_id where r.id = $1 for update of r, e`, [revisionId]);
         if (v && v.statut === 'envoye' && v.est_courante && !v.fichier_efface_le && !v.retire_le && v.revision_courante_id === v.id) {
-          await c.query("update revisions set statut = 'rejete', motif = $2, decide_le = now() where id = $1", [revisionId, resultat.motif]);
-          await c.query("update elements set statut = 'rejete', motif = $2, decide_le = now() where id = $1", [v.element_id, resultat.motif]);
-          await c.query("insert into decisions (element_id, revision_id, auteur_id, resultat, motif) values ($1, $2, null, 'rejete', $3)",
-            [v.element_id, revisionId, resultat.motif]);
+          await rejeterParLeMoteur(c, { elementId: v.element_id, revisionId, motif: resultat.motif });
         }
       }
       await c.query("select nextval('revision')");

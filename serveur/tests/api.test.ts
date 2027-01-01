@@ -1,146 +1,23 @@
-// Demande un PostgreSQL vide de test : BASE_TEST=postgres://postgres:test@127.0.0.1:55432/postgres
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { createServer } from 'node:http';
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { after, before, test } from 'node:test';
+import { after, test } from 'node:test';
 import pg from 'pg';
 import { affecterAutomatiquement } from '../src/affectation.ts';
 import { creerApi } from '../src/api.ts';
-import { migrer, ouvrirBase, type Base } from '../src/base.ts';
-import { creerComptes, preparerPremierResponsable } from '../src/comptes.ts';
+import { migrer, ouvrirBase } from '../src/base.ts';
+import { preparerPremierResponsable } from '../src/comptes.ts';
 import { lireConfig } from '../src/config.ts';
 import { creerControles, VERSION_CONTROLES } from '../src/controles.ts';
-import { copierVoix, creerCopies, effacerVoixRetirees, retrouverVoix } from '../src/copies.ts';
+import { copierVoix, effacerVoixRetirees, retrouverVoix } from '../src/copies.ts';
 import { terminerRevues } from '../src/revue-courte.ts';
-import { preparerDossier, voixSurDisque } from '../src/voix.ts';
-
-const ADRESSE = process.env.BASE_TEST || 'postgres://postgres:test@127.0.0.1:55432/postgres';
-const NOM = `test_${process.pid}`;
-const ORIGINE = 'https://orqelya.test';
-const CODE = 'code-installation-de-test-1234';
-const ACCORD = 'J\'accepte que l\'association Exemple enregistre ma voix pour ce test. Contact : contact@exemple.test.';
-const admin = new pg.Client(ADRESSE);
-let base: Base;
-let dossier: string;
-let dossierAudio: string;
-let app: Awaited<ReturnType<typeof creerApi>>;
-let outils: any;
-let audioNormal: Buffer;
-let audioCorrige: Buffer;
-let audioSilence: Buffer;
-let audioSature: Buffer;
-const coffre = new Map<string, Buffer>();
-const s3 = createServer(async (req, res) => { // un faux stockage S3, le temps du test
-  const morceaux = [];
-  for await (const m of req) morceaux.push(m);
-  const cle = req.url!;
-  if (!req.headers.authorization?.startsWith('AWS4-HMAC-SHA256')) return res.writeHead(403).end();
-  if (req.method === 'PUT') { coffre.set(cle, Buffer.concat(morceaux)); return res.writeHead(200).end(); }
-  if (req.method === 'DELETE') { coffre.delete(cle); return res.writeHead(204).end(); }
-  return coffre.has(cle) ? res.writeHead(200).end(coffre.get(cle)) : res.writeHead(404).end();
-});
-
-type Personne = { cookie: string };
-const appelerSur = async (application: typeof app, p: Personne | null, method: any, url: string, corps?: any, headers: Record<string, string> = {}) => {
-  const r = await application.inject({ method, url: `/api/${url}`, payload: corps, headers: { origin: ORIGINE, ...(p && { cookie: p.cookie }), ...headers } });
-  return { code: r.statusCode, corps: r.headers['content-type']?.startsWith('application/json') ? r.json() : r.rawPayload, cookies: r.cookies, headers: r.headers };
-};
-const appeler = (p: Personne | null, method: any, url: string, corps?: any, headers: Record<string, string> = {}) =>
-  appelerSur(app, p, method, url, corps, headers);
-const cookie = (r: any): Personne => ({ cookie: r.cookies.map((c: any) => `${c.name}=${encodeURIComponent(c.value)}`).join('; ') });
-const inscrire = async (code: string, nom: string) => {
-  const r = await appeler(null, 'POST', 'inscription', { code, nom, courriel: `${nom}@exemple.test`, motDePasse: 'motdepasse-test' });
-  assert.equal(r.code, 201, JSON.stringify(r.corps));
-  return cookie(r);
-};
-const inviter = async (role: string, places = 1) => (await appeler(chef, 'POST', 'invitations', { role, places })).corps.code;
-const webm = (n = 1) => (n === 2 ? audioCorrige : audioNormal);
-const genererAudio = (nom: string, args: string[]) => {
-  const chemin = join(dossierAudio, nom);
-  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args, '-c:a', 'libopus', chemin]);
-  return readFile(chemin);
-};
-const attendreControle = async (revisionId: string, combien = 1, delaiMs = 60_000) => {
-  const debut = Date.now();
-  for (;;) {
-    const { rows } = await base.query('select * from controles_audio where revision_id = $1 order by mesure_le, id', [revisionId]);
-    if (rows.length >= combien) return rows;
-    if (Date.now() - debut > delaiMs) throw new Error(`Contrôle du son non reçu pour ${revisionId}`);
-    await new Promise((ok) => { setTimeout(ok, 100); });
-  }
-};
-const envoyer = (p: Personne, tache: string, id: string = randomUUID(), corps = webm(), camp = campagne) => appeler(p, 'PUT',
-  `elements/${id}?campagne=${camp}&tache=${tache}&dureeMs=1500&cretes=0.1,0.5`, corps, { 'content-type': 'audio/webm' }).then((r) => ({ ...r, id }));
-const corriger = (p: Personne, id: string, revisionId: string, corps = webm(2)) => appeler(p, 'PUT',
-  `elements/${id}/revisions/${revisionId}?dureeMs=1600&cretes=0.2,0.4`, corps, { 'content-type': 'audio/webm' });
-const donnees = async (p: Personne) => (await appeler(p, 'GET', 'donnees')).corps;
-const changerEtat = (id: string, etat: string, p: Personne = chef) => appeler(p, 'POST', `campagnes/${id}/etat`, { etat });
-const ouvrir = async (id: string) => {
-  assert.equal((await changerEtat(id, 'configured')).code, 200);
-  assert.equal((await changerEtat(id, 'open')).code, 200);
-};
-const creerCampagne = async (titre: string, phrases = 'Un\nDeux\nTrois') => {
-  const r = await appeler(chef, 'POST', 'campagnes', { titre, description: 'Pour essayer', langue: 'fon', prix: '150', phrases, textesRelus: false, accordTexte: ACCORD });
-  assert.equal(r.code, 201, JSON.stringify(r.corps));
-  return r.corps.id;
-};
-const affecter = (campagneId: string, reviewerId: string, p: Personne = chef) => appeler(p, 'POST', `campagnes/${campagneId}/reviewers`, { reviewerId });
-const idDe = async (nom: string) => (await donnees(chef)).membres.find((m: any) => m.nom === nom).id;
-const traces = async (action?: string) => (await base.query(
-  `select a.acteur_id as "acteurId", m.nom as "acteurNom", a.action, a.ressource, a.resultat, a.details, a.le
-   from audit a join membres m on m.id = a.acteur_id ${action ? 'where a.action = $1' : ''} order by a.id`,
-  action ? [action] : [])).rows;
-const derniereTrace = async (action: string) => (await traces(action)).at(-1);
-
-let chef: Personne; let juge: Personne; let ada: Personne; let kofi: Personne; let campagne: string; let jugeId: string;
-
-before(async () => {
-  await admin.connect();
-  await admin.query(`create database ${NOM}`);
-  await new Promise<void>((ok) => { s3.listen(0, '127.0.0.1', ok); });
-  dossier = await mkdtemp(join(tmpdir(), 'orqelya-voix-'));
-  dossierAudio = await mkdtemp(join(tmpdir(), 'orqelya-audio-'));
-  audioNormal = await genererAudio('normal.webm', ['-f', 'lavfi', '-i', 'sine=frequency=440:duration=1.5']);
-  audioCorrige = await genererAudio('corrige.webm', ['-f', 'lavfi', '-i', 'sine=frequency=550:duration=1.6']);
-  audioSilence = await genererAudio('silence.webm', ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono:d=2']);
-  audioSature = await genererAudio('sature.webm', ['-f', 'lavfi', '-i', 'sine=frequency=440:duration=1.5,volume=20']);
-  const url = new URL(ADRESSE);
-  url.pathname = `/${NOM}`;
-  const config = lireConfig({
-    URL_PUBLIQUE: ORIGINE, DATABASE_URL: url.href, SECRET_SESSION: 's'.repeat(40), DOSSIER_VOIX: dossier, CODE_INSTALLATION: CODE,
-    AFFECTATION_AUTOMATIQUE: 'non', // chaque test choisit ses reviewers ; l'automatique a son propre test
-    COPIE_S3_URL: `http://127.0.0.1:${(s3.address() as any).port}/seau`, COPIE_S3_CLE_ID: 'id', COPIE_S3_CLE_SECRETE: 'secret', COPIE_MOT_DE_CHIFFREMENT: 'c'.repeat(40),
-  });
-  base = ouvrirBase(config.baseDeDonnees);
-  assert.equal((await migrer(base)).length, 16);
-  assert.equal((await migrer(base)).length, 0, 'une migration ne se joue qu\'une fois');
-  const voix = await voixSurDisque(dossier);
-  const controles = creerControles({ base, config, voix });
-  await controles.demarrer();
-  outils = { config, base, comptes: creerComptes(base, config), voix, copies: creerCopies(config), controles };
-  app = await creerApi(outils, { limite: 1000 });
-  assert.equal(await preparerPremierResponsable(base, config.codeInstallation), false);
-  chef = await inscrire(CODE, 'chef');
-  juge = await inscrire(await inviter('reviewer'), 'juge');
-  jugeId = await idDe('juge');
-  const lien = await inviter('contributeur', 2);
-  ada = await inscrire(lien, 'ada');
-  kofi = await inscrire(lien, 'kofi');
-  campagne = await creerCampagne('Essai');
-  await ouvrir(campagne);
-});
-after(async () => {
-  await app?.close();
-  await outils?.controles?.arreter();
-  await base?.end(); s3.close();
-  await admin.query(`drop database if exists ${NOM} with (force)`); await admin.end();
-  if (dossier) await rm(dossier, { recursive: true });
-  if (dossierAudio) await rm(dossierAudio, { recursive: true });
-});
+import { preparerDossier } from '../src/voix.ts';
+import {
+  ACCORD, ADRESSE, CODE, NOM, ORIGINE, ada, admin, affecter, app, appeler, appelerSur, attendreControle, audioNormal, audioSature,
+  audioSilence, base, campagne, changerEtat, chef, coffre, cookie, corriger, creerCampagne, derniereTrace, donnees, dossier,
+  envoyer, idDe, inscrire, inviter, juge, jugeId, kofi, outils, ouvrir, traces, webm, type Personne,
+} from './aide.ts';
 
 test('la page est servie avec sa protection, et le reste du dépôt n\'est pas exposé', async () => {
   const page = await app.inject('/');
@@ -304,7 +181,7 @@ test('équipe : lien annulé, nouveau mot de passe, compte désactivé', async (
   const { motDePasse } = (await appeler(chef, 'POST', `membres/${id('kofi')}/mot-de-passe`)).corps;
   assert.equal((await appeler(kofi, 'GET', 'moi')).code, 401, 'l\'ancienne session est fermée');
   const connexion = { courriel: 'kofi@exemple.test', motDePasse };
-  kofi = cookie(await appeler(null, 'POST', 'session', connexion));
+  Object.assign(kofi, cookie(await appeler(null, 'POST', 'session', connexion)));
   assert.equal((await appeler(kofi, 'GET', 'moi')).code, 200);
   assert.equal((await appeler(kofi, 'POST', `membres/${id('ada')}/mot-de-passe`)).code, 403);
   assert.equal((await appeler(chef, 'POST', `membres/${id('chef')}/mot-de-passe`)).code, 403);
@@ -324,7 +201,7 @@ test('chacun change son mot de passe, et les autres sessions se ferment', async 
   assert.equal((await changer('motdepasse-test', 'court')).code, 400);
   const r = await changer('motdepasse-test', 'nouveau-mot-de-passe');
   assert.equal(r.code, 200);
-  juge = cookie(r);
+  Object.assign(juge, cookie(r));
   assert.equal((await appeler(juge, 'GET', 'moi')).code, 200);
   assert.equal((await appeler(telephone, 'GET', 'moi')).code, 401);
   assert.equal((await entrer('motdepasse-test')).code, 401);
@@ -840,7 +717,7 @@ test('la migration transforme les campagnes existantes en campagnes ouvertes', a
   } finally { await client.end(); }
   const pool = ouvrirBase(url.href);
   try {
-    assert.deepEqual(await migrer(pool), ['005_etats_campagnes.sql', '006_revisions.sql', '007_versions_regles.sql', '008_affectations_reviewers.sql', '009_audit.sql', '010_controles_audio.sql', '011_workspaces.sql', '012_finance.sql', '013_double_revue.sql', '014_feedback.sql', '015_identite.sql', '016_affectation_automatique.sql']);
+    assert.deepEqual(await migrer(pool), ['005_etats_campagnes.sql', '006_revisions.sql', '007_versions_regles.sql', '008_affectations_reviewers.sql', '009_audit.sql', '010_controles_audio.sql', '011_workspaces.sql', '012_finance.sql', '013_double_revue.sql', '014_feedback.sql', '015_identite.sql', '016_affectation_automatique.sql', '017_paiements_justes.sql']);
     assert.equal((await pool.query(`select "emailVerified" from auth_user where id = 'u1'`)).rows[0].emailVerified, true,
       'un compte existant reste utilisable quand la vérification du courriel est activée');
     assert.deepEqual((await pool.query('select version, seuils->>\'saturationDb\' as saturation from versions_controles_audio')).rows,

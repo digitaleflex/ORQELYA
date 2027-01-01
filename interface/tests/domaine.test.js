@@ -46,10 +46,12 @@ test('un rejet demande un motif et une décision ne se prend qu\'une fois', () =
   assert.throws(() => M.decider(element('e'), { accepte: false }, T), /motif/);
   assert.throws(() => oui(oui(element('e'))), /déjà/);
 });
-test('la somme due ne compte que les éléments acceptés et suit une annulation', () => {
-  const a = oui(element('a'));
-  assert.deepEqual(M.sommesDues([a, non(element('b')), element('c', 't2')]), [{ contributeurId: 'c-1', nom: 'Ada', nombre: 1, total: 100 }]);
-  assert.deepEqual(M.sommesDues([M.annulerDecision(a)]), []);
+test('« à payer » regroupe par personne les sommes non réglées, la plus grande d\'abord', () => {
+  const somme = (statut, montant, id = 'c-1', nom = 'Ada') => ({ statut, montant, beneficiaireId: id, beneficiaireNom: nom });
+  const dues = M.aPayer([somme('du', 100), somme('en_lot', 50), somme('regle', 100), somme('annule', 100), somme('suspendu', 100), somme('du', 200, 'c-2', 'Koffi')]);
+  assert.deepEqual(dues, [{ beneficiaireId: 'c-2', nom: 'Koffi', nombre: 1, total: 200 }, { beneficiaireId: 'c-1', nom: 'Ada', nombre: 2, total: 150 }]);
+  assert.equal(M.totalDe(dues), 350);
+  assert.deepEqual(M.aPayer(undefined), []);
 });
 test('la couverture compte chaque phrase séparément', () => {
   const lignes = M.couverture(campagne, [oui(element('a')), non(element('b')), element('c', 't2')]);
@@ -86,10 +88,10 @@ test('une voix effacée après la revue garde sa ligne dans l\'export, sans fich
   assert.deepEqual(fichiers.map((f) => f.nom), ['manifeste.json', 'metadonnees.csv']);
   assert.match(new TextDecoder().decode(fichiers[0].octets), /effacées après la revue/);
 });
-test('une voix retirée sort de l\'export, mais la somme acceptée reste due', () => {
+test('une voix retirée sort de l\'export, mais reste comptée si elle était acceptée', () => {
   const retire = { ...oui(element('a')), retireLe: T };
   assert.deepEqual(M.exportables(campagne, [retire, oui(element('b', 't2'))]).map((e) => e.id), ['b']);
-  assert.equal(M.compter([retire, { ...element('c'), retireLe: T }]).du, 100);
+  assert.equal(M.compter([retire, { ...element('c'), retireLe: T }]).accepte, 1);
   assert.equal(M.compter([{ ...element('c'), retireLe: T }]).envoye, 0);
   assert.equal(M.accordActif([{ ...accord, retireLe: T }], 'k1', 'c-1'), undefined);
   assert.throws(() => M.creerElement({ campagne, tacheId: 't1', contributeur: ada, accord: { ...accord, retireLe: T }, audio }, { id: 'x', maintenant: T }), /obligatoire/);
@@ -116,11 +118,6 @@ test('après un rejet ou une demande de correction, la phrase redevient à lire'
   const e = aCorriger(element('a'));
   assert.deepEqual(M.tachesRestantes(campagne, [e, element('b', 't2')], 'c-1').map((t) => t.id), ['t1']);
   assert.equal(M.compter([e]).a_corriger, 1);
-});
-test('un élément accepté n\'est compté qu\'une fois, même avec plusieurs révisions', () => {
-  const a = oui(element('a'));
-  const doublon = { ...a, revisionId: 'autre', revisionNumero: 2 };
-  assert.deepEqual(M.sommesDues([a, doublon]), [{ contributeurId: 'c-1', nom: 'Ada', nombre: 1, total: 100 }]);
 });
 test('l\'état d\'une contribution se calcule depuis ses éléments, jamais depuis une décision', () => {
   assert.equal(M.etatContribution([]), 'vide');
