@@ -4,6 +4,8 @@ La [structure du projet](../PROJECT_STRUCTURE.md#10-décisions-architecturales-�
 
 **État commun :** *proposé*, sauf mention contraire. Ces choix sont déjà appliqués dans la [PR #14](https://github.com/digitaleflex/ORQELYA/pull/14), pour que le prototype puisse être essayé. Ils deviennent officiels après l'accord du responsable principal de la maintenance, demandé dans [#18](https://github.com/digitaleflex/ORQELYA/issues/18).
 
+Les décisions 9 et 10 portent sur le produit et le design. Elles s'ajoutent aux huit demandées, et chacune indique son propre état.
+
 Pour changer une décision, ne réécrivez pas l'ancienne : marquez-la *remplacée* et ajoutez la nouvelle à la suite.
 
 ## 1. Langage, framework et interface
@@ -54,3 +56,29 @@ Pour changer une décision, ne réécrivez pas l'ancienne : marquez-la *remplac�
 - **Décision :** l'accord est obligatoire avant tout envoi, et son texte exact est gardé. L'export ne contient pas le nom. Un retrait efface les voix et leurs copies.
 - **À confirmer :** la durée de conservation et la somme due après un retrait ([#18](https://github.com/digitaleflex/ORQELYA/issues/18)).
 - **Conséquences :** un juriste doit relire l'accord et le cadre applicable avant toute vraie collecte.
+
+## 9. Plateformes d'inspiration pour les parcours
+
+- **État :** *proposé*, ajouté à la demande de Giovany le 1er janvier 2027.
+- **Contexte :** des plateformes connues ont déjà résolu une partie de nos parcours. Une référence commune évite de tout réinventer et aide à trancher un choix d'écran.
+- **Décision :** s'inspirer de quatre plateformes, chacune pour un parcours précis. Karya et Common Voice passent en premier, car elles sont les plus proches de la collecte de voix.
+
+| Plateforme | Ce qu'elle fait | Ce que nous en gardons | Pour qui |
+|---|---|---|---|
+| [Karya](https://time.com/6297403/india-ai-karya-startup) | Lire une phrase sur son téléphone, être payé, puis recevoir un bonus si la voix est validée | Une seule tâche simple à la fois, et un gain toujours visible | Contributeur |
+| [Mozilla Common Voice](https://community.mozilla.org/en/activities/contributing-to-common-voice/) | Enregistrer au moins cinq phrases par envoi, et valider une voix par oui ou par non | De petites séries et une écoute rapide | Contributeur, reviewer |
+| [Label Studio](https://docs.humansignal.com/guide/quality) | Accepter, corriger ou rejeter à la suite, et suivre l'accord entre annotateurs | Un enchaînement sans retour à la liste, et un suivi de la qualité | Reviewer, responsable |
+| [Prolific](https://researcher-help.prolific.com/en/articles/445230-prolific-s-payment-model) | Réserver le budget à la publication, puis payer à l'approbation | Un parcours clair, de la campagne au paiement | Responsable, client |
+
+- **Limites :** on reprend des idées de parcours, ni le design ni le code. Ces plateformes ont été étudiées dans leur documentation et dans la presse, sans être essayées. Le gain toujours visible est notre choix : la source sur Karya n'en parle pas. La revue de Label Studio n'existe que dans sa version payante.
+- **Écarté :** copier une plateforme entière, ou remplacer le moteur par l'une d'elles.
+- **Conséquences :** ces exemples n'ajoutent aucune fonctionnalité au MVP. Une idée retenue a sa propre issue. En cas de désaccord, la [spécification du domaine](../02-domain/DOMAIN_SPECIFICATION.md) l'emporte : par exemple, un rejet garde toujours un motif.
+
+## 10. Organisation des écrans inspirée de GitHub
+
+- **État :** *proposé*. Giovany pense à GitHub, sans certitude. Ce point n'est pas tranché.
+- **Contexte :** la vision d'ORQELYA applique déjà aux données le principe de la pull request. Mais GitHub s'adresse à des habitués sur ordinateur, alors que nos contributeurs enregistrent surtout au téléphone.
+- **Proposition :** s'inspirer de GitHub pour l'organisation des écrans du responsable et du reviewer : listes denses, états clairs, historique visible et [revue comme une pull request](https://docs.github.com/en/pull-requests/reference/pull-request-reviews) (approuver, demander une correction, garder chaque décision dans un fil).
+- **Ce qui ne change pas :** l'écran du contributeur reste très simple, avec une action à la fois. Les couleurs, les formes et la police restent celles de la maquette, elle-même à confirmer dans [#18](https://github.com/digitaleflex/ORQELYA/issues/18).
+- **Écarté :** reprendre l'apparence de GitHub, ou donner la même interface à tous les rôles.
+- **Conséquences si la proposition est acceptée :** seules les pages du responsable et du reviewer sont à revoir, chacune dans sa propre issue. D'ici là, aucun écran ne change.

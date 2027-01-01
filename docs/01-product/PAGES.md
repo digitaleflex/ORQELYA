@@ -61,6 +61,7 @@ Le bouton « Donner mon avis » est aussi proposé à la fin d'une campagne, dan
 ## Règles de l'interface
 
 - Le téléphone d'abord : chaque page marche à 360 pixels de large.
+- Les plateformes dont nous nous inspirons sont dans les [décisions 9 et 10](../03-architecture/DECISIONS_TECHNIQUES.md#9-plateformes-dinspiration-pour-les-parcours).
 - L'écran du studio est orange seulement quand le micro est ouvert.
 - La case de l'accord n'est jamais cochée d'avance.
 - Accepter et rejeter restent bloqués avant la fin de l'écoute.
