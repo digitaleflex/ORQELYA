@@ -103,3 +103,11 @@ Pour changer une décision, ne réécrivez pas l'ancienne : marquez-la *remplac�
 - **Limites :** ces signaux sont une proposition de Claude, à ajuster après les premiers essais. Le tableau vient de la lecture du code, pas d'un essai avec une autre langue ou un autre type.
 - **Écarté :** microservices, système de modules à installer, ou nouvelle famille de ressources avant que le parcours des voix soit validé. La [feuille de route](../RESOURCE_EXPANSION_ROADMAP.md) ajoute une famille à la fois.
 - **Conséquences :** aucune issue n'est créée pour ces évolutions. Quand un signal apparaît, on relit ce tableau, puis on écrit l'issue.
+
+## 12. Traitement des voix
+
+- **État :** *proposé*, à la demande de Giovany le 1er janvier 2027.
+- **Contexte :** ce qui n'est pas capté le jour de l'enregistrement est perdu, alors qu'une conversion ou une transcription peut toujours être refaite.
+- **Décision :** enregistrer sans les retouches du téléphone, garder l'original intact, séparer la date de la prise de celle de la réception, et ne jamais mélanger phrase demandée, transcription humaine et transcription automatique.
+- **Écarté :** nettoyer le son, transcrire le fon automatiquement dans le MVP, ou tenir un second journal de suivi à côté de la base.
+- **Conséquences :** le détail, les sources et les issues sont dans [Le traitement des voix](TRAITEMENT_DES_VOIX.md).

@@ -12,6 +12,7 @@ Ce journal suit une structure simple inspirée de Keep a Changelog. Dans la mesu
 
 - Pages d'ORQELYA dans `interface/` : accueil, comptes, studio d'enregistrement, poste d'écoute, gains, campagnes, sommes dues et équipe.
 - Guide du premier test pour les collaborateurs.
+- Conception du traitement des voix, du micro au dataset, dans `docs/03-architecture/TRAITEMENT_DES_VOIX.md`.
 - Serveur dans `serveur/` pour un usage réel : comptes sur invitation, rôles, retrait de l'accord, copie de secours chiffrée des voix et mise en ligne sur EFLEX.
 - Affectation des reviewers par révision, exclusion du gestionnaire de campagne et récusation pour conflit d'intérêts (#22).
 - Affectation automatique de chaque nouvelle voix au reviewer qui a le moins de voix à écouter, réglable avec `AFFECTATION_AUTOMATIQUE`.
