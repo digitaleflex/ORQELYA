@@ -11,7 +11,17 @@ export const ouvrirBase = (url: string): Base => {
   return base;
 };
 
+const ESSAIS = 3;
+
+/** Joue l'action en entier ou pas du tout. Si deux transactions se bloquent, PostgreSQL en arrête une : elle est rejouée. */
 export async function transaction<T>(base: Base, action: (c: Client) => Promise<T>): Promise<T> {
+  for (let essai = 1; ; essai += 1) {
+    try { return await jouer(base, action); }
+    catch (e: any) { if (e.code !== '40P01' || essai === ESSAIS) throw e; }
+  }
+}
+
+async function jouer<T>(base: Base, action: (c: Client) => Promise<T>): Promise<T> {
   const c = await base.connect();
   try {
     await c.query('begin');

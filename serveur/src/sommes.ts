@@ -2,7 +2,7 @@
 import { tracer } from './audit.ts';
 import type { Client } from './base.ts';
 
-type Cause = { motif: string; acteurId: string | null; recoursId?: string | null };
+export type Cause = { motif: string; acteurId: string | null; recoursId?: string | null };
 
 /** Crée la somme due d'un élément accepté. Sans effet si cette personne a déjà une somme active pour cette phrase. */
 export async function creerSomme(c: Client, elementId: string, { motif, acteurId, recoursId = null }: Cause) {

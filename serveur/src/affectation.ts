@@ -1,7 +1,8 @@
 // Affectation automatique : chaque voix en attente reçoit le ou les reviewers que demande sa version des règles.
 // Le troisième avis et les recours restent affectés par un responsable.
 import { randomUUID } from 'node:crypto';
-import { transaction, type Base } from './base.ts';
+import { transaction, type Base, type Client } from './base.ts';
+import type { Cause } from './sommes.ts';
 
 /**
  * Affecte les voix qui attendent un reviewer, dans un espace ou partout. Sans effet si tout est déjà affecté :
@@ -21,7 +22,7 @@ export async function affecterAutomatiquement(base: Base, espaceId: string | nul
   return total;
 }
 
-async function affecterCampagne(c: { query: (sql: string, valeurs?: unknown[]) => Promise<{ rows: any[] }> }, campagneId: string) {
+async function affecterCampagne(c: Client, campagneId: string) {
   // Sérialise deux affectations de la même campagne, y compris avec celle d'un responsable.
   await c.query('select 1 from campagnes where id = $1 for no key update', [campagneId]);
   const { rows: voix } = await c.query(`select r.id, r.version_id, t.tour
@@ -59,4 +60,25 @@ async function affecterCampagne(c: { query: (sql: string, valeurs?: unknown[]) =
   }
   if (nombre) await c.query("select nextval('revision')"); // les pages ouvertes se mettent à jour
   return nombre;
+}
+
+/** Libère les affectations encore ouvertes. Un recours dont le reviewer est libéré attend de nouveau une affectation. */
+export async function libererAffectations(c: Client, cibles: { ids?: string[]; elements?: string[] }, { motif, acteurId }: Cause) {
+  const { rows: liberees } = await c.query(`with ouvertes as (
+      select a.id, a.etat from affectations_reviewers a join revisions r on r.id = a.revision_id
+      where a.etat in ('assigned', 'in_progress') and (a.id = any($1::uuid[]) or r.element_id = any($2::uuid[]))
+      order by a.id for update of a
+    ), liberees as (
+      update affectations_reviewers a set etat = 'recused', motif_recusation = $3, recusee_le = now(), mise_a_jour_le = now()
+      from ouvertes o where a.id = o.id returning a.id, o.etat as precedent
+    ), historique as (
+      insert into affectations_reviewers_etats (affectation_id, precedent, etat, motif, auteur_id)
+      select id, precedent, 'recused', $3, $4 from liberees
+    ) select id from liberees`, [cibles.ids ?? [], cibles.elements ?? [], motif, acteurId]);
+  if (!liberees.length) return;
+  await c.query(`with rendus as (
+      update recours set statut = 'soumis', affectation_id = null
+      where statut = 'en_examen' and affectation_id = any($1::uuid[]) returning id
+    ) insert into recours_etats (recours_id, precedent, statut, motif, auteur_id)
+      select id, 'en_examen', 'soumis', $2, $3 from rendus`, [liberees.map((a) => a.id), motif, acteurId]);
 }
