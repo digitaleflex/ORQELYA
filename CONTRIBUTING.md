@@ -23,7 +23,7 @@ Merci d'envisager une contribution à ORQELYA. Le projet accueille les contribut
 2. Limitez chaque pull request à une seule modification logique.
 3. Expliquez le problème, la solution proposée et les compromis éventuels.
 4. Ajoutez ou mettez à jour les tests et la documentation lorsque cela est pertinent.
-5. Exécutez les commandes de formatage, d'analyse statique et de test applicables avant de soumettre votre travail.
+5. Suivez les règles de code d'[AGENTS.md](AGENTS.md) et lancez ses contrôles avant de soumettre votre travail.
 6. Ouvrez une pull request en utilisant le modèle du dépôt et liez les issues associées.
 
 Les commandes pour lancer et tester l'application sont dans `serveur/README.md`, section « Travailler en local ». Il n'y a pas d'étape de compilation.
