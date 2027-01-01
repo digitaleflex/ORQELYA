@@ -62,7 +62,10 @@ async function affecterCampagne(c: Client, campagneId: string) {
   return nombre;
 }
 
-/** Libère les affectations encore ouvertes. Un recours dont le reviewer est libéré attend de nouveau une affectation. */
+/**
+ * Libère les affectations encore ouvertes et le note dans leur historique.
+ * Un recours dont le reviewer est libéré redevient « soumis », à affecter au responsable.
+ */
 export async function libererAffectations(c: Client, cibles: { ids?: string[]; elements?: string[] }, { motif, acteurId }: Cause) {
   const { rows: liberees } = await c.query(`with ouvertes as (
       select a.id, a.etat from affectations_reviewers a join revisions r on r.id = a.revision_id

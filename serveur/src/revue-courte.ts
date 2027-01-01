@@ -2,12 +2,11 @@
 import { transaction, type Base } from './base.ts';
 import type { Copies } from './copies.ts';
 import { rejeterParLeMoteur } from './decisions.ts';
-import { fermerRecours, RECOURS_OUVERT } from './recours.ts';
+import { fermerRecours, MOTIF_SANS_OBJET, RECOURS_OUVERT } from './recours.ts';
 import type { StockageVoix } from './voix.ts';
 
 export const DELAI_ANNULATION = '1 hour'; // le temps de corriger une décision
 export const DELAI_REVUE = '7 days';
-export const MOTIF_SON_PERDU = 'Le son n\'est plus disponible';
 export const MOTIF_EXPIRE = 'Voix effacée avant la revue, à enregistrer de nouveau';
 
 export async function terminerRevues({ base, voix, copies }: { base: Base; voix: StockageVoix; copies: Copies | null }) {
@@ -25,7 +24,7 @@ export async function terminerRevues({ base, voix, copies }: { base: Base; voix:
         where r.id = $1 and r.statut = $2 and r.fichier_efface_le is null and e.retire_le is null for update of e, r`, [id, statut]);
       if (!verrou) return false; // décision, annulation, correction ou retrait entre-temps : revu au prochain passage
       if (present && (await c.query(`select 1 from recours where revision_id = $1 and ${RECOURS_OUVERT}`, [id])).rowCount) return false;
-      await fermerRecours(c, [elementId], { motif: MOTIF_SON_PERDU, acteurId: null });
+      await fermerRecours(c, [elementId], { motif: MOTIF_SANS_OBJET, acteurId: null });
       await voix.supprimer(fichier);
       if (copie && copies) await copies.supprimer(fichier);
       await c.query('update revisions set fichier_efface_le = now() where id = $1', [id]);

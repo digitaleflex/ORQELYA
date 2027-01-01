@@ -7,6 +7,12 @@ import { migrer, ouvrirBase, type Base } from '../src/base.ts';
 import { migrationsDepuis, migrerAvant } from './migrations.ts';
 
 const ADRESSE = process.env.BASE_TEST || 'postgres://postgres:test@127.0.0.1:55432/postgres';
+
+test('la migration 018 est idempotente', async () => surBaseNeuve(async (base) => {
+  await migrerAvant(base, '018');
+  assert.deepEqual(await migrer(base), migrationsDepuis('018'));
+  assert.deepEqual(await migrer(base), []);
+}));
 const NOM = `migration_${process.pid}`;
 
 /** Une base neuve pour ce test, supprimée à la fin même après un échec. */

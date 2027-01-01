@@ -53,6 +53,7 @@ stateDiagram-v2
 | Un reviewer ne voit, n'écoute et ne décide que les révisions qui lui sont affectées | API |
 | Le gestionnaire actif d'une campagne ne peut pas y décider ni y être affecté | API |
 | Une récusation motivée libère la voix pour un autre reviewer et reste dans l'historique | Base et API |
+| Un retrait, une voix expirée ou illisible, une récusation ou un départ ferme les recours et affectations sans objet, avec historique ; un recours fermé ne peut plus être affecté ni décidé | `libererAffectations`, `fermerRecours`, API et test serveur |
 | Deux reviewers ne décident pas en même temps | Verrou dans la base |
 | Un rejet et une demande de correction ont un motif | Règles du parcours |
 | Une campagne suit `draft → configured → open → paused → completed`, plus `cancelled` et `archived` | Règles du parcours, API et base |

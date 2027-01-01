@@ -2,7 +2,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
-import { affecterAutomatiquement } from './affectation.ts';
+import { affecterAutomatiquement, libererAffectations } from './affectation.ts';
 import { tracer } from './audit.ts';
 import { transaction, type Base, type Client } from './base.ts';
 import { changerMotDePasse, creerInvitation, MOT_DE_PASSE_MIN, trouverMembre, type Comptes, type Membre, type Role } from './comptes.ts';
@@ -10,7 +10,9 @@ import type { Config } from './config.ts';
 import type { Controles } from './controles.ts';
 import { creerEnvoyeur, type Envoyeur } from './courriel.ts';
 import { effacerVoixRetirees, type Copies } from './copies.ts';
+import { appliquerResultat } from './decisions.ts';
 import { creerLimiteur, LIMITES, type Action, type Surcharges } from './limites.ts';
+import { fermerRecours, MOTIF_RETRAIT } from './recours.ts';
 import { actualiserSommes, creerSomme } from './sommes.ts';
 import { formatAudio, type StockageVoix } from './voix.ts';
 import * as M from '../../interface/js/domaine.js';
@@ -242,14 +244,6 @@ export async function creerApi({ config, base, comptes, voix, copies, controles,
       if (e.code === '23514') throw new Refus(400, 'Une valeur est hors des limites autorisées.');
       throw e;
     }
-  }
-
-  /** Applique le résultat final d'une décision à la révision, à l'élément et à la somme due. */
-  async function appliquerResultatFinal(c: Client, { elementId, revisionId, resultat, motif, le, acteurId, recoursId = null }:
-    { elementId: string; revisionId: string; resultat: string; motif: string | null; le: string; acteurId: string; recoursId?: string | null }) {
-    await c.query('update revisions set statut = $2, motif = $3, decide_le = $4 where id = $1', [revisionId, resultat, motif, le]);
-    await c.query('update elements set statut = $2, motif = $3, decide_le = $4 where id = $1', [elementId, resultat, motif, le]);
-    await creerSomme(c, elementId, { motif: recoursId ? 'Décision d\'appel' : 'Décision acceptée', acteurId, recoursId });
   }
 
   // ---------- Interface et santé ----------
@@ -608,16 +602,11 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
         where m.id = $1 and a.espace_id = $2 and m.desactive_le is null for update of m`, [req.params.id, moi.espaceId]);
       if (!m) throw new Refus(404, 'Ce compte n\'existe pas ou n\'est plus actif.');
       await c.query('delete from appartenances where membre_id = $1 and espace_id = $2', [req.params.id, moi.espaceId]);
-      // Ses voix encore à écouter se libèrent pour un autre reviewer. Les avis déjà rendus et les recours restent.
-      const { rows: liberees } = await c.query(`select a.id, a.etat from affectations_reviewers a join campagnes ca on ca.id = a.campagne_id
-        where a.reviewer_id = $1 and ca.espace_id = $2 and a.etat in ('assigned', 'in_progress') and a.tour <> 'appel' for update of a`,
+      // Ses voix encore à écouter se libèrent pour un autre reviewer ; ses recours en cours redeviennent à affecter.
+      const { rows: ouvertes } = await c.query(`select a.id from affectations_reviewers a join campagnes ca on ca.id = a.campagne_id
+        where a.reviewer_id = $1 and ca.espace_id = $2 and a.etat in ('assigned', 'in_progress') order by a.id for update of a`,
       [req.params.id, moi.espaceId]);
-      for (const a of liberees) {
-        await c.query(`update affectations_reviewers set etat = 'recused', motif_recusation = $2, recusee_le = now(), mise_a_jour_le = now()
-          where id = $1`, [a.id, MOTIF_DEPART]);
-        await c.query(`insert into affectations_reviewers_etats (affectation_id, precedent, etat, motif, auteur_id)
-          values ($1, $2, 'recused', $3, $4)`, [a.id, a.etat, MOTIF_DEPART, moi.id]);
-      }
+      if (ouvertes.length) await libererAffectations(c, { ids: ouvertes.map((a) => a.id) }, { motif: MOTIF_DEPART, acteurId: moi.id });
       const { rowCount: autres } = await c.query('select 1 from appartenances where membre_id = $1 limit 1', [req.params.id]);
       // Un compte qui n'appartient plus à aucun espace est désactivé ; ses autres espaces restent intacts.
       if (!autres) {
@@ -643,8 +632,14 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
       if (!m) throw new Refus(404, 'Ce compte n\'existe pas ou n\'est plus actif.');
       if (m.role === req.body.role) return;
       if (m.role === 'reviewer') {
-        const { rowCount } = await c.query(`select 1 from affectations_reviewers a join campagnes c on c.id = a.campagne_id
-          where a.reviewer_id = $1 and c.espace_id = $2 and a.etat in ('assigned', 'in_progress') limit 1`, [m.id, moi.espaceId]);
+        // Seules les voix encore réellement à écouter bloquent : une voix retirée, expirée ou illisible est déjà libérée.
+        const { rowCount } = await c.query(`select 1 from affectations_reviewers a
+          join campagnes c on c.id = a.campagne_id join revisions r on r.id = a.revision_id join elements e on e.id = r.element_id
+          where a.reviewer_id = $1 and c.espace_id = $2 and a.etat in ('assigned', 'in_progress')
+            and r.est_courante and e.retire_le is null and r.fichier_efface_le is null
+            and (a.tour = 'appel' or r.statut = 'envoye')
+            and (a.tour <> 'appel' or exists (select 1 from recours rc
+              where rc.affectation_id = a.id and rc.statut in ('soumis', 'en_examen'))) limit 1`, [m.id, moi.espaceId]);
         if (rowCount) throw new Refus(409, 'Ce reviewer a des voix en attente. Il doit d\'abord les terminer ou se récuser.');
       }
       await c.query('update appartenances set role = $3 where membre_id = $1 and espace_id = $2', [m.id, moi.espaceId, req.body.role]);
@@ -1351,10 +1346,7 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
       if (!a || a.reviewer_id !== moi.id) throw new Refus(404, 'Cette affectation n\'existe pas.');
       if (a.etat === 'recused') throw new Refus(409, 'Vous êtes déjà récusé pour cette voix.');
       if (a.etat === 'completed') throw new Refus(409, 'Une décision a déjà été rendue sur cette voix.');
-      await c.query(`update affectations_reviewers set etat = 'recused', motif_recusation = $2, recusee_le = now(), mise_a_jour_le = now()
-        where id = $1`, [a.id, motif]);
-      await c.query(`insert into affectations_reviewers_etats (affectation_id, precedent, etat, motif, auteur_id)
-        values ($1, $2, 'recused', $3, $4)`, [a.id, a.etat, motif, moi.id]);
+      await libererAffectations(c, { ids: [a.id] }, { motif, acteurId: moi.id });
       await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'affectation.recusee', ressource: `affectation:${a.id}`,
         details: { campagne: a.campagne_titre } });
     });
@@ -1392,7 +1384,14 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
       if (!camp) throw new Refus(404, 'Cette campagne n\'existe pas.');
       const { rowCount } = await c.query('update accords set retire_le = now() where campagne_id = $1 and contributeur_id = $2 and retire_le is null', [req.params.id, moi.id]);
       if (!rowCount) throw new Refus(404, 'Vous n\'avez pas d\'accord actif pour cette campagne.');
-      const { rowCount: voixRetirees } = await c.query('update elements set retire_le = now() where campagne_id = $1 and contributeur_id = $2 and retire_le is null', [req.params.id, moi.id]);
+      const { rows: retirees } = await c.query('update elements set retire_le = now() where campagne_id = $1 and contributeur_id = $2 and retire_le is null returning id',
+        [req.params.id, moi.id]);
+      const voixRetirees = retirees.length;
+      if (voixRetirees) {
+        const elements = retirees.map((e) => e.id);
+        await libererAffectations(c, { elements }, { motif: MOTIF_RETRAIT, acteurId: moi.id });
+        await fermerRecours(c, elements, { motif: MOTIF_RETRAIT, acteurId: moi.id });
+      }
       await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'accord.retire', ressource: `campagne:${req.params.id}`,
         details: { campagne: camp?.titre ?? '', voixRetirees } });
     });
@@ -1698,7 +1697,7 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
         }
       }
       if (resultatFinal) {
-        await appliquerResultatFinal(c, {
+        await appliquerResultat(c, {
           elementId: e.id, revisionId: e.revision_id, resultat: resultatFinal,
           motif: resultatFinal === 'accepte' ? null : (decision.motif || null), le: decision.le, acteurId: moi.id,
         });
@@ -1821,6 +1820,7 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
         where rc.id = $1 and c.espace_id = $2 for update of rc`, [req.params.id, moi.espaceId]);
       if (!r) throw new Refus(404, 'Ce recours n\'existe pas.');
       if (r.statut === 'decide') throw new Refus(409, 'Ce recours est déjà décidé.');
+      if (r.statut === 'irrecevable') throw new Refus(409, 'Ce recours est fermé : il n\'a plus d\'objet.');
       if (r.appelant_id === rev.id || r.contributeur_id === rev.id) {
         throw new Refus(403, 'Le contributeur ne peut pas examiner son propre recours.');
       }
@@ -1828,6 +1828,9 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
         const { rows: [ancienne] } = await c.query('select id, etat from affectations_reviewers where id = $1', [r.affectation_id]);
         if (ancienne && ancienne.etat !== 'recused') throw new Refus(409, 'Ce recours a déjà un reviewer.');
       }
+      const { rowCount: dejaRecuse } = await c.query(`select 1 from affectations_reviewers
+        where revision_id = $1 and reviewer_id = $2 and etat = 'recused' limit 1`, [r.revision_id, rev.id]);
+      if (dejaRecuse) throw new Refus(403, 'Cette personne s\'est déjà récusée sur cette voix et ne peut pas examiner le recours.');
       const { rowCount: implique } = await c.query(`select 1 from decisions
         where revision_id = $1 and auteur_id = $2 and resultat <> 'annule' limit 1`, [r.revision_id, rev.id]);
       if (implique) throw new Refus(403, 'Cette personne a déjà décidé sur cette révision et ne peut pas examiner le recours.');
@@ -1872,10 +1875,14 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
         where rc.id = $1 and c.espace_id = $2 for update of rc, e, r`, [req.params.id, moi.espaceId]);
       if (!r) throw new Refus(404, 'Ce recours n\'existe pas.');
       if (r.statut === 'decide') throw new Refus(409, 'Ce recours est déjà décidé.');
+      if (r.statut === 'irrecevable') throw new Refus(409, 'Ce recours est fermé : il n\'a plus d\'objet.');
       if (!r.affectation_id) throw new Refus(409, 'Ce recours n\'est pas encore affecté à un reviewer.');
       const { rows: [aff] } = await c.query('select id, etat, reviewer_id, tour from affectations_reviewers where id = $1 for update', [r.affectation_id]);
       if (!aff || aff.reviewer_id !== moi.id) throw new Refus(403, 'Ce recours ne vous est pas affecté.');
       if (aff.etat === 'recused') throw new Refus(403, 'Vous vous êtes récusé pour ce recours.');
+      const { rowCount: dejaRecuse } = await c.query(`select 1 from affectations_reviewers
+        where revision_id = $1 and reviewer_id = $2 and etat = 'recused' limit 1`, [r.revision_id, moi.id]);
+      if (dejaRecuse) throw new Refus(403, 'Vous vous êtes récusé pour ce recours.');
       if (aff.etat === 'completed') throw new Refus(409, 'Vous avez déjà décidé de ce recours.');
       const { rowCount: implique } = await c.query(`select 1 from decisions
         where revision_id = $1 and auteur_id = $2 and resultat <> 'annule' limit 1`, [r.revision_id, moi.id]);
@@ -1899,7 +1906,7 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
       [r.element_id, r.revision_id, moi.id, resultat, motif, aff.id, r.id, decision]);
       if (decision !== 'confirme') {
         await c.query(`update decisions set statut = 'remplacee', remplacee_par_id = $2 where id = $1`, [initiale.id, nouvelle.id]);
-        await appliquerResultatFinal(c, {
+        await appliquerResultat(c, {
           elementId: r.element_id, revisionId: r.revision_id, resultat: resultat ?? initiale.resultat,
           motif: resultat === 'accepte' ? null : motif, le, acteurId: moi.id, recoursId: r.id,
         });
