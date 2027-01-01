@@ -14,6 +14,7 @@ Ce journal suit une structure simple inspirée de Keep a Changelog. Dans la mesu
 - Guide du premier test pour les collaborateurs.
 - Serveur dans `serveur/` pour un usage réel : comptes sur invitation, rôles, retrait de l'accord, copie de secours chiffrée des voix et mise en ligne sur EFLEX.
 - Affectation des reviewers par révision, exclusion du gestionnaire de campagne et récusation pour conflit d'intérêts (#22).
+- Affectation automatique de chaque nouvelle voix au reviewer qui a le moins de voix à écouter, réglable avec `AFFECTATION_AUTOMATIQUE`.
 - Trace en ajout seul des actions sensibles, signalement des exports au serveur et page Historique pour le responsable (#24).
 - Limites d'usage par compte et globales pour chaque action, seuil d'espace disque avant envoi, Dependabot et analyse CodeQL (#26).
 - Contrôles du son sur le serveur avec FFmpeg et pg-boss : durée, silence, volume et saturation mesurés en arrière-plan, résultats versionnés et alertes montrées au reviewer ; un fichier illisible est refusé avec un motif clair (#27).

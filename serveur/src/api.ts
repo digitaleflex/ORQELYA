@@ -2,6 +2,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
+import { affecterAutomatiquement } from './affectation.ts';
 import { tracer } from './audit.ts';
 import { transaction, type Base, type Client } from './base.ts';
 import { changerMotDePasse, creerInvitation, MOT_DE_PASSE_MIN, trouverMembre, type Comptes, type Membre, type Role } from './comptes.ts';
@@ -21,6 +22,7 @@ class Refus extends Error {
   delai: number | undefined;
   constructor(code: number, message: string, delai?: number) { super(message); this.code = code; this.delai = delai; }
 }
+const MOTIF_DEPART = 'Compte retiré de l\'équipe';
 const EQUIPE: Role[] = ['reviewer', 'responsable'];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const UUID = { type: 'string', format: 'uuid' } as const;
@@ -216,6 +218,12 @@ export async function creerApi({ config, base, comptes, voix, copies, controles,
   async function planifierControle(revisionId: string, acteurId: string) {
     try { await controles?.planifier(revisionId, acteurId); }
     catch (e: any) { app.log.error(`Contrôle du son non mis en file : ${e?.message ?? e}`); }
+  }
+  /** Donne un reviewer aux voix en attente. Un échec ne fait jamais échouer l'action : l'entretien régulier le rattrape. */
+  async function affecterNouvelles(espaceId: string) {
+    if (!config.affectationAuto) return;
+    try { await affecterAutomatiquement(base, espaceId); }
+    catch (e: any) { app.log.error(`Affectation automatique reportée : ${e?.message ?? e}`); }
   }
   /** Écrit dans une transaction, puis signale aux pages ouvertes que les données ont changé. */
   async function ecrire<T>(action: (c: Client) => Promise<T>): Promise<T> {
@@ -570,8 +578,9 @@ export async function creerApi({ config, base, comptes, voix, copies, controles,
       // Avec vérification obligatoire, Better Auth répond la même chose pour une adresse déjà prise.
       throw new Refus(400, 'Cette adresse e-mail n\'est pas valide ou a déjà un compte.');
     }
+    let espaceDuReviewer: string | null = null;
     try {
-      await ecrire(async (c) => {
+      espaceDuReviewer = await ecrire(async (c) => {
         // Sans invitation, on ne peut devenir que contributeur.
         const { rows } = code ? await c.query(`update invitations set utilisees = utilisees + 1 where ${invitationValable} returning role, espace_id`, [code])
           : await c.query("select 'contributeur' as role, id as espace_id from espaces order by cree_le limit 1");
@@ -583,11 +592,13 @@ export async function creerApi({ config, base, comptes, voix, copies, controles,
         await tracer(c, { espaceId: rows[0].espace_id, acteurId: id, action: 'compte.inscription', ressource: `membre:${id}`,
           details: { role: rows[0].role, parInvitation: Boolean(code) } });
         if (code) await tracer(c, { espaceId: rows[0].espace_id, acteurId: id, action: 'invitation.utilisee', ressource: 'invitation', details: { role: rows[0].role } });
+        return rows[0].role === 'reviewer' ? rows[0].espace_id : null;
       });
     } catch (e) {
       await base.query('delete from auth_user where id = $1', [id]);
       throw e;
     }
+    if (espaceDuReviewer) await affecterNouvelles(espaceDuReviewer);
     if (envoyeur) return rep.code(201).send({ ok: true, verificationRequise: true });
     poserCookies(rep, compte.headers);
     return rep.code(201).send({ ok: true });
@@ -650,6 +661,7 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
         details: { nom: m.nom, role: req.body.role } });
       return m.id;
     });
+    if (req.body.role === 'reviewer') await affecterNouvelles(moi.espaceId);
     return rep.code(201).send({ ok: true, id });
   });
   app.delete<{ Params: { id: string } }>('/api/membres/:id', async (req) => {
@@ -660,6 +672,16 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
         where m.id = $1 and a.espace_id = $2 and m.desactive_le is null for update of m`, [req.params.id, moi.espaceId]);
       if (!m) throw new Refus(404, 'Ce compte n\'existe pas ou n\'est plus actif.');
       await c.query('delete from appartenances where membre_id = $1 and espace_id = $2', [req.params.id, moi.espaceId]);
+      // Ses voix encore à écouter se libèrent pour un autre reviewer. Les avis déjà rendus et les recours restent.
+      const { rows: liberees } = await c.query(`select a.id, a.etat from affectations_reviewers a join campagnes ca on ca.id = a.campagne_id
+        where a.reviewer_id = $1 and ca.espace_id = $2 and a.etat in ('assigned', 'in_progress') and a.tour <> 'appel' for update of a`,
+      [req.params.id, moi.espaceId]);
+      for (const a of liberees) {
+        await c.query(`update affectations_reviewers set etat = 'recused', motif_recusation = $2, recusee_le = now(), mise_a_jour_le = now()
+          where id = $1`, [a.id, MOTIF_DEPART]);
+        await c.query(`insert into affectations_reviewers_etats (affectation_id, precedent, etat, motif, auteur_id)
+          values ($1, $2, 'recused', $3, $4)`, [a.id, a.etat, MOTIF_DEPART, moi.id]);
+      }
       const { rowCount: autres } = await c.query('select 1 from appartenances where membre_id = $1 limit 1', [req.params.id]);
       // Un compte qui n'appartient plus à aucun espace est désactivé ; ses autres espaces restent intacts.
       if (!autres) {
@@ -669,6 +691,7 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
       await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'membre.desactive', ressource: `membre:${req.params.id}`,
         details: { nom: m.nom, role: m.role } });
     });
+    await affecterNouvelles(moi.espaceId);
     return { ok: true };
   });
 
@@ -692,6 +715,7 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
       await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'membre.role_modifie', ressource: `membre:${m.id}`,
         details: { nom: m.nom, de: m.role, vers: req.body.role } });
     });
+    if (req.body.role === 'reviewer') await affecterNouvelles(moi.espaceId);
     return { ok: true };
   });
 
@@ -994,7 +1018,7 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
       const controle = dernierControle.get(e.revisionId) ?? null;
       return { ...e, controle, alertesControles: controle?.alertes ?? [] };
     });
-    return { revision, copieDeSecours: Boolean(copies), conserverVoix: config.conserverVoix, campagnes: campagnesAvecHistorique, accords: accords.rows,
+    return { revision, copieDeSecours: Boolean(copies), conserverVoix: config.conserverVoix, affectationAuto: config.affectationAuto, campagnes: campagnesAvecHistorique, accords: accords.rows,
       contributions: avecEtat, elements: elementsAvecControles, revisions: revisions.rows, versions: versionsAvecStatut,
       affectations: affectationsAvecHistorique, membres: membres?.rows ?? [], invitations: invitations?.rows ?? [],
       gestionnaires: gestionnairesCampagne?.rows ?? [], commanditaires: commanditairesCampagne?.rows ?? [],
@@ -1398,6 +1422,7 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
       await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'affectation.recusee', ressource: `affectation:${a.id}`,
         details: { campagne: a.campagne_titre } });
     });
+    await affecterNouvelles(moi.espaceId);
     return { ok: true };
   });
 
@@ -1513,6 +1538,7 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
         [revisionId, req.params.id, moi.id, format.mime, dureeMs, req.body.length, sha256, cretesJson, fichier, v.id]);
       });
     } catch (e) { await voix.supprimer(fichier); throw e; }
+    await affecterNouvelles(moi.espaceId);
     await planifierControle(revisionId, moi.id);
     return rep.code(201).send({ ok: true });
   });
@@ -1587,6 +1613,7 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
       });
     } catch (e) { await voix.supprimer(fichier); throw e; }
     if (!cree) { await voix.supprimer(fichier); return { ok: true }; }
+    await affecterNouvelles(moi.espaceId);
     await planifierControle(revisionId, moi.id);
     return rep.code(201).send({ ok: true });
   });

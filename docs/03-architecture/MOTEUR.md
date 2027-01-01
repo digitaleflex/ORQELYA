@@ -48,6 +48,8 @@ stateDiagram-v2
 | Un élément accepté crée au plus une somme due, même après plusieurs révisions | Index unique et calcul dédupliqué par élément |
 | Personne ne juge sa propre voix | API |
 | Chaque affectation vise une révision précise, avec un état et un historique en ajout seul | Base et API |
+| Chaque nouvelle voix va automatiquement au reviewer possible qui a le moins de voix à écouter (`AFFECTATION_AUTOMATIQUE=oui`) ; le troisième avis et les recours restent affectés par un responsable | `serveur/src/affectation.ts`, après chaque envoi et toutes les 2 minutes |
+| Une personne récusée n'est jamais rappelée automatiquement sur la même voix ; un reviewer retiré de l'équipe libère ses voix | API |
 | Un reviewer ne voit, n'écoute et ne décide que les révisions qui lui sont affectées | API |
 | Le gestionnaire actif d'une campagne ne peut pas y décider ni y être affecté | API |
 | Une récusation motivée libère la voix pour un autre reviewer et reste dans l'historique | Base et API |

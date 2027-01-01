@@ -23,7 +23,7 @@ export function apercu({ donnees, moi }) {
   return [tete(`Bonjour ${moi.nom}`, nouvelle()),
     h('div', { className: 'grille deux' },
       h('a', { className: 'bloc f-mangue', href: '#sommes' }, h('p', { className: 'fort' }, 'À payer aux contributeurs', icone('fleche')), montant(n.du), h('p', {}, `${pluriel(personnes, 'personne')}, ${n.accepte} voix acceptée${n.accepte > 1 ? 's' : ''}`)),
-      h('a', { className: 'bloc f-soleil', href: '#a-verifier' }, h('p', { className: 'fort' }, 'En attente de vérification', icone('fleche')), montant(n.envoye, 'voix'), h('p', {}, attendent.length ? `La plus ancienne attend depuis ${attente(attendent[0])}.` : 'Tout est vérifié.')),
+      h('a', { className: 'bloc f-soleil', href: '#campagnes' }, h('p', { className: 'fort' }, 'En attente de vérification', icone('fleche')), montant(n.envoye, 'voix'), h('p', {}, attendent.length ? `La plus ancienne attend depuis ${attente(attendent[0])}.` : 'Tout est vérifié.')),
       carte('Campagnes en cours', h('div', { className: 'avancees' }, [...donnees.campagnes].reverse().slice(0, 6).map((c) => { const k = M.compter(deCampagne(donnees, c)); return h('a', { href: `#campagnes/${c.id}` }, h('span', {}, h('b', {}, c.titre), h('small', {}, `${k.accepte + k.envoye + k.rejete + k.a_corriger} voix`)), barre(k)); })), legende(n)),
       carte(`${nombre(total)} voix reçue${total > 1 ? 's' : ''} en sept jours`, h('div', { className: 'jours', role: 'img', 'aria-label': jours.map((j) => `${j.nom} ${j.combien}`).join(', ') },
         jours.map((j) => h('div', { className: j.combien === max && total ? 'fort' : '' }, h('b', {}, String(j.combien)), h('i', { style: `height:${Math.max(3, (j.combien / max) * 100)}%` }), h('small', {}, j.nom))))))];
@@ -65,10 +65,14 @@ export function campagne({ donnees, api, args, actualiser, moi }) {
       } finally { b.disabled = false; }
     }),
   });
+  // En automatique, le choix à la main ne reste que pour les voix qu'aucun reviewer ne peut recevoir seul.
+  const sansReviewer = donnees.affectationAuto ? M.voixSansReviewer(miens, affectations, c.reviewersRequis) : 0;
   const carteAffectations = carte('Reviewers',
     !reviewers.length
-      ? h('p', { className: 'doux' }, 'Invitez un reviewer dans l\'équipe pour affecter les voix.')
-      : [h('div', { className: 'rang' }, choixReviewer, boutonAffecter),
+      ? h('p', { className: 'doux' }, donnees.affectationAuto ? 'Invitez un reviewer dans l\'équipe. Les voix en attente lui seront affectées dès son arrivée.' : 'Invitez un reviewer dans l\'équipe pour affecter les voix.')
+      : [donnees.affectationAuto && h('p', { className: 'doux', id: 'affectationAuto' }, 'Chaque nouvelle voix va automatiquement au reviewer qui a le moins de voix à écouter.'),
+         sansReviewer > 0 && h('p', { className: 'avis' }, icone('alerte'), h('span', {}, `${pluriel(sansReviewer, 'voix')} sans reviewer disponible. Invitez un autre reviewer, ou choisissez-le ici.`)),
+         (!donnees.affectationAuto || sansReviewer > 0) && h('div', { className: 'rang' }, choixReviewer, boutonAffecter),
          affectations.length
            ? h('ul', { className: 'lignes' }, affectations.map((a) => {
              const tache = c.taches.find((t) => t.id === a.tacheId);
@@ -146,7 +150,7 @@ export function campagne({ donnees, api, args, actualiser, moi }) {
     return h('li', {}, h('span', { className: 'txt' }, h('b', {}, changement), h('small', {}, `${ev.auteurNom || 'Système'} · ${jour(ev.le)}`)));
   });
   return [h('a', { className: 'retour', href: '#campagnes' }, icone('retour'), 'Campagnes'),
-    h('section', { className: `bandeau f-${couleurDe(donnees.campagnes, c.id)}` }, h('div', {}, h('h1', {}, c.titre),
+    h('section', { className: `bandeau gestion f-${couleurDe(donnees.campagnes, c.id)}` }, h('div', {}, h('h1', {}, c.titre),
       h('p', { className: 'fort', id: 'etatCampagne' }, libelle),
       h('p', {}, `${pluriel(c.taches.length, 'phrase')} en ${c.langue}, ${fcfa(c.prix)} par voix acceptée`),
       h('p', { className: 'doux' }, `${c.reviewersRequis === 2 ? 'Double revue' : 'Revue simple'} · délai de recours ${c.delaiRecoursJours ?? 14} jours`),

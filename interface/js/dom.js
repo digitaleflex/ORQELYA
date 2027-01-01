@@ -18,7 +18,7 @@ export function h(balise, props = {}, ...enfants) {
 export const nombre = (n) => n.toLocaleString('fr-FR');
 export const fcfa = (n) => `${nombre(n)} FCFA`;
 export const secondes = (ms) => `${(ms / 1000).toFixed(1).replace('.', ',')} s`;
-export const pluriel = (n, mot) => `${nombre(n)} ${mot}${n > 1 ? 's' : ''}`;
+export const pluriel = (n, mot) => `${nombre(n)} ${mot}${n > 1 && !/[sxz]$/.test(mot) ? 's' : ''}`;
 export const jour = (date) => new Date(date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
 const minuit = (d) => new Date(d).setHours(0, 0, 0, 0);
 export const joursDepuis = (date) => Math.round((minuit(Date.now()) - minuit(date)) / 86400000);

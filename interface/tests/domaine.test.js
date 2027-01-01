@@ -340,3 +340,11 @@ test('un avis garde le texte et la page, et la personne voit ce qui part avec so
   assert.equal(M.libelleActionAudit('avis.traite'), 'Avis traité');
   assert.equal(M.resumeAudit({ action: 'avis.envoye', details: { page: 'studio', role: 'contributeur' } }), 'Studio · Contributeur');
 });
+
+test('une voix est signalée tant qu\'il lui manque un reviewer', () => {
+  const voix = [{ statut: 'envoye', revisionId: 'a' }, { statut: 'envoye', revisionId: 'b' }, { statut: 'accepte', revisionId: 'c' }];
+  const affectations = [{ revisionId: 'a', tour: 'initial', etat: 'assigned' }, { revisionId: 'b', tour: 'initial', etat: 'recused' }];
+  assert.equal(M.voixSansReviewer(voix, affectations), 1);
+  assert.equal(M.voixSansReviewer(voix, affectations, 2), 2);
+  assert.equal(M.voixSansReviewer([{ ...voix[1], retireLe: 'hier' }], []), 0);
+});

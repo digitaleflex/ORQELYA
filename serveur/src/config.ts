@@ -14,6 +14,8 @@ export type Config = {
   conserverVoix: boolean;
   /** Vrai : chacun peut créer un compte contributeur, sans invitation. */
   inscriptionOuverte: boolean;
+  /** Vrai : chaque nouvelle voix reçoit un reviewer. Faux : un responsable les affecte à la main. */
+  affectationAuto: boolean;
   /** Adresse ou numéro montré sur la page « Mot de passe oublié ». */
   contact: string | null;
   /** Refuse de démarrer si les voix seraient perdues à la prochaine mise à jour. */
@@ -73,6 +75,7 @@ export function lireConfig(env = process.env): Config {
     conserverVoix,
     contact: env.CONTACT_RESPONSABLE || null,
     inscriptionOuverte: ouiNon('INSCRIPTION_OUVERTE', false),
+    affectationAuto: ouiNon('AFFECTATION_AUTOMATIQUE', true),
     volumeObligatoire: conserverVoix && env.VOLUME_OBLIGATOIRE === '1',
     espaceDisqueMinOctets: Math.round(espaceDisqueMinMo * 1024 * 1024),
     copie: env.COPIE_S3_URL ? {

@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import pg from 'pg';
+import { affecterAutomatiquement } from '../src/affectation.ts';
 import { creerApi } from '../src/api.ts';
 import { migrer, ouvrirBase, type Base } from '../src/base.ts';
 import { creerComptes, preparerPremierResponsable } from '../src/comptes.ts';
@@ -111,10 +112,11 @@ before(async () => {
   url.pathname = `/${NOM}`;
   const config = lireConfig({
     URL_PUBLIQUE: ORIGINE, DATABASE_URL: url.href, SECRET_SESSION: 's'.repeat(40), DOSSIER_VOIX: dossier, CODE_INSTALLATION: CODE,
+    AFFECTATION_AUTOMATIQUE: 'non', // chaque test choisit ses reviewers ; l'automatique a son propre test
     COPIE_S3_URL: `http://127.0.0.1:${(s3.address() as any).port}/seau`, COPIE_S3_CLE_ID: 'id', COPIE_S3_CLE_SECRETE: 'secret', COPIE_MOT_DE_CHIFFREMENT: 'c'.repeat(40),
   });
   base = ouvrirBase(config.baseDeDonnees);
-  assert.equal((await migrer(base)).length, 15);
+  assert.equal((await migrer(base)).length, 16);
   assert.equal((await migrer(base)).length, 0, 'une migration ne se joue qu\'une fois');
   const voix = await voixSurDisque(dossier);
   const controles = creerControles({ base, config, voix });
@@ -838,7 +840,7 @@ test('la migration transforme les campagnes existantes en campagnes ouvertes', a
   } finally { await client.end(); }
   const pool = ouvrirBase(url.href);
   try {
-    assert.deepEqual(await migrer(pool), ['005_etats_campagnes.sql', '006_revisions.sql', '007_versions_regles.sql', '008_affectations_reviewers.sql', '009_audit.sql', '010_controles_audio.sql', '011_workspaces.sql', '012_finance.sql', '013_double_revue.sql', '014_feedback.sql', '015_identite.sql']);
+    assert.deepEqual(await migrer(pool), ['005_etats_campagnes.sql', '006_revisions.sql', '007_versions_regles.sql', '008_affectations_reviewers.sql', '009_audit.sql', '010_controles_audio.sql', '011_workspaces.sql', '012_finance.sql', '013_double_revue.sql', '014_feedback.sql', '015_identite.sql', '016_affectation_automatique.sql']);
     assert.equal((await pool.query(`select "emailVerified" from auth_user where id = 'u1'`)).rows[0].emailVerified, true,
       'un compte existant reste utilisable quand la vérification du courriel est activée');
     assert.deepEqual((await pool.query('select version, seuils->>\'saturationDb\' as saturation from versions_controles_audio')).rows,
@@ -2050,4 +2052,84 @@ test('avis : chaque rôle envoie en moins d\'une minute, seul le responsable de 
   await assert.rejects(base.query("update avis set texte = 'Autre texte' where id = $1", [envoi1.corps.id]), /ne se modifie pas/);
   await assert.rejects(base.query('delete from avis where id = $1', [envoi1.corps.id]), /ne s\'efface pas/);
   await assert.rejects(base.query('truncate avis'), /ajout seul/);
+});
+
+test('affectation automatique : dès l\'envoi, équilibrée, avec les mêmes exclusions qu\'à la main', async () => {
+  const auto = await creerApi({ ...outils, config: { ...outils.config, affectationAuto: true } }, { limite: 1000 });
+  try {
+    // Un espace neuf : les reviewers des autres tests n'y sont pas.
+    const espace = await appelerSur(auto, chef, 'POST', 'espaces', { nom: 'Espace automatique' });
+    assert.equal(espace.code, 201, JSON.stringify(espace.corps));
+    const dans = (p: Personne, methode: string, url: string, corps?: any, entetes: Record<string, string> = {}) =>
+      appelerSur(auto, p, methode, url, corps, { 'x-espace': espace.corps.id, ...entetes });
+    const rejoindre = async (nom: string, role: string) => {
+      const { code } = (await dans(chef, 'POST', 'invitations', { role, places: 1 })).corps;
+      const r = await appelerSur(auto, null, 'POST', 'inscription', { code, nom, courriel: `${nom}@exemple.test`, motDePasse: 'motdepasse-test' });
+      assert.equal(r.code, 201, JSON.stringify(r.corps));
+      return cookie(r);
+    };
+    const creer = async (titre: string, reviewersRequis: number) => {
+      const r = await dans(chef, 'POST', 'campagnes', { titre, description: 'Essai', langue: 'fon', prix: '150', phrases: 'Un\nDeux\nTrois', textesRelus: false, accordTexte: ACCORD, reviewersRequis });
+      assert.equal(r.code, 201, JSON.stringify(r.corps));
+      for (const etat of ['configured', 'open']) assert.equal((await dans(chef, 'POST', `campagnes/${r.corps.id}/etat`, { etat })).code, 200);
+      return r.corps.id;
+    };
+    const lire = async (camp: string, tache: string, p: Personne) => {
+      const id = randomUUID();
+      const r = await dans(p, 'PUT', `elements/${id}?campagne=${camp}&tache=${tache}&dureeMs=1500&cretes=0.1,0.5`, webm(), { 'content-type': 'audio/webm' });
+      assert.equal(r.code, 201, JSON.stringify(r.corps));
+      return id;
+    };
+    const file = async (p: Personne) => (await dans(p, 'GET', 'donnees')).corps.elements
+      .filter((e: any) => e.statut === 'envoye' && e.affectationEtat !== 'completed').map((e: any) => e.id);
+    const affectations = async () => (await dans(chef, 'GET', 'donnees')).corps.affectations;
+
+    // Sans reviewer, la voix attend, puis va au premier qui arrive.
+    const camp = await creer('Auto simple', 1);
+    const voix1 = await rejoindre('auto-voix', 'contributeur');
+    assert.equal((await dans(voix1, 'POST', `campagnes/${camp}/accord`)).code, 201);
+    const un = await lire(camp, 't1', voix1);
+    const r1 = await rejoindre('auto-r1', 'reviewer');
+    assert.deepEqual(await file(r1), [un]);
+    const r2 = await rejoindre('auto-r2', 'reviewer');
+    const deux = await lire(camp, 't2', voix1);
+    assert.deepEqual([await file(r1), await file(r2)], [[un], [deux]], 'la nouvelle voix va à la personne la moins chargée');
+    assert.deepEqual((await affectations()).map((a: any) => [a.affecteePar, a.historique[0].auteurId]), [[null, null], [null, null]], 'une affectation automatique n\'a pas d\'auteur');
+    assert.equal(await affecterAutomatiquement(base, espace.corps.id), 0, 'rejouer ne change rien');
+
+    // Une récusation donne la voix à l'autre reviewer ; une personne récusée n'est jamais rappelée.
+    const recuser = async (p: Personne) => {
+      const active = (await affectations()).find((a: any) => a.elementId === deux && a.etat !== 'recused');
+      assert.equal((await dans(p, 'POST', `affectations/${active.id}/recuser`, { motif: 'Je connais cette personne.' })).code, 200);
+    };
+    await recuser(r2);
+    assert.deepEqual((await file(r1)).sort(), [un, deux].sort());
+    await recuser(r1);
+    assert.deepEqual([await file(r1), await file(r2)], [[un], []], 'sans autre reviewer, la voix attend');
+
+    // La nouvelle prise d'une voix à corriger est affectée à son tour.
+    assert.equal((await dans(r1, 'POST', `elements/${un}/decision`, { resultat: 'a_corriger', motif: 'Bruit autour' })).code, 200);
+    assert.equal((await dans(voix1, 'PUT', `elements/${un}/revisions/${randomUUID()}?dureeMs=1600&cretes=0.2`, webm(2), { 'content-type': 'audio/webm' })).code, 201);
+    assert.equal([...await file(r1), ...await file(r2)].filter((id) => id === un).length, 1);
+
+    // Double revue : deux personnes différentes. Un reviewer retiré de l'équipe libère ses voix.
+    const double = await creer('Auto double', 2);
+    assert.equal((await dans(voix1, 'POST', `campagnes/${double}/accord`)).code, 201);
+    const trois = await lire(double, 't1', voix1);
+    assert.ok((await file(r1)).includes(trois) && (await file(r2)).includes(trois));
+    const r2Id = (await dans(chef, 'GET', 'donnees')).corps.membres.find((m: any) => m.nom === 'auto-r2').id;
+    assert.equal((await dans(chef, 'DELETE', `membres/${r2Id}`)).code, 200);
+    const r3 = await rejoindre('auto-r3', 'reviewer');
+    const recues = await file(r3);
+    assert.ok(recues.includes(trois) && recues.includes(deux));
+
+    // Des envois simultanés ne créent ni doublon ni blocage.
+    const autres = [await rejoindre('auto-v2', 'contributeur'), await rejoindre('auto-v3', 'contributeur')];
+    for (const p of autres) assert.equal((await dans(p, 'POST', `campagnes/${camp}/accord`)).code, 201);
+    await Promise.all(autres.flatMap((p) => ['t1', 't2', 't3'].map((t) => lire(camp, t, p))));
+    await affecterAutomatiquement(base, espace.corps.id);
+    const { rows } = await base.query(`select e.id, count(a.id)::int as nombre from elements e left join affectations_reviewers a
+      on a.revision_id = e.revision_courante_id and a.etat <> 'recused' where e.campagne_id = $1 group by e.id`, [camp]);
+    assert.deepEqual(rows.map((r: any) => r.nombre), Array(8).fill(1));
+  } finally { await auto.close(); }
 });
