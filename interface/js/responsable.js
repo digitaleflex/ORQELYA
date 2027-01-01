@@ -6,12 +6,13 @@ const nouvelle = () => bouton('Nouvelle campagne', { href: '#campagnes/nouvelle'
 const tete = (titre, ...actions) => h('div', { className: 'tete' }, h('h1', {}, titre), h('div', { className: 'rang' }, actions));
 const aucune = () => affiche('soleil', 'soleil', 'Lancez votre première campagne', 'Écrivez les phrases à lire et fixez un prix. Les contributeurs font le reste depuis leur téléphone.', bouton('Créer une campagne', { href: '#campagnes/nouvelle', genre: 'encre grand', i: 'plus', id: 'ouvrir' }));
 const deCampagne = (d, c) => d.elements.filter((e) => e.campagneId === c.id);
+const duesDe = (d, c) => M.aPayer(d.sommesDues.filter((s) => s.campagneId === c.id));
 const montant = (n, unite = 'FCFA') => h('p', { className: 'montant' }, nombre(n), h('small', {}, unite));
 
 export function apercu({ donnees, moi }) {
   if (!donnees.campagnes.length) return aucune();
   const n = M.compter(donnees.elements);
-  const personnes = M.sommesDues(donnees.elements).length;
+  const dues = M.aPayer(donnees.sommesDues);
   const attendent = donnees.elements.filter((e) => e.statut === 'envoye' && !e.retireLe).map((e) => e.creeLe).sort();
   const jours = Array.from({ length: 7 }, (_, i) => {
     const date = new Date();
@@ -22,7 +23,7 @@ export function apercu({ donnees, moi }) {
   const total = jours.reduce((t, j) => t + j.combien, 0);
   return [tete(`Bonjour ${moi.nom}`, nouvelle()),
     h('div', { className: 'grille deux' },
-      h('a', { className: 'bloc f-mangue', href: '#sommes' }, h('p', { className: 'fort' }, 'À payer aux contributeurs', icone('fleche')), montant(n.du), h('p', {}, `${pluriel(personnes, 'personne')}, ${n.accepte} voix acceptée${n.accepte > 1 ? 's' : ''}`)),
+      h('a', { className: 'bloc f-mangue', href: '#sommes' }, h('p', { className: 'fort' }, 'À payer aux contributeurs', icone('fleche')), montant(M.totalDe(dues)), h('p', {}, `${pluriel(dues.length, 'personne')}, ${n.accepte} voix acceptée${n.accepte > 1 ? 's' : ''}`)),
       h('a', { className: 'bloc f-soleil', href: '#campagnes' }, h('p', { className: 'fort' }, 'En attente de vérification', icone('fleche')), montant(n.envoye, 'voix'), h('p', {}, attendent.length ? `La plus ancienne attend depuis ${attente(attendent[0])}.` : 'Tout est vérifié.')),
       carte('Campagnes en cours', h('div', { className: 'avancees' }, [...donnees.campagnes].reverse().slice(0, 6).map((c) => { const k = M.compter(deCampagne(donnees, c)); return h('a', { href: `#campagnes/${c.id}` }, h('span', {}, h('b', {}, c.titre), h('small', {}, `${k.accepte + k.envoye + k.rejete + k.a_corriger} voix`)), barre(k)); })), legende(n)),
       carte(`${nombre(total)} voix reçue${total > 1 ? 's' : ''} en sept jours`, h('div', { className: 'jours', role: 'img', 'aria-label': jours.map((j) => `${j.nom} ${j.combien}`).join(', ') },
@@ -35,7 +36,7 @@ export function campagnes({ donnees }) {
     const n = M.compter(deCampagne(donnees, c));
     const couleur = couleurDe(donnees.campagnes, c.id);
     return h('a', { className: 'dossier', href: `#campagnes/${c.id}` }, h('div', { className: `vignette f-${couleur}` }, motif(couleur)), h('div', {}, h('h2', {}, c.titre),
-      h('p', { className: 'doux' }, `${M.libelleEtatCampagne(c.etat)} · ${pluriel(c.taches.length, 'phrase')} en ${c.langue}, ${fcfa(c.prix)} par voix`), barre(n), h('p', { className: 'bouts' }, h('span', {}, `${n.accepte} acceptée${n.accepte > 1 ? 's' : ''}`), h('b', {}, `${fcfa(n.du)} dus`))));
+      h('p', { className: 'doux' }, `${M.libelleEtatCampagne(c.etat)} · ${pluriel(c.taches.length, 'phrase')} en ${c.langue}, ${fcfa(c.prix)} par voix`), barre(n), h('p', { className: 'bouts' }, h('span', {}, `${n.accepte} acceptée${n.accepte > 1 ? 's' : ''}`), h('b', {}, `${fcfa(M.totalDe(duesDe(donnees, c)))} à payer`))));
   }))];
 }
 
@@ -47,7 +48,7 @@ export function campagne({ donnees, api, args, actualiser, moi }) {
   const miens = deCampagne(donnees, c);
   const n = M.compter(miens);
   const recues = n.accepte + n.envoye + n.a_corriger + n.rejete;
-  const dues = M.sommesDues(miens);
+  const dues = duesDe(donnees, c);
   const retires = donnees.accords.filter((a) => a.campagneId === c.id && a.retireLe);
   const versions = (donnees.versions || []).filter((v) => v.campagneId === c.id);
   const affectations = donnees.affectations.filter((a) => a.campagneId === c.id);
@@ -158,9 +159,9 @@ export function campagne({ donnees, api, args, actualiser, moi }) {
       !c.textesRelus && pastille('prudence', 'Phrases non relues par un locuteur')),
     h('div', { className: 'rang' }, ...actions, bouton('Inviter', { href: '#equipe', genre: 'blanc', i: 'plus', id: 'equipe' }), bouton('Exporter', { id: 'exporter', i: 'export', disabled: !M.exportables(c, miens).length, clic: (ev) => essayer(() => exporter(ev.currentTarget, c, miens, donnees, api)) }))),
     h('div', { className: 'grille deux' },
-      carte(`${n.accepte} voix acceptée${n.accepte > 1 ? 's' : ''} sur ${recues} reçue${recues > 1 ? 's' : ''}`, barre(n), legende(n), h('p', { className: 'bouts total' }, h('span', {}, 'Somme due'), h('b', { id: 'montant' }, fcfa(n.du)))),
+      carte(`${n.accepte} voix acceptée${n.accepte > 1 ? 's' : ''} sur ${recues} reçue${recues > 1 ? 's' : ''}`, barre(n), legende(n), h('p', { className: 'bouts total' }, h('span', {}, 'À payer'), h('b', { id: 'montant' }, fcfa(M.totalDe(dues))))),
       carte('Contributeurs', dues.length ? h('ul', { className: 'lignes' }, dues.slice(0, tousVisibles ? undefined : 4).map((d) => h('li', {}, avatar(d.nom), h('b', { className: 'txt' }, d.nom), h('span', { className: 'doux' }, `${d.nombre} voix`), h('b', { className: 'num' }, fcfa(d.total)))))
-        : h('p', { className: 'doux' }, 'Les sommes dues apparaîtront ici dès la première voix acceptée.'),
+        : h('p', { className: 'doux' }, 'Rien à payer pour le moment.'),
       dues.length > 4 && !tousVisibles && bouton(`Voir les ${dues.length} contributeurs`, { genre: 'texte', clic: () => { tousVisibles = true; actualiser(); } }))),
     carte('Avancement par phrase', tableau(['Phrase', { titre: 'Voix reçues', classe: 'pc large' }, { titre: 'Acceptées', classe: 'num' }, { titre: 'À vérifier', classe: 'num pc' }, { titre: 'À corriger', classe: 'num pc' }, { titre: 'Rejetées', classe: 'num pc' }], M.couverture(c, miens).map((t) => h('tr', {},
       h('th', { scope: 'row' }, fon(c, t.texte), h('small', {}, t.traduction), h('span', { className: 'tel' }, barre(t))), h('td', { className: 'pc large' }, barre(t)), h('td', { className: 'num' }, h('b', {}, String(t.accepte))), h('td', { className: 'num pc' }, String(t.envoye)), h('td', { className: 'num pc' }, String(t.a_corriger)), h('td', { className: 'num pc' }, String(t.rejete)))))),
@@ -348,9 +349,9 @@ export function nouvelleVersion({ donnees, api, aller, args }) {
 let lotMoyen = 'Mobile Money';
 let lotDevise = '';
 export function sommes({ donnees, api, actualiser }) {
-  const dues = M.sommesDues(donnees.elements);
-  const total = dues.reduce((t, d) => t + d.total, 0);
   const sommes = donnees.sommesDues || [];
+  const dues = M.aPayer(sommes);
+  const total = M.totalDe(dues);
   const reglements = donnees.reglements || [];
   const corrections = donnees.correctionsReglement || [];
   const lots = donnees.lotsPaiement || [];
@@ -457,12 +458,12 @@ export function sommes({ donnees, api, actualiser }) {
         h('div', { className: 'txt' }, h('b', {}, `${item.beneficiaireNom} · ${fcfa(item.montant)}`),
           h('small', {}, M.libelleStatutItemLot(item.statut)), actionsItem(lot, item), historiqueItem(item))))) : null);
   }) : [carte('Aucun lot de paiement', h('p', { className: 'doux' }, 'Créez un lot pour regrouper les sommes dues par moyen et par devise.'))];
-  return [h('section', { className: 'bandeau f-mangue' }, h('div', {}, h('h1', { className: 'petit' }, 'Sommes dues'), montant(total)), h('p', { className: 'etroit' }, 'Calculées sur les voix acceptées, au prix de chaque campagne. ORQELYA n\'envoie pas encore l\'argent : les tentatives et les règlements sont notés à la main.')),
-    h('section', { className: 'carte' }, dues.length ? tableau(['Contributeur', { titre: 'Part du total', classe: 'pc large' }, { titre: 'Voix acceptées', classe: 'num pc' }, { titre: 'Somme due', classe: 'num' }], [...dues.map((d) => h('tr', {},
-      h('th', { scope: 'row' }, h('span', { className: 'personne' }, avatar(d.nom), h('span', {}, d.nom, h('small', { className: 'tel' }, `${d.nombre} voix acceptée${d.nombre > 1 ? 's' : ''}`)))), h('td', { className: 'pc large' }, h('div', { className: 'barre part' }, h('i', { className: 's-accepte', style: `width:${total ? (d.total / dues[0].total) * 100 : 0}%` }))),
+  return [h('section', { className: 'bandeau f-mangue' }, h('div', {}, h('h1', { className: 'petit' }, 'À payer'), montant(total)), h('p', { className: 'etroit' }, 'Les sommes des voix acceptées qui ne sont pas encore réglées. ORQELYA n\'envoie pas encore l\'argent : les tentatives et les règlements sont notés à la main.')),
+    h('section', { className: 'carte' }, dues.length ? tableau(['Contributeur', { titre: 'Part du total', classe: 'pc large' }, { titre: 'Voix à payer', classe: 'num pc' }, { titre: 'À payer', classe: 'num' }], [...dues.map((d) => h('tr', {},
+      h('th', { scope: 'row' }, h('span', { className: 'personne' }, avatar(d.nom), h('span', {}, d.nom, h('small', { className: 'tel' }, `${d.nombre} voix à payer`)))), h('td', { className: 'pc large' }, h('div', { className: 'barre part' }, h('i', { className: 's-accepte', style: `width:${total ? (d.total / dues[0].total) * 100 : 0}%` }))),
       h('td', { className: 'num pc' }, nombre(d.nombre)), h('td', { className: 'num' }, h('b', {}, fcfa(d.total))))),
     h('tr', { className: 'total' }, h('th', { scope: 'row' }, 'Total'), h('td', { className: 'pc large' }), h('td', { className: 'num pc' }, h('b', {}, nombre(dues.reduce((t, d) => t + d.nombre, 0)))), h('td', { className: 'num' }, h('b', {}, fcfa(total))))])
-      : h('p', { className: 'doux' }, 'Les sommes dues apparaîtront ici dès la première voix acceptée.'),
+      : h('p', { className: 'doux' }, 'Rien à payer pour le moment.'),
     sommes.length > 0 && h('p', { className: 'doux' }, `Réglé net : ${fcfa(regleNet)} sur ${fcfa(sommes.filter((s) => s.statut !== 'annule').reduce((t, s) => t + s.montant, 0))}.`)),
     formulaireLot, ...listeLots];
 }

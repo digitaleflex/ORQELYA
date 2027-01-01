@@ -77,7 +77,7 @@ before(async () => {
     SMTP_URL: faux.url, SMTP_EXPEDITEUR: 'orqelya@exemple.test',
   });
   base = ouvrirBase(config.baseDeDonnees);
-  assert.equal((await migrer(base)).length, 16);
+  assert.equal((await migrer(base)).length, 17);
   const voix = await voixSurDisque(dossier);
   const envoyeur = creerEnvoyeur(config.smtp);
   const comptes = creerComptes(base, config, envoyeur);

@@ -11,6 +11,7 @@ import type { Controles } from './controles.ts';
 import { creerEnvoyeur, type Envoyeur } from './courriel.ts';
 import { effacerVoixRetirees, type Copies } from './copies.ts';
 import { creerLimiteur, LIMITES, type Action, type Surcharges } from './limites.ts';
+import { actualiserSommes, creerSomme } from './sommes.ts';
 import { formatAudio, type StockageVoix } from './voix.ts';
 import * as M from '../../interface/js/domaine.js';
 
@@ -234,7 +235,7 @@ export async function creerApi({ config, base, comptes, voix, copies, controles,
     } catch (e: any) {
       if (e.code === '23505') {
         if (e.constraint === 'elements_un_par_phrase') throw new Refus(409, 'Cette phrase a déjà un enregistrement en cours.');
-        if (['sommes_dues_un_element_actif', 'lots_paiement_items_un_actif'].includes(e.constraint)) throw new Refus(409, 'Cette somme due est déjà engagée dans un lot actif.');
+        if (e.constraint === 'lots_paiement_items_un_actif') throw new Refus(409, 'Cette somme due est déjà engagée dans un lot actif.');
         if (['reglements_un_item', 'reglements_une_somme'].includes(e.constraint)) throw new Refus(409, 'Cette somme due est déjà réglée.');
         if (['tentatives_paiement_numero', 'tentatives_paiement_cle_idempotence_key', 'rapprochements_paiement_tentative_id_key'].includes(e.constraint)) throw new Refus(409, 'Cette tentative existe déjà. Rechargez la page.');
       }
@@ -243,77 +244,12 @@ export async function creerApi({ config, base, comptes, voix, copies, controles,
     }
   }
 
-  /** Change l'état d'une somme due et garde chaque étape dans l'historique. */
-  async function changerEtatSomme(c: Client, sommeId: string, nouveau: string,
-    { motif = null, acteurId = null, recoursId = null }: { motif?: string | null; acteurId?: string | null; recoursId?: string | null } = {}) {
-    const { rows: [s] } = await c.query('select id, statut from sommes_dues where id = $1 for update', [sommeId]);
-    if (!s || s.statut === nouveau) return false;
-    await c.query('update sommes_dues set statut = $2 where id = $1', [sommeId, nouveau]);
-    await c.query(`insert into sommes_dues_etats (somme_due_id, precedent, statut, motif, recours_id, auteur_id)
-      values ($1, $2, $3, $4, $5, $6)`, [sommeId, s.statut, nouveau, motif, recoursId, acteurId]);
-    return true;
-  }
-
   /** Applique le résultat final d'une décision à la révision, à l'élément et à la somme due. */
-  async function appliquerResultatFinal(c: Client, e: any,
-    { resultat, motif, le, acteurId, espaceId, recoursId = null }: { resultat: string; motif: string | null; le: string; acteurId: string; espaceId: string; recoursId?: string | null }) {
-    await c.query('update revisions set statut = $2, motif = $3, decide_le = $4 where id = $1 and element_id = $5',
-      [e.revision_id, resultat, motif, le, e.id]);
-    await c.query('update elements set statut = $2, motif = $3, decide_le = $4 where id = $1',
-      [e.id, resultat, motif, le]);
-    if (resultat === 'accepte') {
-      // Une somme due, avec le barème exact de la révision acceptée : une seule active par élément.
-      const { rows: [somme] } = await c.query(`insert into sommes_dues (element_id, revision_id, beneficiaire_id, montant, devise, version_id)
-        values ($1, $2, $3, $4, $5, $6)
-        on conflict do nothing
-        returning id`, [e.id, e.revision_id, e.contributeur_id, e.prix, e.devise, e.version_id]);
-      if (somme) {
-        await c.query(`insert into sommes_dues_etats (somme_due_id, precedent, statut, motif, recours_id, auteur_id)
-          values ($1, null, 'du', $2, $3, $4)`,
-        [somme.id, recoursId ? 'Décision d\'appel' : 'Décision acceptée', recoursId, acteurId]);
-        await tracer(c, { espaceId, acteurId, action: 'somme.creee', ressource: `somme:${somme.id}`,
-          details: { campagne: e.campagne, montant: e.prix, devise: e.devise } });
-      }
-    }
-  }
-
-  async function suspendreSommeElement(c: Client, elementId: string, recoursId: string,
-    { acteurId, espaceId, campagne }: { acteurId: string; espaceId: string; campagne: string }) {
-    const { rows } = await c.query(`select id, statut, montant, devise from sommes_dues
-      where element_id = $1 and statut in ('du', 'en_lot') for update`, [elementId]);
-    for (const s of rows) {
-      if (await changerEtatSomme(c, s.id, 'suspendu', { motif: 'Recours déposé', acteurId, recoursId })) {
-        await tracer(c, { espaceId, acteurId, action: 'somme.suspendue', ressource: `somme:${s.id}`,
-          details: { campagne, montant: s.montant, devise: s.devise } });
-      }
-    }
-  }
-
-  async function reactiverSommeElement(c: Client, elementId: string, recoursId: string,
-    { acteurId, espaceId, campagne }: { acteurId: string; espaceId: string; campagne: string }) {
-    const { rows } = await c.query(`select id, montant, devise from sommes_dues
-      where element_id = $1 and statut = 'suspendu' for update`, [elementId]);
-    for (const s of rows) {
-      const { rowCount } = await c.query(`select 1 from lots_paiement_items i join lots_paiement l on l.id = i.lot_id
-        where i.somme_due_id = $1 and i.actif and l.statut = 'ouvert' limit 1`, [s.id]);
-      const cible = rowCount ? 'en_lot' : 'du';
-      if (await changerEtatSomme(c, s.id, cible, { motif: 'Recours confirmé', acteurId, recoursId })) {
-        await tracer(c, { espaceId, acteurId, action: 'somme.reactivee', ressource: `somme:${s.id}`,
-          details: { campagne, montant: s.montant, devise: s.devise } });
-      }
-    }
-  }
-
-  async function annulerSommeElement(c: Client, elementId: string, recoursId: string,
-    { acteurId, espaceId, campagne }: { acteurId: string; espaceId: string; campagne: string }) {
-    const { rows } = await c.query(`select id, montant, devise from sommes_dues
-      where element_id = $1 and statut <> 'annule' for update`, [elementId]);
-    for (const s of rows) {
-      if (await changerEtatSomme(c, s.id, 'annule', { motif: 'Décision d\'appel', acteurId, recoursId })) {
-        await tracer(c, { espaceId, acteurId, action: 'somme.annulee', ressource: `somme:${s.id}`,
-          details: { campagne, montant: s.montant, devise: s.devise } });
-      }
-    }
+  async function appliquerResultatFinal(c: Client, { elementId, revisionId, resultat, motif, le, acteurId, recoursId = null }:
+    { elementId: string; revisionId: string; resultat: string; motif: string | null; le: string; acteurId: string; recoursId?: string | null }) {
+    await c.query('update revisions set statut = $2, motif = $3, decide_le = $4 where id = $1', [revisionId, resultat, motif, le]);
+    await c.query('update elements set statut = $2, motif = $3, decide_le = $4 where id = $1', [elementId, resultat, motif, le]);
+    await creerSomme(c, elementId, { motif: recoursId ? 'Décision d\'appel' : 'Décision acceptée', acteurId, recoursId });
   }
 
   // ---------- Interface et santé ----------
@@ -1727,9 +1663,9 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
         }
       }
       if (resultatFinal) {
-        await appliquerResultatFinal(c, e, {
-          resultat: resultatFinal, motif: resultatFinal === 'accepte' ? null : (decision.motif || null),
-          le: decision.le, acteurId: moi.id, espaceId: moi.espaceId,
+        await appliquerResultatFinal(c, {
+          elementId: e.id, revisionId: e.revision_id, resultat: resultatFinal,
+          motif: resultatFinal === 'accepte' ? null : (decision.motif || null), le: decision.le, acteurId: moi.id,
         });
       } else {
         enAttente = true;
@@ -1756,18 +1692,12 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
       if (recoursEnCours) throw new Refus(409, 'Un recours est en cours sur cette décision.');
       const { rows: [derniere] } = await c.query("select auteur_id from decisions where revision_id = $1 and resultat <> 'annule' order by id desc limit 1", [e.revision_id]);
       if (!derniere || (derniere.auteur_id !== moi.id && moi.role !== 'responsable')) throw new Refus(403, 'Seul l\'auteur de la décision ou un responsable peut l\'annuler.');
-      if (e.statut === 'accepte') {
-        const { rows: [somme] } = await c.query(`select id, statut from sommes_dues
-          where element_id = $1 and statut <> 'annule' for update`, [e.id]);
-        if (somme && somme.statut !== 'du') throw new Refus(409, 'Cette somme due est déjà engagée dans un lot ou réglée.');
-        if (somme) {
-          await changerEtatSomme(c, somme.id, 'annule', { motif: 'Décision annulée', acteurId: moi.id });
-          await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'somme.annulee', ressource: `somme:${somme.id}`,
-            details: { campagne: e.campagne, montant: e.prix, devise: e.devise } });
-        }
-      }
+      const { rowCount: sommeEngagee } = await c.query(`select 1 from sommes_dues
+        where element_id = $1 and statut not in ('du', 'annule') for update`, [e.id]);
+      if (sommeEngagee) throw new Refus(409, 'Cette somme due est déjà engagée dans un lot ou réglée.');
       await c.query("update revisions set statut = 'envoye', motif = null, decide_le = null where id = $1", [e.revision_id]);
       await c.query("update elements set statut = 'envoye', motif = null, decide_le = null where id = $1", [e.id]);
+      await actualiserSommes(c, { elements: [e.id] }, { motif: 'Décision annulée', acteurId: moi.id });
       await c.query("insert into decisions (element_id, revision_id, auteur_id, resultat) values ($1, $2, $3, 'annule')", [e.id, e.revision_id, moi.id]);
       if (e.affectation?.etat === 'completed') {
         await c.query("update affectations_reviewers set etat = 'in_progress', terminee_le = null, mise_a_jour_le = now() where id = $1",
@@ -1832,7 +1762,7 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
       [decision.id, e.id, e.revision_id, moi.id, typeMotif, motif, decouverte, delaiLe]);
       await c.query(`insert into recours_etats (recours_id, statut, motif, auteur_id) values ($1, 'soumis', $2, $3)`,
         [r.id, motif, moi.id]);
-      await suspendreSommeElement(c, e.id, r.id, { acteurId: moi.id, espaceId: moi.espaceId, campagne: e.campagne });
+      await actualiserSommes(c, { elements: [e.id] }, { motif: 'Recours déposé', acteurId: moi.id, recoursId: r.id });
       await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'recours.depose', ressource: `recours:${r.id}`,
         details: { campagne: e.campagne, motifType: typeMotif } });
       return r.id;
@@ -1934,16 +1864,15 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
       [r.element_id, r.revision_id, moi.id, resultat, motif, aff.id, r.id, decision]);
       if (decision !== 'confirme') {
         await c.query(`update decisions set statut = 'remplacee', remplacee_par_id = $2 where id = $1`, [initiale.id, nouvelle.id]);
-        await annulerSommeElement(c, r.element_id, r.id, { acteurId: moi.id, espaceId: r.espace_id, campagne: r.campagne });
         await appliquerResultatFinal(c, {
-          id: r.element_id, revision_id: r.revision_id, contributeur_id: r.contributeur_id,
-          prix: r.prix, devise: r.devise, version_id: r.version_id, campagne: r.campagne,
-        }, { resultat: resultat ?? initiale.resultat, motif: resultat === 'accepte' ? null : motif, le, acteurId: moi.id, espaceId: r.espace_id, recoursId: r.id });
-      } else {
-        await reactiverSommeElement(c, r.element_id, r.id, { acteurId: moi.id, espaceId: r.espace_id, campagne: r.campagne });
+          elementId: r.element_id, revisionId: r.revision_id, resultat: resultat ?? initiale.resultat,
+          motif: resultat === 'accepte' ? null : motif, le, acteurId: moi.id, recoursId: r.id,
+        });
       }
       await c.query(`update recours set statut = 'decide', resultat = $2, motif_decision = $3,
           decision_appel_id = $4, decide_le = now() where id = $1`, [r.id, decision, motif, nouvelle.id]);
+      await actualiserSommes(c, { elements: [r.element_id] },
+        { motif: decision === 'confirme' ? 'Recours confirmé' : 'Décision d\'appel', acteurId: moi.id, recoursId: r.id });
       await c.query(`insert into recours_etats (recours_id, precedent, statut, motif, auteur_id)
         values ($1, 'en_examen', 'decide', $2, $3)`, [r.id, motif, moi.id]);
       await c.query(`update affectations_reviewers set etat = 'completed', terminee_le = now(), mise_a_jour_le = now() where id = $1`, [aff.id]);
@@ -1970,19 +1899,17 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
     if (!item) throw new Refus(404, 'Cet élément de lot n\'existe pas.');
     return { ...item, lot_statut: lot.statut, moyen: lot.moyen, espace_id: lot.espace_id };
   }
-  async function tentativeInconnue(c: Client, itemId: string) {
-    const { rows: [t] } = await c.query(`select t.id from tentatives_paiement t
-      where t.item_id = $1 and t.resultat = 'inconnu'
-        and not exists (select 1 from rapprochements_paiement r where r.tentative_id = t.id)
-      order by t.numero desc limit 1`, [itemId]);
-    return t || null;
+  /** « reussi » ou « inconnu » quand de l'argent est parti ou l'est peut-être ; sinon null. */
+  async function paiementEngage(c: Client, itemId: string): Promise<'reussi' | 'inconnu' | null> {
+    const { rows: [t] } = await c.query(`select resultat from resultats_tentatives
+      where item_id = $1 and resultat <> 'echoue' order by numero desc limit 1`, [itemId]);
+    return t?.resultat ?? null;
   }
-  async function tentativeReussie(c: Client, itemId: string) {
-    const { rows: [t] } = await c.query(`select t.id from tentatives_paiement t
-      left join rapprochements_paiement r on r.tentative_id = t.id
-      where t.item_id = $1 and coalesce(r.resultat, t.resultat) = 'reussi'
-      order by t.numero desc limit 1`, [itemId]);
-    return t || null;
+  const PAIEMENT_INCONNU = 'Un paiement au résultat inconnu doit d\'abord être rapproché.';
+  const PAIEMENT_A_REGLER = 'Une tentative a déjà réussi. Notez son règlement.';
+  async function refuserPaiementEngage(c: Client, itemId: string) {
+    const engage = await paiementEngage(c, itemId);
+    if (engage) throw new Refus(409, engage === 'inconnu' ? PAIEMENT_INCONNU : PAIEMENT_A_REGLER);
   }
 
   app.post<{ Body: { moyen: string; devise: string; sommes?: string[]; reference?: string } }>('/api/lots', {
@@ -2019,7 +1946,7 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
         await c.query(`insert into lots_paiement_items (lot_id, somme_due_id, beneficiaire_id, montant, devise)
           values ($1, $2, $3, $4, $5)`, [lotId, s.id, s.beneficiaire_id, s.montant, s.devise]);
       }
-      await c.query("update sommes_dues set statut = 'en_lot' where id = any($1::uuid[])", [sommes.map((s: any) => s.id)]);
+      await actualiserSommes(c, { sommes: sommes.map((s: any) => s.id) }, { motif: 'Ajout à un lot', acteurId: moi.id });
       await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'lot.cree', ressource: `lot:${lotId}`,
         details: { moyen, devise, elements: sommes.length } });
       return { id: lotId, elements: sommes.length };
@@ -2037,27 +1964,13 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
       const items = (await c.query(`select i.id, i.statut, s.id as somme_id, s.statut as somme_statut
         from lots_paiement_items i join sommes_dues s on s.id = i.somme_due_id
         where i.lot_id = $1 order by i.id for update of i, s`, [lot.id])).rows;
-      for (const item of items) {
-        if (await tentativeInconnue(c, item.id)) {
-          throw new Refus(409, 'Un paiement au résultat inconnu doit être rapproché avant de clôturer le lot.');
-        }
-        if (item.statut === 'en_attente' && await tentativeReussie(c, item.id)) {
-          throw new Refus(409, 'Une tentative réussie attend encore son règlement.');
-        }
-      }
-      let regles = 0; let echoues = 0; let annules = 0;
-      for (const item of items) {
-        if (item.statut === 'en_attente') {
-          await c.query("update lots_paiement_items set statut = 'echoue', actif = false where id = $1", [item.id]);
-          await c.query("update sommes_dues set statut = 'du' where id = $1 and statut = 'en_lot'", [item.somme_id]);
-          echoues += 1;
-        } else {
-          await c.query('update lots_paiement_items set actif = false where id = $1', [item.id]);
-          if (item.statut === 'regle') regles += 1;
-          else if (item.statut === 'annule') annules += 1;
-          else echoues += 1;
-        }
-      }
+      for (const item of items) if (item.statut === 'en_attente') await refuserPaiementEngage(c, item.id);
+      await c.query(`update lots_paiement_items set actif = false,
+        statut = case when statut = 'en_attente' then 'echoue' else statut end where lot_id = $1`, [lot.id]);
+      await actualiserSommes(c, { sommes: items.map((i: any) => i.somme_id) }, { motif: 'Lot clôturé', acteurId: moi.id });
+      const regles = items.filter((i: any) => i.statut === 'regle').length;
+      const annules = items.filter((i: any) => i.statut === 'annule').length;
+      const echoues = items.length - regles - annules;
       const statut = regles === items.length ? 'termine' : regles > 0 ? 'partiellement_termine'
         : annules === items.length ? 'annule' : 'echoue';
       await c.query('update lots_paiement set statut = $2, clos_le = now() where id = $1', [lot.id, statut]);
@@ -2077,14 +1990,9 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
       const items = (await c.query(`select i.id, i.statut, s.id as somme_id from lots_paiement_items i
         join sommes_dues s on s.id = i.somme_due_id where i.lot_id = $1 for update of i, s`, [lot.id])).rows;
       if (items.some((i: any) => i.statut === 'regle')) throw new Refus(409, 'Un lot avec un règlement ne peut pas être annulé.');
-      for (const item of items) {
-        if (await tentativeInconnue(c, item.id)) {
-          throw new Refus(409, 'Un paiement au résultat inconnu doit être rapproché avant d\'annuler le lot.');
-        }
-      }
+      for (const item of items) await refuserPaiementEngage(c, item.id);
       await c.query("update lots_paiement_items set statut = 'annule', actif = false where lot_id = $1", [lot.id]);
-      await c.query(`update sommes_dues s set statut = 'du' from lots_paiement_items i
-        where i.somme_due_id = s.id and i.lot_id = $1 and s.statut = 'en_lot'`, [lot.id]);
+      await actualiserSommes(c, { sommes: items.map((i: any) => i.somme_id) }, { motif: 'Lot annulé', acteurId: moi.id });
       await c.query("update lots_paiement set statut = 'annule', clos_le = now() where id = $1", [lot.id]);
       await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'lot.annule', ressource: `lot:${lot.id}`,
         details: { moyen: lot.moyen, devise: lot.devise, statut: 'annule' } });
@@ -2101,11 +2009,9 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
       if (item.lot_statut !== 'ouvert') throw new Refus(409, 'Ce lot est clôturé.');
       if (item.statut === 'regle') throw new Refus(409, 'Un élément réglé ne peut plus être annulé.');
       if (item.statut !== 'en_attente') throw new Refus(409, 'Cet élément de lot n\'est plus en attente.');
-      if (await tentativeInconnue(c, item.id)) {
-        throw new Refus(409, 'Un paiement au résultat inconnu bloque l\'annulation jusqu\'au rapprochement.');
-      }
+      await refuserPaiementEngage(c, item.id);
       await c.query("update lots_paiement_items set statut = 'annule', actif = false where id = $1", [item.id]);
-      await c.query("update sommes_dues set statut = 'du' where id = $1 and statut = 'en_lot'", [item.somme_due_id]);
+      await actualiserSommes(c, { sommes: [item.somme_due_id] }, { motif: 'Élément de lot annulé', acteurId: moi.id });
       await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'lot.item_annule', ressource: `lot:${item.lot_id}`,
         details: { montant: item.montant, devise: item.devise } });
       return { ok: true };
@@ -2128,12 +2034,7 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
       if (item.somme_statut === 'annule') throw new Refus(409, 'Cette somme due a été annulée.');
       if (item.statut === 'regle') throw new Refus(409, 'Cet élément est déjà réglé.');
       if (item.statut !== 'en_attente') throw new Refus(409, 'Cet élément de lot n\'est plus en attente.');
-      if (await tentativeInconnue(c, item.id)) {
-        throw new Refus(409, 'Un paiement au résultat inconnu bloque toute nouvelle tentative jusqu\'au rapprochement.');
-      }
-      if (await tentativeReussie(c, item.id)) {
-        throw new Refus(409, 'Une tentative a déjà réussi. Notez son règlement.');
-      }
+      await refuserPaiementEngage(c, item.id);
       const { rows: [{ numero }] } = await c.query(`select coalesce(max(numero), 0) + 1 as numero
         from tentatives_paiement where item_id = $1`, [item.id]);
       const id = randomUUID();
@@ -2159,12 +2060,15 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
     const moi = await exiger(req, 'responsable', 'paiement');
     const resultat = await ecrire(async (c) => {
       const item = await verrouillerItemLot(c, req.params.id, req.params.itemId, moi.espaceId);
-      const inconnue = await tentativeInconnue(c, item.id);
+      const { rows: [inconnue] } = await c.query(`select t.id from tentatives_paiement t
+        where t.item_id = $1 and t.resultat = 'inconnu'
+          and not exists (select 1 from rapprochements_paiement r where r.tentative_id = t.id)`, [item.id]);
       if (!inconnue) throw new Refus(409, 'Aucune tentative au résultat inconnu à rapprocher.');
       const id = randomUUID();
       await c.query(`insert into rapprochements_paiement (id, tentative_id, resultat, reference_externe, preuve, cree_par)
         values ($1, $2, $3, $4, $5, $6)`,
       [id, inconnue.id, req.body.resultat, req.body.reference?.trim() || null, req.body.preuve.trim(), moi.id]);
+      await actualiserSommes(c, { sommes: [item.somme_due_id] }, { motif: 'Paiement rapproché', acteurId: moi.id });
       await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'rapprochement.enregistre', ressource: `lot:${item.lot_id}`,
         details: { resultat: req.body.resultat } });
       return { id };
@@ -2190,12 +2094,9 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
       if (item.somme_statut === 'annule') throw new Refus(409, 'Cette somme due a été annulée.');
       if (item.statut === 'regle' || item.somme_statut === 'regle') throw new Refus(409, 'Cette somme due est déjà réglée.');
       if (item.statut !== 'en_attente') throw new Refus(409, 'Cet élément de lot n\'est plus en attente.');
-      if (await tentativeInconnue(c, item.id)) {
-        throw new Refus(409, 'Un paiement au résultat inconnu bloque le règlement jusqu\'au rapprochement.');
-      }
-      if (!await tentativeReussie(c, item.id)) {
-        throw new Refus(409, 'Aucune tentative réussie ne permet de noter ce règlement.');
-      }
+      const engage = await paiementEngage(c, item.id);
+      if (engage === 'inconnu') throw new Refus(409, PAIEMENT_INCONNU);
+      if (!engage) throw new Refus(409, 'Aucune tentative réussie ne permet de noter ce règlement.');
       const montant = req.body.montant ?? item.montant;
       if (montant !== item.montant) throw new Refus(400, 'Le paiement partiel n\'est pas pris en charge : réglez la somme due en une fois.');
       const frais = req.body.frais ?? 0;
@@ -2206,7 +2107,7 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
       [id, item.id, item.somme_due_id, item.beneficiaire_id, montant, frais, item.devise,
         req.body.reference.trim(), req.body.preuve.trim(), moi.id]);
       await c.query("update lots_paiement_items set statut = 'regle' where id = $1", [item.id]);
-      await c.query("update sommes_dues set statut = 'regle' where id = $1", [item.somme_due_id]);
+      await actualiserSommes(c, { sommes: [item.somme_due_id] }, { motif: 'Règlement noté', acteurId: moi.id });
       await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'reglement.enregistre', ressource: `lot:${item.lot_id}`,
         details: { montant, devise: item.devise, moyen: item.moyen } });
       return { id };
@@ -2224,8 +2125,9 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
   }, async (req, rep) => {
     const moi = await exiger(req, 'responsable', 'paiement');
     const resultat = await ecrire(async (c) => {
-      const { rows: [r] } = await c.query(`select r.id, r.montant_regle, r.devise, l.espace_id
-        from reglements r join lots_paiement_items i on i.id = r.item_id join lots_paiement l on l.id = i.lot_id
+      const { rows: [r] } = await c.query(`select r.id, r.montant_regle, r.devise, r.somme_due_id, s.element_id
+        from reglements r join sommes_dues s on s.id = r.somme_due_id
+          join lots_paiement_items i on i.id = r.item_id join lots_paiement l on l.id = i.lot_id
         where r.id = $1 and l.espace_id = $2 for update of r`, [req.params.id, moi.espaceId]);
       if (!r) throw new Refus(404, 'Ce règlement n\'existe pas.');
       const { rows: [{ deja }] } = await c.query('select coalesce(sum(montant), 0)::int as deja from corrections_reglement where reglement_id = $1', [r.id]);
@@ -2236,6 +2138,12 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
       [id, r.id, req.body.montant, r.devise, req.body.motif.trim(), req.body.preuve.trim(), moi.id]);
       await tracer(c, { espaceId: moi.espaceId, acteurId: moi.id, action: 'reglement.corrige', ressource: `reglement:${r.id}`,
         details: { montant: req.body.montant, devise: r.devise } });
+      // L'argent entièrement revenu se paie de nouveau par le circuit normal, si la voix est toujours acceptée.
+      if (deja + req.body.montant === r.montant_regle) {
+        const cause = { motif: 'Règlement entièrement corrigé', acteurId: moi.id };
+        await actualiserSommes(c, { sommes: [r.somme_due_id] }, cause);
+        await creerSomme(c, r.element_id, cause);
+      }
       return { id };
     });
     return rep.code(201).send(resultat);
