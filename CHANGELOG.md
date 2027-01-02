@@ -23,6 +23,7 @@ Ce journal suit une structure simple inspirée de Keep a Changelog. Dans la mesu
 
 ### Modifié
 
+- Pendant un recours, le son contesté est gardé et la phrase ne se réenregistre pas. Un recours est refusé sur une voix retirée, effacée ou remplacée par une autre, et « Mes voix » montre les voix en recours à part (#46).
 - La page d'accueil explique ce qu'est ORQELYA, pour qui et où en est le projet, avec une démonstration du studio sans micro et des parties à glisser de côté sur téléphone. Elle reste lisible hors ligne (#72).
 - Chaque voix acceptée est payée une seule fois : une seule somme active par personne et par phrase, garantie par la base, même après un retrait, un nouvel accord et une nouvelle prise acceptée. « À payer » vient des sommes réelles, compte les sommes à payer et en lot, et baisse après un règlement (#44, #64).
 - L'état d'une somme due se déduit des faits à un seul endroit : un paiement réussi ou au résultat inconnu ne s'annule plus, un paiement échoué libère la somme pour un autre lot, un recours ne change pas une somme déjà réglée, une correction totale du règlement remet la somme à payer si la voix reste acceptée, et chaque changement d'état laisse une ligne dans l'historique de la somme (#44, #64).
@@ -34,6 +35,8 @@ Ce journal suit une structure simple inspirée de Keep a Changelog. Dans la mesu
 
 ### Corrigé
 
+- « Contester » n'est plus proposé pour une décision déjà contestée (#46).
+- Quand le même envoi arrive deux fois en même temps, le fichier en double est supprimé avant la réponse, et non juste après (#48).
 - Les tests du serveur déduisent la liste des migrations du dossier `serveur/migrations/`, et la migration `018` est testée sur une base déjà remplie (#73).
 - La migration `017` est testée sur une base déjà remplie : elle ne change aucune somme existante et refuse une seconde somme active pour la même personne et la même phrase (#44).
 

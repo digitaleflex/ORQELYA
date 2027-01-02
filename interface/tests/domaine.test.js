@@ -64,6 +64,11 @@ test('la couverture compte chaque phrase séparément', () => {
 test('une phrase rejetée peut être relue, une phrase envoyée non', () => {
   assert.deepEqual(M.tachesRestantes(campagne, [non(element('a')), element('b', 't2')], 'c-1').map((t) => t.id), ['t1']);
 });
+test('une phrase en recours attend sa décision avant d\'être relue', () => {
+  const rejetee = non(element('a'));
+  assert.deepEqual(M.tachesRestantes(campagne, [{ ...rejetee, suspendu: true }], 'c-1').map((t) => t.id), ['t2']);
+  assert.deepEqual(M.tachesRestantes(campagne, [{ ...rejetee, suspendu: false }], 'c-1').map((t) => t.id), ['t1', 't2']);
+});
 test('l\'export contient l\'accepté seulement, avec accord et origine, sans le nom', async () => {
   const fichiers = await M.preparerExport({ campagne, elements: [oui(element('a')), non(element('b')), element('c', 't2')], accords: [accord] },
     async () => new Uint8Array([1, 2, 3]), T);
@@ -319,6 +324,8 @@ test('un seul recours par décision et une somme suspendue sort de l\'export', (
   assert.equal(M.peutContesterDecision(avecDecision, [{ elementId: 'a', decisionId: 12 }], Date.parse(T)), false);
   assert.equal(M.peutContesterDecision({ ...avecDecision, decision: { ...avecDecision.decision, tour: 'appel' } }, [], Date.parse(T)), false);
   assert.equal(M.peutContesterDecision({ ...avecDecision, suspendu: true }, [], Date.parse(T)), true);
+  assert.equal(M.peutContesterDecision({ ...avecDecision, retireLe: T }, [], Date.parse(T)), false);
+  assert.equal(M.peutContesterDecision({ ...avecDecision, effaceLe: T }, [], Date.parse(T)), false);
   assert.equal(M.exportables(campagne, [avecDecision]).length, 1);
   assert.equal(M.exportables(campagne, [{ ...avecDecision, suspendu: true }]).length, 0);
   assert.equal(M.libelleStatutSommeDue('suspendu'), 'Suspendue par un recours');

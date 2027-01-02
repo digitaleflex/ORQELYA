@@ -119,7 +119,7 @@ export function avatar(nom) {
   const somme = [...nom].reduce((t, l) => t + l.codePointAt(0), 0);
   return h('span', { className: `avatar f-${COULEURS[somme % 4]}`, 'aria-hidden': 'true' }, ([...nom.trim()][0] || '?').toUpperCase());
 }
-const PASTILLES = { accepte: ['Acceptée', 'oui'], refaire: ['À refaire', 'refaire'], a_corriger: ['À corriger', 'refaire'], rejete: ['Rejetée', 'non'], envoye: ['En vérification', 'horloge'], prudence: ['', 'alerte'] };
+const PASTILLES = { accepte: ['Acceptée', 'oui'], refaire: ['À refaire', 'refaire'], a_corriger: ['À corriger', 'refaire'], rejete: ['Rejetée', 'non'], envoye: ['En vérification', 'horloge'], recours: ['En recours', 'horloge'], prudence: ['', 'alerte'] };
 export const pastille = (genre, texte) => h('span', { className: `pastille p-${genre}` }, icone(PASTILLES[genre][1]), texte || PASTILLES[genre][0]);
 export const champ = (id, libelle, { aide, suffixe, zone, ...props } = {}) => {
   const entree = h(zone ? 'textarea' : 'input', { id, ...(aide && { 'aria-describedby': `${id}-aide` }), ...props });

@@ -104,6 +104,9 @@ stateDiagram-v2
 | En double revue, le premier avis ne tranche pas et reste invisible pour le second avant qu'il décide ; un désaccord exige un troisième avis indépendant | API, statuts des affectations et test serveur |
 | Un recours est motivé, limité à un par décision, dans le délai (14 jours, 30 au plus ; découverte plafonnée à 60 jours) | Base et API, délai calculé dans `domaine.js`, test serveur |
 | Le recours est examiné par un reviewer qui n'a pas pris la décision initiale ; la décision initiale reste visible et marquée remplacée le cas échéant | Contraintes de la base, API et test serveur |
+| Un recours est refusé si la voix est retirée, si son fichier est effacé, ou si une autre voix de la même phrase est acceptée, en vérification ou en recours | API et test serveur |
+| Tant qu'un recours est ouvert, son fichier est gardé et la phrase ne se réenregistre pas ; envoi, correction, recours et retrait d'une même personne passent l'un après l'autre | `verrouillerAccords` et `recoursOuvertSur` dans `serveur/src/recours.ts`, `terminerRevues` et test serveur |
+| Sans conservation, un fichier perdu pendant un recours ferme ce recours : « Le son n'est plus disponible » | `terminerRevues` et test serveur |
 | Un recours recevable suspend l'export et la somme due ; la décision d'appel met à jour la somme due et son historique sans rien effacer | Table `sommes_dues_etats` en ajout seul, API et test serveur |
 | Chaque rôle envoie un avis en moins d'une minute depuis la page Compte ou la fin du studio | API, interface et test |
 | Un avis garde le texte, la page, le rôle et le navigateur, sans capture automatique ni voix | Base, API et test |
