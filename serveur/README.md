@@ -62,7 +62,17 @@ L'application ne dépend pas d'EFLEX : l'image Docker, PostgreSQL et les variabl
 | Fichier | Rôle |
 | --- | --- |
 | `../interface/js/domaine.js` | Règles du parcours, communes au navigateur et au serveur |
-| `src/api.ts` | Adresses de l'API, droits et transactions |
+| `src/api.ts` | Crée l'application : protections, erreurs, transactions et santé, puis branche les routes |
+| `src/acces.ts` | Rôles, espace actif, mandats et autorisations d'accès |
+| `src/outils.ts` | Ce que les routes partagent : refus, schémas des demandes et outils |
+| `src/routes/comptes.ts` | Session, inscription, profil, mot de passe, adresse e-mail |
+| `src/routes/equipe.ts` | Espaces, invitations, membres, rôles et avis des testeurs |
+| `src/routes/campagnes.ts` | Campagnes, versions, gestionnaires, commanditaires, accords, résultats, export |
+| `src/routes/voix.ts` | Envoi, correction, écoute et contrôles du son |
+| `src/routes/revue.ts` | Affectations et décisions |
+| `src/routes/recours.ts` | Dépôt, affectation et décision d'un recours |
+| `src/routes/paiements.ts` | Lots, tentatives, rapprochements, règlements, corrections |
+| `src/routes/donnees.ts` | `GET /api/donnees` : tout ce que les pages affichent, selon le rôle |
 | `src/audit.ts` | Trace en ajout seul des actions sensibles |
 | `src/comptes.ts` | Comptes, invitations et mots de passe |
 | `src/courriel.ts` | Envoi SMTP facultatif réglé par variables d'environnement |

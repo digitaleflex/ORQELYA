@@ -24,7 +24,7 @@ HTML, CSS et modules JavaScript, sans dépendance ni compilation. Le [serveur](.
 2. Ajoutez-la à `PAGES` dans `js/app.js`, sous chaque rôle qui y a droit. Mettez `fixe: true` si elle contient un formulaire, pour qu'une mise à jour des données n'efface pas la saisie.
 3. Ajoutez un lien dans `NAV` si elle doit être dans la navigation.
 
-Cacher une page ne protège rien : les droits se vérifient dans `serveur/src/api.ts`.
+Cacher une page ne protège rien : les droits se vérifient sur le serveur, dans `serveur/src/acces.ts` et `serveur/src/routes/`.
 
 ## Règles à garder
 

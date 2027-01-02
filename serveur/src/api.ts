@@ -1,4 +1,5 @@
-// L'API. Chaque route vérifie le rôle, puis la règle métier, dans une transaction quand elle écrit.
+// Crée l'application : protections, erreurs, interface et santé, puis branche les routes de chaque métier.
+// Chaque route vérifie le rôle, puis la règle métier, dans une transaction quand elle écrit.
 import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import Fastify, { type FastifyRequest } from 'fastify';
@@ -134,22 +135,14 @@ export async function creerApi({ config, base, comptes, voix, copies, controles,
   }
   app.get('/api/sante', async () => { await base.query('select 1'); return { etat: 'ok' }; });
 
-  // ---------- Comptes ----------
-
+  // ---------- Routes par métier ----------
   routesComptes(app, outils);
-
   routesEquipe(app, outils);
-
   routesDonnees(app, outils);
-
   routesCampagnes(app, outils);
-
   routesRevue(app, outils);
-
   routesVoix(app, outils);
-
   routesRecours(app, outils);
-
   routesPaiements(app, outils);
 
   return app;
