@@ -1,27 +1,89 @@
 // Pages ouvertes à tous : accueil, inscription, invitation, connexion, mot de passe oublié.
 import { $, alerte, bouton, champ, h, icone, logo, montrerErreur, motif } from './dom.js';
+import { carrousel, defilement } from './carrousel.js';
+import { estCourriel } from './domaine.js';
 
-export function accueil({ reglages }) {
-  const cible = reglages.inscriptionOuverte ? '#inscription' : '#connexion';
-  const geste = (couleur, titre, texte) => h('li', {}, h('div', { className: `vignette f-${couleur}` }, motif(couleur)), h('h3', {}, titre), h('p', {}, texte));
-  const garantie = (i, titre, texte) => h('li', {}, h('span', { className: 'puce' }, icone(i)), h('div', {}, h('h3', {}, titre), h('p', {}, texte)));
+const ETAPES_DEMO = [
+  ['mangue', 'Micro ouvert', 'La phrase à lire s\'affiche ici.', 'Et sa traduction, juste en dessous.', 'Terminer'],
+  ['ciel', 'Micro fermé', 'Réécoutez-vous.', 'Une hésitation ? Vous refaites la prise autant de fois que vous voulez.', 'Envoyer ma voix'],
+  ['soleil', 'Voix envoyée', 'Une personne va vous écouter.', 'Vous suivez sa décision depuis votre compte.', 'Revoir la démonstration'],
+];
+/** Le studio à essayer sans compte : ni micro, ni appel au serveur. */
+function demonstration() {
+  let etape = 0;
+  const textes = [h('p', { className: 'micro-etat' }), h('p', { className: 'phrase' }), h('p')];
+  const suite = bouton('', { genre: 'encre grand', clic: () => { etape = (etape + 1) % ETAPES_DEMO.length; montrer(); } });
+  const ecran = h('div', {}, h('div', { role: 'status' }, textes), motif('voix', 170), suite);
+  const montrer = () => {
+    const [couleur, ...mots] = ETAPES_DEMO[etape];
+    ecran.className = `ecran f-${couleur}`;
+    [...textes, suite].forEach((el, n) => { el.textContent = mots[n]; });
+  };
+  montrer();
+  return h('section', { className: 'demo', 'aria-label': 'Démonstration du studio' }, ecran, h('p', {}, 'Démonstration : votre micro reste fermé.'));
+}
+
+function trajet() {
+  const panneau = (couleur, dessin, titre, texte) => h('li', {}, h('div', { className: `panneau f-${couleur}`, 'aria-hidden': 'true' }, dessin), h('div', { className: 'dit' }, h('h3', {}, titre), h('p', {}, texte)));
+  const ligne = (nom, valeur) => h('div', {}, h('dt', {}, nom), h('dd', {}, valeur));
+  const panneaux = [
+    panneau('ciel', [h('p', { className: 'phrase' }, 'La phrase à lire'), h('p', {}, 'Sa traduction en français')], 'Une phrase à lire', 'Chaque campagne fixe ses phrases, l\'usage prévu et le prix d\'une voix.'),
+    panneau('mangue', motif('voix', 170), 'Une voix enregistrée', 'Une personne donne son accord, lit la phrase dans sa langue et se réécoute avant d\'envoyer.'),
+    panneau('soleil', [motif('voix', 170), h('p', { className: 'choix' }, h('b', {}, 'Accepter'), h('span', {}, 'Refaire'), h('span', {}, 'Rejeter'))], 'Une écoute humaine', 'Une autre personne écoute jusqu\'au bout, puis accepte, refuse ou demande une nouvelle prise.'),
+    panneau('cobalt', h('dl', {}, ligne('Texte', 'Phrase 1'), ligne('Campagne', 'Essai en fon'), ligne('Accord', 'Donné'), ligne('Écoute', 'Acceptée')), 'Une donnée traçable', 'La voix acceptée reste liée à son texte, à sa campagne et à l\'accord donné.'),
+  ];
+  const arrivee = new IntersectionObserver((vues) => vues.forEach((v) => v.target.classList.toggle('vue', v.isIntersecting)), { threshold: 0.35 });
+  panneaux.forEach((p) => arrivee.observe(p));
+  return h('section', { className: 'trajet' }, carrousel('Une voix, de la phrase à la donnée', 'La même voix, suivie du début à la fin. Exemple fictif.', panneaux, 'ol'));
+}
+
+function contactClient(contact) {
+  if (!contact) return h('p', {}, 'Nous préparons notre adresse de contact. Elle s\'affichera ici.');
+  return h('p', {}, 'Parlez-nous de votre projet', h('b', { className: 'adresse' }, estCourriel(contact) ? h('a', { href: `mailto:${contact}` }, contact) : contact));
+}
+
+const INCIDENTS = {
+  horsLigne: ['Vous êtes hors ligne.', 'Vous pouvez continuer à lire. Le reste reprendra avec le réseau.'],
+  muet: ['ORQELYA ne répond pas pour le moment.', 'Le problème vient de nous. Réessayez dans un instant.'],
+};
+/** `incident` : le serveur n'a pas répondu. La page reste lisible, sans bouton qui mène à une page fermée. */
+export function accueil({ reglages, incident, reessayer }) {
+  const participer = (genre, props) => !incident && (reglages.inscriptionOuverte
+    ? bouton('Prêter ma voix', { href: '#inscription', genre, ...props }) : bouton('Se connecter', { href: '#connexion', genre, ...props }));
+  const liste = (...lignes) => h('ul', {}, lignes.map((l) => h('li', {}, l)));
+  const garantie = (titre, texte) => h('li', {}, h('h3', {}, titre), h('p', {}, texte));
+  const demande = h('li', { className: 'f-ciel', tabIndex: -1 }, h('h3', {}, 'Vous avez besoin de voix'), h('p', {}, 'Recherche, entreprise ou institution : nous cherchons nos premiers partenaires, en commençant par le fon.'),
+    liste('Vous décrivez les phrases, l\'usage prévu et le nombre de voix.', 'Chaque voix est écoutée par une personne avant d\'être retenue.', 'L\'accord de chaque contributeur est enregistré.'),
+    !incident && contactClient(reglages.contact));
+  const montrerDemande = () => {
+    demande.focus({ preventScroll: true });
+    // Plus haut que l'écran (téléphone couché), le panneau se lit depuis son titre.
+    demande.scrollIntoView({ behavior: defilement(), block: demande.offsetHeight > innerHeight ? 'start' : 'center', inline: 'center' });
+  };
+  const actions = incident
+    ? [h('p', { className: 'avis', role: 'alert' }, icone('alerte'), h('span', {}, h('b', {}, INCIDENTS[incident][0]), ' ', INCIDENTS[incident][1])), bouton('Réessayer', { id: 'agir', genre: 'blanc grand', i: 'refaire', clic: reessayer })]
+    : [h('div', { className: 'choisir' }, participer('blanc grand', { id: 'agir', i: reglages.inscriptionOuverte && 'voix' }), reglages.contact && bouton('Obtenir des voix', { genre: 'filet grand', clic: montrerDemande })),
+      h('p', {}, reglages.inscriptionOuverte ? 'Vous vous réécoutez avant chaque envoi. Vous arrêtez quand vous voulez.' : 'Les comptes se créent sur invitation pour le moment.')];
   return h('div', { className: 'accueil' },
-    h('section', { className: 'heros' },
-      h('div', { className: 'entete' }, logo(true), h('div', { className: 'rang' }, reglages.inscriptionOuverte && bouton('Créer un compte', { href: '#inscription', genre: 'filet pc' }), bouton('Se connecter', { href: '#connexion', genre: 'blanc' }))),
-      h('div', { className: 'intro' }, h('h1', {}, 'Donnez votre voix au fon.'),
-        h('div', {}, h('p', {}, 'Lisez de courtes phrases depuis votre téléphone. Chaque voix acceptée est comptée en FCFA, au prix affiché avant de commencer.'),
-          bouton('Prêter ma voix', { href: cible, genre: 'orange grand', i: 'voix' }))),
-      motif('hero')),
-    h('section', { className: 'gestes' }, h('h2', {}, 'Trois gestes suffisent'), h('ul', {},
-      geste('soleil', 'Lisez', 'La phrase apparaît en grand, avec sa traduction. Pas besoin de matériel : le micro du téléphone convient.'),
-      geste('hibiscus', 'Réécoutez', 'Vous décidez avant tout envoi. Une hésitation, un bruit ? Refaites la prise autant de fois que vous voulez.'),
-      geste('mangue', 'Suivez vos gains', 'Une personne écoute chaque voix. Dès qu\'elle est acceptée, la somme due s\'affiche sur votre compte.'))),
-    h('section', { className: 'garanties f-soleil' }, h('h2', {}, 'Votre voix reste la vôtre'), h('ul', {},
-      garantie('oui', 'Votre accord d\'abord', 'Chaque campagne explique l\'usage prévu. Sans votre accord, rien n\'est enregistré.'),
-      garantie('cadenas', 'Pas de nom dans les fichiers', 'Les voix acceptées portent un identifiant à la place de votre nom.'),
-      garantie('refaire', 'Un retrait à tout moment', 'Vous retirez votre accord depuis votre compte et vos voix sont effacées de la plateforme.'))),
-    h('footer', {}, h('div', {}, h('h2', {}, 'La première phrase vous attend.'), bouton(reglages.inscriptionOuverte ? 'Créer mon compte' : 'Se connecter', { href: cible, genre: 'orange grand' })),
-      h('div', { className: 'mentions' }, h('span', {}, 'ORQELYA, prototype en cours de test'), h('span', {}, 'Vous êtes responsable ou reviewer ? Ouvrez votre lien d\'invitation.'))));
+    h('section', { className: 'heros f-cobalt' },
+      h('div', { className: 'entete' }, logo(true), !incident && bouton('Se connecter', { href: '#connexion', genre: 'filet' })),
+      h('div', { className: 'propos' }, h('h1', {}, 'Pour que la technologie comprenne nos langues.'),
+        h('p', { className: 'vision' }, 'ORQELYA réunit des personnes qui prêtent leur voix et des équipes qui ont besoin de données fiables en langues africaines. Nous commençons par le fon.'), actions),
+      demonstration()),
+    trajet(),
+    h('section', { className: 'facons' }, carrousel('Deux façons de participer', null, [
+      h('li', { className: 'f-soleil' }, h('h3', {}, 'Vous prêtez votre voix'), h('p', {}, 'Vous parlez fon ? C\'est la première langue ouverte. Votre téléphone suffit.'),
+        liste('Vous lisez de courtes phrases, affichées avec leur traduction.', ['Le prix d\'une voix est affiché avant de commencer. ', h('b', {}, 'Pendant les essais, rien n\'est versé.')], 'Vous suivez chaque décision et la somme calculée.'),
+        participer('encre grand')), demande])),
+    h('section', { className: 'garanties' }, carrousel('Votre voix reste la vôtre', null, [
+      garantie('Votre accord d\'abord', 'Chaque campagne explique l\'usage prévu. Sans votre accord, rien n\'est enregistré.'),
+      garantie('Pas de nom dans les fichiers', 'Les voix acceptées portent un identifiant à la place de votre nom.'),
+      garantie('Un retrait à tout moment', 'Vous retirez votre accord depuis votre compte, et vos voix sont effacées de la plateforme.')])),
+    h('section', { className: 'avancement' }, carrousel('Où en est ORQELYA', 'La plateforme est un prototype en cours de test. Pendant les essais, aucun argent n\'est versé.', [
+      h('li', {}, h('h3', {}, 'À l\'essai aujourd\'hui'), liste('Enregistrer sa voix depuis un téléphone', 'Écouter et accepter chaque voix', 'Calculer la somme due à chacun')),
+      h('li', {}, h('h3', {}, 'Prévu ensuite'), liste('Payer les contributeurs', 'Livrer les premiers jeux de données', 'Ouvrir d\'autres langues africaines'))])),
+    h('section', { className: 'conclusion f-cobalt' }, h('div', {}, h('h2', {}, 'Commencez par une seule phrase.'), participer('blanc grand')), motif('hero')),
+    h('footer', {}, logo(true), h('p', {}, 'Vous avez reçu une invitation de l\'équipe ? Ouvrez le lien pour créer votre compte.')));
 }
 
 const porte = (couleur, ...contenu) => h('div', { className: 'porte' }, h('div', { className: `f-${couleur}` }, motif(couleur)), h('div', {}, logo(), h('div', { className: 'fiche' }, contenu)));

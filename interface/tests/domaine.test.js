@@ -12,6 +12,10 @@ const element = (id, tacheId = 't1') => M.creerElement({ campagne, tacheId, cont
 const oui = (e) => M.decider(e, { accepte: true }, T);
 const non = (e) => M.decider(e, { accepte: false, motif: 'Bruit de fond' }, T);
 
+test('seule une adresse e-mail complète devient un lien', () => {
+  for (const oui of ['equipe@exemple.test', 'a.b+c@sous.exemple.test']) assert.equal(M.estCourriel(oui), true, oui);
+  for (const non of ['', '+229 01 00 00 00 00', 'equipe@exemple', 'Écrivez à equipe@exemple.test', 'a@exemple.test?bcc=b@exemple.test', 'javascript:alert(1)']) assert.equal(M.estCourriel(non), false, non);
+});
 test('les alertes des contrôles du son sont lisibles par le reviewer', () => {
   const e = { source: 'microphone', cretes: [0.5], alertesControles: ['silence', 'saturation'], controle: { statut: 'termine' } };
   assert.deepEqual(M.alertes(e), ['Silence important', 'Saturation possible']);

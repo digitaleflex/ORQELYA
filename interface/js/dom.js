@@ -66,23 +66,23 @@ const MOTIFS = {
   logo: [[0.45, 4, V], [1, 0, N], [0.7, 1, O], [0.45, 4, N]],
   logoClair: [[0.45, 4, S], [1, 0, B], [0.7, 1, O], [0.45, 4, B]],
   hero: [[0.2, 4, S], [0.42, 1, B, V], [0.7, 0, O, N], [0.5, 3, C], [0.92, 5, B, H], [0.62, 2, S, N], [1, 0, H, V], [0.74, 4, B, O], [0.46, 1, O, N], [0.86, 5, S, B], [0.58, 3, B, N], [0.96, 1, C, V], [0.66, 0, O, S], [0.36, 2, H, N], [0.78, 4, S, B], [0.5, 5, B, O], [0.28, 1, C, V], [0.14, 4, O]],
+  voix: [[0.24, 4, N], [0.6, 0, B, N], [0.85, 5, N, B], [0.5, 1, B, N], [1, 0, N, B], [0.7, 2, B, N], [0.9, 5, B, N], [0.45, 0, N], [0.24, 4, B]],
   soleil: [[0.3, 4, N], [0.7, 5, V, N], [1, 1, B, V], [0.6, 3, N], [0.85, 0, V, S], [0.4, 2, B, N]],
   hibiscus: [[0.5, 1, V, B], [0.9, 0, B, O], [0.6, 4, V, B], [1, 5, N, V], [0.7, 2, B, N], [0.35, 4, V]],
   ciel: [[0.4, 2, B, N], [0.8, 4, V, B], [0.55, 5, B, V], [1, 0, N, S], [0.65, 1, S, N], [0.3, 4, B]],
-  mangue: [[0.4, 2, B, N], [0.8, 4, V, B], [0.55, 5, B, V], [1, 0, N, S], [0.65, 1, S, N], [0.3, 4, B]],
   cobalt: [[0.35, 4, S], [0.75, 5, B, O], [1, 1, O, N], [0.6, 3, C], [0.85, 0, H, V], [0.4, 2, S, N]],
   merci: [[0.3, 4, N], [0.7, 5, V, N], [1, 1, B, V], [0.6, 3, N], [0.85, 0, V, S], [0.4, 2, B, N], [0.5, 1, V, B], [0.9, 0, B, O], [0.5, 4, V, B], [1, 5, N, V], [0.7, 2, B, N], [0.3, 4, V]],
 };
 MOTIFS.gains = [...MOTIFS.cobalt, ...MOTIFS.cobalt.slice(0, 4)];
 export function motif(nom, hauteur = 300) {
-  const large = nom.startsWith('logo') ? 20 : 60;
+  const large = nom.startsWith('logo') ? 20 : nom === 'voix' ? 40 : 60;
   const h0 = nom.startsWith('logo') ? 72 : hauteur;
   const ecart = large / 5 + (nom.startsWith('logo') ? 1 : 0);
   const r = large / 2;
   const cy = h0 / 2;
   const plein = (d, fill) => svg('path', { d, fill });
   const rond = (cx, y, rayon, fill) => svg('circle', { cx, cy: y, r: rayon, fill });
-  const formes = MOTIFS[nom].flatMap(([a, forme, c, i], n) => {
+  const formes = MOTIFS[nom].map(([a, forme, c, i], n) => {
     const x = n * (large + ecart);
     const cx = x + r;
     const m = Math.max(a * h0, large) / 2;
@@ -101,7 +101,7 @@ export function motif(nom, hauteur = 300) {
     const q = m - 4;
     return [plein(`M${x} ${cy - 4}V${cy - 4 - q + r}a${r} ${r} 0 0 1 ${large} 0V${cy - 4}z`, c), plein(`M${x} ${cy + 4}V${cy + 4 + q - r}a${r} ${r} 0 0 0 ${large} 0V${cy + 4}z`, i || c)];
   });
-  return svg('svg', { viewBox: `0 0 ${MOTIFS[nom].length * (large + ecart) - ecart} ${h0}`, 'aria-hidden': 'true', class: 'motif' }, ...formes);
+  return svg('svg', { viewBox: `0 0 ${MOTIFS[nom].length * (large + ecart) - ecart} ${h0}`, 'aria-hidden': 'true', class: 'motif' }, ...formes.map((f) => svg('g', {}, ...f)));
 }
 const COULEURS = ['soleil', 'hibiscus', 'ciel', 'mangue'];
 /** Chaque campagne garde sa couleur, selon son ordre de création. */

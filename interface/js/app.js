@@ -18,7 +18,7 @@ const recoursRevue = { vue: V.recours, titre: 'Recours' };
 const monCompte = { vue: compte, titre: 'Mon compte', fixe: true };
 const monAvis = { vue: A.avis, titre: 'Donner mon avis', fixe: true };
 const PAGES = {
-  public: { accueil: { vue: P.accueil, titre: 'Donnez votre voix au fon' }, inscription: { vue: P.inscription, titre: 'Créer un compte' }, connexion: { vue: P.connexion, titre: 'Connexion' }, oublie: { vue: P.oublie, titre: 'Mot de passe oublié', fixe: true }, invitation: { vue: P.invitation, titre: 'Invitation' }, 'mot-de-passe/': { vue: P.nouveauMotDePasse, titre: 'Nouveau mot de passe', fixe: true }, 'verifier-courriel/': { vue: P.verifierCourriel, titre: 'Vérifier mon adresse e-mail', fixe: true } },
+  public: { accueil: { vue: P.accueil, titre: 'Pour que la technologie comprenne nos langues' }, inscription: { vue: P.inscription, titre: 'Créer un compte' }, connexion: { vue: P.connexion, titre: 'Connexion' }, oublie: { vue: P.oublie, titre: 'Mot de passe oublié', fixe: true }, invitation: { vue: P.invitation, titre: 'Invitation' }, 'mot-de-passe/': { vue: P.nouveauMotDePasse, titre: 'Nouveau mot de passe', fixe: true }, 'verifier-courriel/': { vue: P.verifierCourriel, titre: 'Vérifier mon adresse e-mail', fixe: true } },
   contributeur: {
     campagnes: { vue: C.campagnes, titre: 'Campagnes' }, 'campagnes/': { vue: C.accord, titre: 'Votre accord', fixe: true }, 'studio/': { vue: C.studio, titre: 'Studio', pleine: true }, 'mes-voix': { vue: C.mesVoix, titre: 'Mes voix' }, gains: { vue: C.gains, titre: 'Mes gains' }, compte: monCompte, avis: monAvis, 'avis/': monAvis,
   },
@@ -40,6 +40,7 @@ let moi = null;
 let donnees = null;
 let invitation = null;
 let affichee = null; // adresse dessinée
+let incident = null; // le serveur n'a pas répondu au démarrage : « horsLigne » ou « muet »
 const aller = (adresse) => { if (location.hash === `#${adresse}`) afficher(); else location.hash = adresse; };
 
 function trouver(role, adresse) {
@@ -74,7 +75,7 @@ function afficher() {
     if (location.hash) history.replaceState(null, '', `#${adresse}`);
   }
   const trouvee = trouver(moi && adresse === 'invitation' ? 'public' : role, adresse);
-  const ctx = { api, moi, donnees, reglages, invitation, code: invitation?.code, args: trouvee?.args || [], entrer, relireCompte, aller, actualiser: afficher };
+  const ctx = { api, moi, donnees, reglages, invitation, code: invitation?.code, args: trouvee?.args || [], incident, reessayer, entrer, relireCompte, aller, actualiser: afficher };
   const contenu = trouvee?.page.vue(ctx) ?? affiche('soleil', 'soleil', 'Cette page n\'existe pas', moi ? 'Le lien est peut-être incomplet. Vos données sont toujours là.' : 'Le lien est peut-être incomplet.', bouton('Revenir à l\'accueil', { href: `#${accueil}`, genre: 'encre grand' }));
   if (Array.isArray(contenu) && !contenu.length) return; // la page a renvoyé vers une autre
   const pleine = !moi || lienPublic || !trouvee || trouvee.page.pleine;
@@ -101,7 +102,7 @@ addEventListener('hashchange', () => {
   arreterLecture();
   C.quitterStudio(); // ne jamais laisser le micro ouvert hors du studio
   R.quitterEquipe();
-  afficher();
+  if (incident) demarrer(); else afficher();
 });
 addEventListener('beforeunload', (ev) => { if (C.priseEnCours()) ev.preventDefault(); }); // une prise pas encore envoyée serait perdue
 
@@ -121,7 +122,13 @@ async function entrer() {
 function suivre() {
   api.observer((d) => { const premier = !donnees; donnees = d; if (premier) afficher(); else redessiner(); }, (e, reessayer) => { console.error(e); panne(reessayer); });
 }
+/** L'accueil reste lisible, avec un message. Les autres adresses ont besoin du serveur. */
+function sansReponse() {
+  incident = navigator.onLine ? 'muet' : 'horsLigne';
+  if (['', '#accueil'].includes(location.hash)) afficher(); else panne(() => location.reload());
+}
 async function demarrer() {
+  incident = null;
   try {
     [reglages, moi] = await Promise.all([api.reglages(), api.moi()]);
     const code = location.hash.startsWith('#invitation=') && decodeURIComponent(location.hash.slice(12));
@@ -133,6 +140,8 @@ async function demarrer() {
       if (invitation) moi = null; // un lien valable sert à créer un autre compte
     }
     if (moi) suivre(); else afficher();
-  } catch (e) { console.error(e); panne(() => location.reload()); }
+  } catch (e) { console.error(e); sansReponse(); }
 }
+function reessayer() { if (incident) demarrer(); }
+addEventListener('online', reessayer);
 demarrer();

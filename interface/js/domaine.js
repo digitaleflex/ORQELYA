@@ -7,6 +7,9 @@
 /** Erreur dont le message peut être montré tel quel à la personne. */
 export class ErreurMetier extends Error {}
 
+/** Une adresse e-mail seule, sans rien qui puisse ajouter un champ à un lien `mailto:`. */
+export const estCourriel = (texte) => /^[\w.+-]+@[\w-]+(\.[\w-]+)+$/.test(texte);
+
 export const DUREE_MIN_MS = 700;
 export const DUREE_MAX_MS = 20000;
 export const MOTIFS = ['Bruit de fond', 'Voix trop faible', 'Phrase incomplète', 'Mauvaise phrase', 'Mauvaise prononciation'];

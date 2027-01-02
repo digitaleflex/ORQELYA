@@ -13,6 +13,7 @@ HTML, CSS et modules JavaScript, sans dépendance ni compilation. Le [serveur](.
 | `js/responsable.js` | Vue d'ensemble, campagnes, sommes dues, équipe, historique |
 | `js/compte.js` | Profil, mot de passe, accords donnés |
 | `js/dom.js`, `js/lecteur.js` | Boutons, champs, dessins, messages et lecteur audio |
+| `js/carrousel.js` | Éléments à glisser de côté sur téléphone, avec leurs flèches |
 | `js/audio.js` | Micro et préparation du son |
 | `js/domaine.js` | Règles du parcours, utilisées aussi par le serveur |
 | `js/api.js` | Toutes les demandes au serveur |
