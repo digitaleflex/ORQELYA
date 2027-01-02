@@ -7,8 +7,8 @@ import { creerApi } from '../src/api.ts';
 import { copierVoix, effacerVoixRetirees, retrouverVoix } from '../src/copies.ts';
 import { terminerRevues } from '../src/revue-courte.ts';
 import {
-  ACCORD, ada, affecter, app, appeler, appelerSur, base, campagne, chef, coffre, corriger, creerCampagne, donnees, dossier, envoyer,
-  idDe, inscrire, inviter, juge, jugeId, kofi, outils, ouvrir, webm,
+  ACCORD, ada, affecter, app, appeler, appelerSur, attendreControle, base, campagne, chef, coffre, corriger, creerCampagne, donnees, dossier,
+  envoyer, idDe, inscrire, inviter, juge, jugeId, kofi, outils, ouvrir, webm,
 } from './aide.ts';
 
 test('parcours : accord, envoi, revue, somme due, historique', async () => {
@@ -54,6 +54,7 @@ test('parcours : accord, envoi, revue, somme due, historique', async () => {
   await assert.rejects(base.query('delete from decisions'), /ajout seul/);
   await assert.rejects(base.query("update decisions set resultat = 'rejete'"), /ajout seul/);
 
+  await attendreControle((await donnees(chef)).elements[0].revisionId); // le contrôle du son change aussi les données
   const { revision } = await donnees(chef);
   assert.equal((await appeler(chef, 'GET', `donnees?depuis=${revision}`)).code, 204);
 });
