@@ -12,7 +12,7 @@ import { creerEnvoyeur, type Envoyeur } from './courriel.ts';
 import { effacerVoixRetirees, type Copies } from './copies.ts';
 import { appliquerResultat } from './decisions.ts';
 import { creerLimiteur, LIMITES, type Action, type Surcharges } from './limites.ts';
-import { fermerRecours, MOTIF_RETRAIT } from './recours.ts';
+import { fermerRecours, MOTIF_RETRAIT, recoursOuvertSur, remplaceeParUneAutre, verrouillerAccords } from './recours.ts';
 import { actualiserSommes, creerSomme } from './sommes.ts';
 import { formatAudio, type StockageVoix } from './voix.ts';
 import * as M from '../../interface/js/domaine.js';
@@ -25,6 +25,7 @@ class Refus extends Error {
   delai: number | undefined;
   constructor(code: number, message: string, delai?: number) { super(message); this.code = code; this.delai = delai; }
 }
+const REFUS_RECOURS_OUVERT = 'Un recours est en cours sur cette voix. Attendez sa décision avant de la réenregistrer.';
 const MOTIF_DEPART = 'Compte retiré de l\'équipe';
 const EQUIPE: Role[] = ['reviewer', 'responsable'];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -726,7 +727,7 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
           ) > 1) as "tieBreakerRequis",
           case when r.statut = 'envoye' then null else json_build_object('resultat', r.statut, 'motif', coalesce(r.motif, ''), 'le', r.decide_le,
             'revisionId', r.id,
-            'decisionId', (select d.id from decisions d where d.revision_id = r.id and d.resultat <> 'annule' and statut = 'effective' and d.statut = 'effective' order by d.id desc limit 1),
+            'decisionId', (select d.id::text from decisions d where d.revision_id = r.id and d.resultat <> 'annule' and statut = 'effective' and d.statut = 'effective' order by d.id desc limit 1),
             'tour', (select d.tour from decisions d where d.revision_id = r.id and d.resultat <> 'annule' and statut = 'effective' and d.statut = 'effective' order by d.id desc limit 1),
             'parMoi', exists (select 1 from decisions d where d.revision_id = r.id and d.auteur_id = $3 and d.resultat <> 'annule' and statut = 'effective' and d.statut = 'effective')) end as decision
         from elements e join revisions r on r.id = e.revision_courante_id join membres m on m.id = e.contributeur_id
@@ -1466,13 +1467,13 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
         if (!v) throw new Refus(409, 'Aucune version des règles n\'est approuvée pour cette campagne.');
         if (!v.taches.some((t: { id: string }) => t.id === tache)) throw new Refus(400, 'Cette phrase ne fait pas partie de la campagne.');
         // Le verrou empêche un retrait de l'accord pendant l'envoi. Un accord garde sa valeur tant que le texte ne change pas.
-        const { rows: [accord] } = await c.query('select id from accords where campagne_id = $1 and contributeur_id = $2 and texte = $3 and retire_le is null for update',
-          [campagne, moi.id, v.accord_texte]);
+        const accords = await verrouillerAccords(c, campagne, moi.id);
+        const accord = accords.find((a) => a.texte === v.accord_texte);
         if (!accord) {
-          const ancien = await c.query('select 1 from accords where campagne_id = $1 and contributeur_id = $2 and retire_le is null', [campagne, moi.id]);
-          if (ancien.rowCount) throw new Refus(409, 'Le texte de l\'accord a changé. Lisez-le et donnez votre accord de nouveau.');
+          if (accords.length) throw new Refus(409, 'Le texte de l\'accord a changé. Lisez-le et donnez votre accord de nouveau.');
           throw new Refus(403, 'Votre accord est obligatoire avant tout envoi.');
         }
+        if (await recoursOuvertSur(c, { campagneId: campagne, tacheId: tache, contributeurId: moi.id })) throw new Refus(409, REFUS_RECOURS_OUVERT);
         const contributionId = randomUUID();
         await c.query('insert into contributions (id, campagne_id, tache_id, contributeur_id, accord_id, version_id) values ($1, $2, $3, $4, $5, $6)',
           [contributionId, campagne, tache, moi.id, accord.id, v.id]);
@@ -1491,7 +1492,7 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
         // Deux demandes identiques simultanées : la base refuse l'identifiant du second, on répond comme au premier.
         if (e.code === '23505' && e.constraint === 'elements_pkey') {
           const deja = await dejaRecuElement(req.params.id, moi);
-          if (deja) return rep.code(200).send(deja);
+          if (deja) return deja;
         }
         throw e;
       } finally { await voix.supprimer(fichier); } // le fichier de la demande en double, et lui seul
@@ -1535,19 +1536,20 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
     try {
       cree = await ecrire(async (c) => {
         // Le verrou partagé empêche une pause ou une fin de campagne pendant l'écriture de la révision.
-        const { rows: [camp] } = await c.query(`select c.etat from campagnes c join elements e on e.campagne_id = c.id
+        const { rows: [camp] } = await c.query(`select c.id, c.etat from campagnes c join elements e on e.campagne_id = c.id
           where e.id = $1 and c.espace_id = $2 for share of c`, [elementId, moi.espaceId]);
         if (!camp) throw new Refus(404, 'Cet enregistrement n\'existe pas.');
         if (camp.etat === 'draft') throw new Refus(404, 'Cet enregistrement n\'existe pas.');
         if (!M.campagneOuverte(camp.etat)) throw new Refus(409, M.messageCampagneNonOuverte(camp.etat));
+        // Le verrou empêche un retrait de l'accord ou un recours pendant la correction.
+        const accords = await verrouillerAccords(c, camp.id, moi.id);
         // Le verrou sur l'élément sérialise les corrections simultanées de la même voix.
-        const { rows: [element] } = await c.query(`select e.id, e.accord_id, e.contributeur_id, e.retire_le, e.version_id, e.revision_courante_id
+        const { rows: [element] } = await c.query(`select e.id, e.tache_id, e.accord_id, e.contributeur_id, e.retire_le, e.version_id, e.revision_courante_id
           from elements e where e.id = $1 for update`, [elementId]);
         if (!element || element.contributeur_id !== moi.id) throw new Refus(404, 'Cet enregistrement n\'existe pas.');
         // La révision courante est relue après le verrou : une correction concurrente a pu la remplacer.
         const { rows: [e] } = await c.query(`select r.id as revision_id, r.numero, r.statut, r.motif
           from revisions r where r.id = $1 for update`, [element.revision_courante_id]);
-        if (!e) throw new Refus(404, 'Cet enregistrement n\'existe pas.');
         // Le doublon se reconnaît avant l'état de la voix : une correction déjà reçue reste un succès.
         const deja = await c.query('select element_id, est_courante from revisions where id = $1', [revisionId]);
         if (deja.rowCount) {
@@ -1557,9 +1559,8 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
         }
         if (element.retire_le) throw new Refus(409, 'Cette voix a été retirée.');
         if (!['rejete', 'a_corriger'].includes(e.statut)) throw new Refus(409, 'Cette voix n\'est pas à corriger.');
-        // Le verrou empêche un retrait de l'accord pendant la correction.
-        const { rows: [accord] } = await c.query('select id from accords where id = $1 and retire_le is null for update', [element.accord_id]);
-        if (!accord) throw new Refus(403, 'Votre accord est obligatoire avant tout envoi.');
+        if (!accords.some((a) => a.id === element.accord_id)) throw new Refus(403, 'Votre accord est obligatoire avant tout envoi.');
+        if (await recoursOuvertSur(c, { campagneId: camp.id, tacheId: element.tache_id, contributeurId: moi.id })) throw new Refus(409, REFUS_RECOURS_OUVERT);
         const audio = { source: 'microphone', mime: format.mime, dureeMs, octets: req.body.length, sha256, cretes: cretes ? cretes.split(',').map(Number) : [] };
         const suivante = M.nouvelleRevision({ id: element.id, statut: e.statut, revisionNumero: e.numero }, audio, { revisionId, maintenant: new Date().toISOString() });
         await c.query('update revisions set est_courante = false where id = $1', [e.revision_id]);
@@ -1772,19 +1773,26 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
       decouverte = new Date().toISOString();
     }
     const id = await ecrire(async (c) => {
-      const { rows: [e] } = await c.query(`select e.id, e.contributeur_id, e.statut, e.prix, e.devise, e.version_id,
-          r.id as revision_id, r.statut as revision_statut, r.soumise_par, c.espace_id, c.titre as campagne,
+      const { rows: [voixContestee] } = await c.query(`select e.campagne_id, e.tache_id from elements e join campagnes c on c.id = e.campagne_id
+        where e.id = $1 and c.espace_id = $2 and e.contributeur_id = $3`, [req.params.id, moi.espaceId, moi.id]);
+      if (!voixContestee) throw new Refus(404, 'Cet enregistrement n\'existe pas.');
+      const phrase = { campagneId: voixContestee.campagne_id, tacheId: voixContestee.tache_id, contributeurId: moi.id };
+      await verrouillerAccords(c, phrase.campagneId, moi.id);
+      const { rows: [e] } = await c.query(`select e.id, e.statut, e.retire_le, r.fichier_efface_le,
+          r.id as revision_id, r.statut as revision_statut, c.titre as campagne,
           coalesce(v.delai_recours_jours, 14) as delai_recours_jours
         from elements e join revisions r on r.id = e.revision_courante_id join campagnes c on c.id = e.campagne_id
           left join campagne_versions v on v.id = r.version_id
-        where e.id = $1 and c.espace_id = $2 for update of e, r`, [req.params.id, moi.espaceId]);
-      if (!e || e.contributeur_id !== moi.id) throw new Refus(404, 'Cet enregistrement n\'existe pas.');
+        where e.id = $1 for update of e, r`, [req.params.id]);
+      if (e.retire_le) throw new Refus(409, 'Cette voix est retirée. Sa décision ne peut plus être contestée.');
       if (e.revision_statut === 'envoye' || !['accepte', 'rejete', 'a_corriger'].includes(e.statut)) {
         throw new Refus(409, 'Aucune décision finale à contester.');
       }
       const { rows: [decision] } = await c.query(`select id, resultat, le, tour from decisions
         where revision_id = $1 and resultat <> 'annule' and statut = 'effective' order by id desc limit 1`, [e.revision_id]);
       if (!decision) throw new Refus(409, 'Aucune décision finale à contester.');
+      if (e.fichier_efface_le) throw new Refus(409, 'Le son de cette voix est effacé : personne ne peut le réécouter. Sa décision ne peut plus être contestée.');
+      if (await remplaceeParUneAutre(c, phrase, e.id)) throw new Refus(409, 'Une autre voix de cette phrase est déjà envoyée. Cette décision ne peut plus être contestée.');
       if (decision.tour === 'appel') throw new Refus(409, 'Une décision d\'appel ne peut pas être contestée.');
       const { rowCount: deja } = await c.query('select 1 from recours where decision_id = $1', [decision.id]);
       if (deja) throw new Refus(409, 'Un recours a déjà été déposé contre cette décision.');

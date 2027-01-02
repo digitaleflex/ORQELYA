@@ -97,9 +97,10 @@ export function calculerDelaiRecours({ decisionLe, jours = DELAI_RECOURS_JOURS, 
 export const recoursDansLeDelai = (recours, maintenant = Date.now()) =>
   Boolean(recours?.delaiLe) && new Date(recours.delaiLe).getTime() >= new Date(maintenant).getTime();
 
-/** Un contributeur peut contester une décision finale, une seule fois par décision, dans le délai absolu. */
+/** Un contributeur peut contester une décision finale, une seule fois par décision, dans le délai absolu, tant que sa voix peut être réécoutée. */
 export function peutContesterDecision(element, recours = [], maintenant = Date.now()) {
   const decision = element?.decision;
+  if (element?.retireLe || element?.effaceLe) return false;
   if (!decision || element.statut === 'envoye' || !['accepte', 'rejete', 'a_corriger'].includes(element.statut)) return false;
   if (decision.tour === 'appel') return false;
   if (recours.some((r) => r.elementId === element.id && (r.decisionId === decision.decisionId || r.decisionId === undefined))) return false;
@@ -312,10 +313,11 @@ export function etatContribution(elements) {
   return 'rejetee';
 }
 
-/** Phrases que ce contributeur peut encore lire : jamais envoyées, rejetées ou à corriger. */
+/** Phrases que ce contributeur peut encore lire : jamais envoyées, rejetées ou à corriger, sans recours ouvert. */
 export function tachesRestantes(campagne, elements, contributeurId) {
   const prises = new Set(elements
-    .filter((e) => e.campagneId === campagne.id && e.contributeurId === contributeurId && !e.retireLe && !['rejete', 'a_corriger'].includes(e.statut))
+    .filter((e) => e.campagneId === campagne.id && e.contributeurId === contributeurId && !e.retireLe
+      && (e.suspendu || !['rejete', 'a_corriger'].includes(e.statut)))
     .map((e) => e.tacheId));
   return campagne.taches.filter((t) => !prises.has(t.id));
 }
