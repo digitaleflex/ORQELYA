@@ -43,6 +43,7 @@ La [palette et les formes](style.css) donnent l'identité d'ORQELYA. Ces règles
 - **Une seule action pleine par vue.** Les autres boutons sont en contour. Un bouton commence par un verbe et dit ce qui va se passer.
 - **Pas de décor automatique :** trois cartes identiques avec une icône, une coche devant chaque ligne, un dégradé, un effet de verre, une ombre sous ce qui ne flotte pas.
 - **Groupez par l'espace.** L'écart entre deux groupes vaut au moins le double de l'écart dans un groupe. Un trait vient ensuite, une carte en dernier.
+- **Pas de long défilement sur téléphone.** Une suite d'éléments du même genre se glisse de côté : le suivant dépasse au bord, et deux flèches font la même chose que le doigt. Rien ne défile tout seul.
 - **Coins emboîtés :** le rayon extérieur vaut le rayon intérieur plus la marge entre les deux.
 - **Une animation explique quelque chose.** Pour une réponse à un geste, 150 à 250 ms. Elle s'arrête si l'appareil demande moins de mouvement, et un texte ou une icône dit la même chose.
 - **Rien d'inventé :** ni chiffre, ni témoignage, ni logo de client, ni lien vers une page qui n'existe pas.
