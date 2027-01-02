@@ -11,6 +11,7 @@ const assert = require('node:assert/strict');
 
 const { URL: adresse = 'http://localhost:3000', CODE, MISE_A_JOUR, SANS_CONSERVATION } = process.env;
 const MOT_DE_PASSE = 'mot-de-passe-de-test';
+const TITRE_ACCUEIL = 'Pour que la technologie comprenne nos langues.';
 
 (async () => {
   const dossier = process.env.CAPTURES || mkdtempSync(join(tmpdir(), 'orqelya-reel-'));
@@ -49,12 +50,71 @@ const MOT_DE_PASSE = 'mot-de-passe-de-test';
     }
     await page.setViewportSize(avant);
   };
+  // L'accueil dans chacun de ses états : seule la réponse de /api/reglages change.
+  const essayerAccueil = async (page) => {
+    const appels = [];
+    const noter = (r) => r.url().includes('/api/') && appels.push(r.url());
+    const ouvrirAccueil = async (reglages) => {
+      await page.unroute('**/api/reglages');
+      await page.route('**/api/reglages', (r) => (reglages ? r.fulfill({ json: reglages }) : r.abort()));
+      await page.goto('about:blank');
+      await page.goto(adresse);
+      await page.getByRole('heading', { name: TITRE_ACCUEIL }).waitFor();
+    };
+    const lien = (nom) => page.locator('#page').getByRole('link', { name: nom, exact: true });
+    const obtenir = page.getByRole('button', { name: 'Obtenir des voix' });
+
+    await ouvrirAccueil({ inscriptionOuverte: true, contact: 'equipe@exemple.test' });
+    assert.equal(await lien('Prêter ma voix').count(), 3);
+    assert.equal(await lien('equipe@exemple.test').getAttribute('href'), 'mailto:equipe@exemple.test');
+    page.on('request', noter);
+    for (const [bouton, suite] of [['Terminer', 'Réécoutez-vous.'], ['Envoyer ma voix', 'Une personne va vous écouter.'], ['Revoir la démonstration', 'La phrase à lire s\'affiche ici.']]) {
+      await page.getByRole('button', { name: bouton }).press('Enter');
+      await page.getByRole('status').getByText(suite).waitFor();
+    }
+    assert.deepEqual(appels, [], 'la démonstration n\'appelle pas le serveur');
+    page.off('request', noter);
+
+    const etapes = page.getByRole('list', { name: 'Une voix, de la phrase à la donnée' });
+    const fleche = (nom) => page.locator('.trajet').getByRole('button', { name: nom });
+    assert.ok(await fleche('Précédent').isDisabled());
+    await fleche('Suivant').click({ clickCount: 2 }); // deux appuis rapides avancent de deux panneaux
+    await fleche('Suivant').press('Enter');
+    await page.locator('.trajet [aria-label=Suivant][aria-disabled=true]:focus').waitFor();
+    assert.ok(await etapes.evaluate((l) => l.scrollLeft + l.clientWidth >= l.scrollWidth - 2), 'dernier panneau atteint');
+    await etapes.press('ArrowLeft');
+    await page.locator('.trajet [aria-label=Suivant][aria-disabled=false]').waitFor();
+
+    const avant = page.url();
+    await obtenir.click();
+    await page.locator('li:focus', { hasText: 'Vous avez besoin de voix' }).waitFor();
+    assert.equal(page.url(), avant);
+
+    await ouvrirAccueil({ inscriptionOuverte: false, contact: '+229 01 00 00 00 00' });
+    await page.getByText('Les comptes se créent sur invitation pour le moment.').waitFor();
+    assert.equal(await lien('Prêter ma voix').count(), 0);
+    assert.equal(await page.locator('a[href^="mailto:"]').count(), 0, 'un numéro reste un texte');
+
+    await ouvrirAccueil({ inscriptionOuverte: true, contact: null });
+    await page.getByText('Nous préparons notre adresse de contact.').waitFor();
+    assert.equal(await obtenir.count(), 0);
+
+    await ouvrirAccueil(null);
+    await page.getByRole('alert').getByText('ORQELYA ne répond pas').waitFor();
+    assert.equal(await page.locator('a[href="#inscription"], a[href="#connexion"]').count(), 0);
+    await page.unroute('**/api/reglages');
+    await page.getByRole('button', { name: 'Réessayer' }).click();
+    await lien('Se connecter').first().waitFor();
+    assert.equal(await page.getByRole('alert').count(), 0);
+  };
   try {
     // Pages publiques.
     const visite = await ouvrir();
     await visite.goto(adresse);
-    await visite.getByRole('heading', { name: 'Donnez votre voix au fon.' }).waitFor();
+    await visite.getByRole('heading', { name: TITRE_ACCUEIL }).waitFor();
     await capture(visite, 'visite', 'accueil');
+    await essayerAccueil(visite);
+    await visite.goto(adresse);
     await visite.locator('.entete').getByRole('link', { name: 'Se connecter' }).click();
     await visite.fill('#courriel', 'inconnu@exemple.test');
     await remplir(visite);
@@ -264,7 +324,7 @@ print(len(m['enregistrements']),'voix vérifiées')`, zip, ...(SANS_CONSERVATION
     await chef.goto(`${adresse}/#compte`);
     await capture(chef, 'chef', 'compte');
     await chef.click('#sortir');
-    await chef.getByRole('heading', { name: 'Donnez votre voix au fon.' }).waitFor();
+    await chef.getByRole('heading', { name: TITRE_ACCUEIL }).waitFor();
     await chef.goto(`${adresse}/#connexion`);
     await inscrire(chef, null, null, 'awa@exemple.test');
     await chef.getByRole('heading', { name: 'Bonjour Awa' }).waitFor();

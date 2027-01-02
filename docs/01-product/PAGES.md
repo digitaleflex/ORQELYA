@@ -6,7 +6,7 @@ Liste des pages de la première version, avec leur rôle et leur adresse. Elles 
 
 | Page | Adresse | Ce qu'on y fait |
 |---|---|---|
-| Accueil | `#accueil` | Comprendre le projet et commencer |
+| Accueil | `#accueil` | Comprendre ORQELYA en quelques secondes, essayer le studio sans compte, prêter sa voix ou trouver comment obtenir des voix |
 | Créer un compte | `#inscription` | Devenir contributeur, si l'inscription est ouverte |
 | Invitation | `#invitation=CODE` | Créer un compte avec le rôle prévu par le lien |
 | Connexion | `#connexion` | Entrer dans son compte |
