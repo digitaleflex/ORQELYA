@@ -53,6 +53,14 @@ header { display: flex; align-items: center; justify-content: space-between; }
 .note { font-size: 15px; }
 .rang { display: grid; gap: 12px; }
 
+/* Carrousels : sur téléphone, on glisse de côté au lieu de descendre */
+.titre { display: flex; align-items: end; justify-content: space-between; gap: 16px; }
+.fleches { display: flex; flex: none; margin-right: -10px; }
+.fleches button { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; transition: background-color .15s, scale .15s; }
+.fleches button:active { scale: .96; background: var(--ciel); }
+.fleches button:disabled { opacity: .3; cursor: default; }
+.fleches svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
 /* Démonstration du studio */
 .demo { justify-self: center; align-self: end; width: min(100%, 340px); margin-bottom: -72px; }
 .demo > p { font-size: 14px; text-align: center; color: var(--doux); margin-top: 14px; }
@@ -67,9 +75,9 @@ header { display: flex; align-items: center; justify-content: space-between; }
 
 /* Une voix, de la phrase à la donnée */
 .trajet { padding-top: calc(72px + var(--souffle)); }
-.trajet > h2, .trajet > p { margin-inline: var(--bord); }
+.trajet > .titre, .trajet > p { margin-inline: var(--bord); }
 .trajet > p { margin-top: 14px; max-width: 36em; }
-.trajet ol { display: grid; margin-top: 40px; }
+.trajet ol { margin-top: 40px; }
 .pan { display: grid; align-content: center; gap: 14px; min-height: 230px; padding: 28px 20px; }
 .pan svg { width: 100%; height: 120px; }
 .dit { display: grid; gap: 8px; align-content: start; padding: 20px 20px 36px; }
@@ -86,7 +94,7 @@ header { display: flex; align-items: center; justify-content: space-between; }
 
 /* Deux façons de participer */
 .facons { padding-top: calc(var(--souffle) - 36px); }
-.facons > h2 { margin: 0 var(--bord) 36px; }
+.facons > .titre { margin: 0 var(--bord) 36px; }
 .facon { display: grid; gap: 20px; align-content: start; padding: 40px 20px; }
 .facon h3 { font-size: clamp(27px, 2.8vw, 38px); line-height: 1.08; letter-spacing: -.035em; }
 .facon li { padding: 13px 0; border-top: 1px solid #0E123033; }
@@ -100,7 +108,7 @@ header { display: flex; align-items: center; justify-content: space-between; }
 .garanties li { display: grid; gap: 4px; padding: 22px 0; border-top: 1px solid var(--ligne); }
 .garanties li:last-child { border-bottom: 1px solid var(--ligne); }
 .etat-projet { background: var(--fond); }
-.etat-projet h2 + p { margin-top: 14px; }
+.etat-projet .titre + p { margin-top: 14px; }
 .etat-projet h3 { margin-bottom: 10px; }
 .etat-projet li { padding: 10px 0; border-top: 1px solid #D5DAEB; }
 .listes { display: grid; gap: 36px; }
@@ -112,12 +120,57 @@ header { display: flex; align-items: center; justify-content: space-between; }
 footer { position: relative; display: grid; gap: 10px; padding: 32px var(--bord); background: var(--encre); color: #C9CDE4; font-size: 15px; }
 footer .logo { color: #fff; }
 
-@media (min-width: 560px) { .rang { display: flex; flex-wrap: wrap; } .trajet ol { grid-template-columns: 1fr 1fr; } .listes { grid-template-columns: 1fr 1fr; } }
+@media (min-width: 560px) { .rang { display: flex; flex-wrap: wrap; } }
+@media (max-width: 899px) {
+  :root { --souffle: 32px; }
+  .carrousel { display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding-inline: 20px; padding-inline: 20px; scrollbar-width: none; }
+  .carrousel::-webkit-scrollbar { display: none; }
+  .carrousel:focus-visible { outline-offset: -3px; }
+  .carrousel > * { flex: none; scroll-snap-align: start; overflow: hidden; border-radius: 24px; }
+  h1 { font-size: clamp(36px, 10.6vw, 56px); }
+  h2 { font-size: clamp(25px, 7vw, 36px); }
+  .ouverture { gap: 24px; padding-top: 18px; }
+  .propos { gap: 16px; }
+  .rang { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .rang .bouton { padding-inline: 12px; font-size: 16px; }
+  .telephone { min-height: 0; gap: 12px; padding: 18px; border-width: 7px; border-radius: 32px; }
+  .telephone h2 { font-size: 25px; }
+  .telephone h2 + p { margin-top: 6px; }
+  .telephone [role=status] { min-height: 100px; }
+  .telephone svg { height: 74px; }
+  .trajet { padding-top: 100px; }
+  .trajet ol { margin-top: 20px; }
+  .trajet li { width: min(76vw, 300px); background: var(--fond); }
+  .pan { min-height: 0; height: min(46vw, 180px); }
+  .choix { flex-wrap: nowrap; }
+  .choix span { padding-inline: 11px; }
+  .dit { padding: 16px 20px 20px; font-size: 16px; }
+  .facons { padding-top: var(--souffle); }
+  .facons > .titre { margin-bottom: 20px; }
+  .facon { width: min(86vw, 420px); gap: 14px; padding: 24px 20px; font-size: 16px; }
+  .facon li { padding: 9px 0; }
+  .garanties { gap: 20px; padding-inline: 0; }
+  .garanties .titre { margin-inline: 20px; }
+  .garanties li { align-content: end; width: min(62vw, 250px); aspect-ratio: 1; padding: 20px; border: 0 !important; background: var(--ciel); font-size: 16px; }
+  .garanties li:nth-child(2) { background: var(--soleil); } .garanties li:nth-child(3) { background: var(--hibiscus); }
+  .garanties .doux { color: inherit; }
+  .etat-projet { gap: 20px; }
+  .etat-projet { padding-inline: 0; }
+  .etat-projet > div:first-child { margin-inline: 20px; }
+  .listes { font-size: 16px; }
+  .listes > div { width: min(80vw, 340px); padding: 20px 20px 10px; background: #fff; }
+  footer { gap: 2px; padding-block: 20px; }
+  .fin svg { margin-top: 28px; }
+}
 @media (min-width: 900px) {
   .heros { padding-top: 20px; }
   .ouverture { grid-template-columns: minmax(0, 1fr) 340px; gap: 72px; padding-top: 28px; }
   .propos { gap: 28px; padding-bottom: 56px; }
-  .facons > div { display: grid; grid-template-columns: 1.4fr 1fr; }
+  .fleches { display: none; }
+  .titre { align-items: start; }
+  .listes { grid-template-columns: 1fr 1fr; }
+  .trajet ol, .facons .carrousel { display: grid; }
+  .facons .carrousel { grid-template-columns: 1.4fr 1fr; }
   .facon { padding-block: 64px; }
   .prete { padding-left: var(--bord); padding-right: 64px; }
   .demande { padding-left: 48px; padding-right: var(--bord); }
@@ -125,15 +178,18 @@ footer .logo { color: #fff; }
   .garanties li { grid-template-columns: 1fr 1.3fr; gap: 24px; }
   .fin > div, footer { display: flex; align-items: center; justify-content: space-between; }
 }
-@media (min-width: 1100px) {
+@media (min-width: 900px) {
   .pan { min-height: 270px; }
   .trajet li:first-child > * { padding-left: var(--bord); }
   .trajet li:last-child > * { padding-right: var(--bord); }
   .trajet ol { grid-template-columns: calc(25% + var(--bord) / 2 - 10px) 1fr 1fr calc(25% + var(--bord) / 2 - 10px); }
 }
 @media (prefers-reduced-motion: no-preference) {
-  [data-etape=micro] .onde > g { transform-box: fill-box; transform-origin: center; animation: parle .5s 8 ease-in-out alternate; }
+  [data-etape=micro] .onde > g, .vue .onde > g { transform-box: fill-box; transform-origin: center; animation: parle .5s 8 ease-in-out alternate; }
   .onde > g:nth-child(3n) { animation-delay: -.2s !important; } .onde > g:nth-child(3n+1) { animation-delay: -.35s !important; }
+  .vue .phrase, .vue .pan small, .vue .choix span, .vue .fiche div { animation: arrive .35s ease-out backwards; }
+  .vue :is(small, .choix span, .fiche div):nth-child(2) { animation-delay: .12s; } .vue :is(.choix span, .fiche div):nth-child(3) { animation-delay: .24s; } .vue .fiche div:nth-child(4) { animation-delay: .36s; }
+  @keyframes arrive { from { opacity: 0; translate: 0 12px; } }
   @keyframes parle { from { transform: scaleY(1); } to { transform: scaleY(.55); } }
 }
 </style>
@@ -161,9 +217,9 @@ footer .logo { color: #fff; }
 </div>
 <main>
   <section class="trajet">
-    <h2>Une voix, de la phrase à la donnée</h2>
+    <div class="titre"><h2>Une voix, de la phrase à la donnée</h2><div class="fleches"><button type="button" data-sens="-1" aria-label="Précédent"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></button><button type="button" data-sens="1" aria-label="Suivant"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div></div>
     <p>La même voix, suivie du début à la fin. Exemple fictif.</p>
-    <ol>
+    <ol class="carrousel" tabindex="0" aria-label="Les quatre étapes d'une voix">
       <li><div class="pan p1" aria-hidden="true"><span class="phrase">La phrase à lire</span><small>Sa traduction en français</small></div><div class="dit"><h3>Une phrase à lire</h3><p>Chaque campagne fixe ses phrases, l'usage prévu et le prix d'une voix.</p></div></li>
       <li><div class="pan p2" aria-hidden="true"><span data-motif="voix" data-h="170"></span></div><div class="dit"><h3>Une voix enregistrée</h3><p>Une personne donne son accord, lit la phrase dans sa langue et se réécoute avant d'envoyer.</p></div></li>
       <li><div class="pan p3" aria-hidden="true"><span data-motif="voix" data-h="170"></span><span class="choix"><span class="pris">Accepter</span><span>Refaire</span><span>Rejeter</span></span></div><div class="dit"><h3>Une écoute humaine</h3><p>Une autre personne écoute jusqu'au bout, puis accepte, refuse ou demande une nouvelle prise.</p></div></li>
@@ -171,8 +227,8 @@ footer .logo { color: #fff; }
     </ol>
   </section>
   <section class="facons">
-    <h2>Deux façons de participer</h2>
-    <div>
+    <div class="titre"><h2>Deux façons de participer</h2><div class="fleches"><button type="button" data-sens="-1" aria-label="Précédent"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></button><button type="button" data-sens="1" aria-label="Suivant"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div></div>
+    <div class="carrousel" role="group" tabindex="0" aria-label="Deux façons de participer">
       <section class="facon prete"><h3>Vous prêtez votre voix</h3><p>Vous parlez fon ? C'est la première langue ouverte. Votre téléphone suffit.</p>
         <ul><li>Vous lisez de courtes phrases, affichées avec leur traduction.</li><li>Le prix d'une voix est affiché avant de commencer. <b>Pendant les essais, rien n'est versé.</b></li><li>Vous suivez chaque décision et la somme calculée.</li></ul>
         <a class="bouton encre" href="#inscription">Prêter ma voix</a></section>
@@ -181,10 +237,10 @@ footer .logo { color: #fff; }
         <p>Nous préparons notre adresse de contact. <br><b>Elle s'affichera ici.</b></p></section>
     </div>
   </section>
-  <section class="garanties"><h2>Votre voix reste la vôtre</h2>
-    <ul><li><h3>Votre accord d'abord</h3><p class="doux">Chaque campagne explique l'usage prévu. Sans votre accord, rien n'est enregistré.</p></li><li><h3>Pas de nom dans les fichiers</h3><p class="doux">Les voix acceptées portent un identifiant à la place de votre nom.</p></li><li><h3>Un retrait à tout moment</h3><p class="doux">Vous retirez votre accord depuis votre compte, et vos voix sont effacées de la plateforme.</p></li></ul></section>
-  <section class="etat-projet"><div><h2>Où en est ORQELYA</h2><p class="doux">La plateforme est un prototype en cours de test. Pendant les essais, aucun argent n'est versé.</p></div>
-    <div class="listes"><div><h3 class="ouvert">À l'essai aujourd'hui</h3><ul><li>Enregistrer sa voix depuis un téléphone</li><li>Écouter et accepter chaque voix</li><li>Calculer la somme due à chacun</li></ul></div><div><h3>Prévu ensuite</h3><ul class="doux"><li>Payer les contributeurs</li><li>Livrer les premiers jeux de données</li><li>Ouvrir d'autres langues africaines</li></ul></div></div></section>
+  <section class="garanties"><div class="titre"><h2>Votre voix reste la vôtre</h2><div class="fleches"><button type="button" data-sens="-1" aria-label="Précédent"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></button><button type="button" data-sens="1" aria-label="Suivant"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div></div>
+    <ul class="carrousel" tabindex="0" aria-label="Trois garanties"><li><h3>Votre accord d'abord</h3><p class="doux">Chaque campagne explique l'usage prévu. Sans votre accord, rien n'est enregistré.</p></li><li><h3>Pas de nom dans les fichiers</h3><p class="doux">Les voix acceptées portent un identifiant à la place de votre nom.</p></li><li><h3>Un retrait à tout moment</h3><p class="doux">Vous retirez votre accord depuis votre compte, et vos voix sont effacées de la plateforme.</p></li></ul></section>
+  <section class="etat-projet"><div><div class="titre"><h2>Où en est ORQELYA</h2><div class="fleches"><button type="button" data-sens="-1" aria-label="Précédent"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></button><button type="button" data-sens="1" aria-label="Suivant"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div></div><p class="doux">La plateforme est un prototype en cours de test. Pendant les essais, aucun argent n'est versé.</p></div>
+    <div class="listes carrousel" role="group" tabindex="0" aria-label="Où en est ORQELYA"><div><h3 class="ouvert">À l'essai aujourd'hui</h3><ul><li>Enregistrer sa voix depuis un téléphone</li><li>Écouter et accepter chaque voix</li><li>Calculer la somme due à chacun</li></ul></div><div><h3>Prévu ensuite</h3><ul class="doux"><li>Payer les contributeurs</li><li>Livrer les premiers jeux de données</li><li>Ouvrir d'autres langues africaines</li></ul></div></div></section>
   <section class="fin"><div><h2>Commencez par une seule phrase.</h2><a class="bouton blanc" href="#inscription">Prêter ma voix</a></div><span data-motif="hero" data-h="300"></span></section>
 </main>
 <footer><a class="logo" href="#accueil" aria-label="ORQELYA, accueil"><span data-motif="logoClair"></span>ORQELYA</a><p>Vous avez reçu une invitation de l'équipe ? Ouvrez le lien pour créer votre compte.</p></footer>
@@ -218,6 +274,7 @@ footer .logo { color: #fff; }
   document.querySelectorAll('[data-motif]').forEach((e) => { e.innerHTML = motif(e.dataset.motif, +(e.dataset.h || 72)); });
 
   const $ = (id) => document.getElementById(id);
+  const glisse = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
   const ETAPES = {
     micro: ['Micro ouvert', 'La phrase à lire s\'affiche ici.', 'Et sa traduction, juste en dessous.', 'Terminer', 'reecoute'],
     reecoute: ['Micro fermé', 'Réécoutez-vous.', 'Une hésitation ? Vous refaites la prise autant de fois que vous voulez.', 'Envoyer ma voix', 'envoyee'],
@@ -228,7 +285,24 @@ footer .logo { color: #fff; }
     t.dataset.etape = suivante;
     ['etat', 'titre', 'texte', 'suite'].forEach((id, n) => { $(id).textContent = ETAPES[suivante][n]; });
   });
-  $('obtenir').addEventListener('click', () => { $('demande').focus({ preventScroll: true }); $('demande').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); });
+  $('obtenir').addEventListener('click', () => { $('demande').focus({ preventScroll: true }); $('demande').scrollIntoView({ behavior: glisse(), block: 'center', inline: 'center' }); });
+
+  document.querySelectorAll('.carrousel').forEach((c) => {
+    const vues = [...c.children], fleches = c.closest('section:not(.facon)').querySelector('.fleches'), [avant, apres] = fleches.querySelectorAll('button');
+    let ici = 0;
+    const montrer = () => {
+      const auBout = c.scrollLeft + c.clientWidth >= c.scrollWidth - 2, depart = vues[0].offsetLeft;
+      ici = auBout ? vues.length - 1 : vues.findLastIndex((v) => v.offsetLeft - depart <= c.scrollLeft + v.offsetWidth / 2);
+      avant.disabled = ici === 0; apres.disabled = ici === vues.length - 1;
+      vues.forEach((v, n) => v.classList.toggle('vue', n === ici));
+    };
+    fleches.addEventListener('click', (e) => {
+      const sens = +e.target.closest('button')?.dataset.sens;
+      if (sens) c.scrollTo({ left: vues[ici + sens].offsetLeft - vues[0].offsetLeft, behavior: glisse() });
+    });
+    c.addEventListener('scroll', montrer, { passive: true });
+    new ResizeObserver(montrer).observe(c);
+  });
   // Dans cette maquette, les liens vers les autres pages ne mènent nulle part.
   document.querySelectorAll('a[href^="#"]').forEach((a) => a.addEventListener('click', (e) => e.preventDefault()));
 }
