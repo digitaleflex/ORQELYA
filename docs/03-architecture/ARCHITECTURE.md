@@ -23,7 +23,7 @@ La ligne en pointillés n'est utilisée que si les voix sont conservées, ce qui
 |---|---|---|
 | Pages | `interface/` | HTML, CSS et modules JavaScript, sans dépendance ni compilation |
 | Règles du parcours | `interface/js/domaine.js` | Règles partagées par le navigateur et le serveur |
-| API et droits | `serveur/src/api.ts` | Vérifie la session, le rôle et la règle métier à chaque demande |
+| API et droits | `serveur/src/acces.ts`, `serveur/src/routes/` | Vérifie la session, le rôle et la règle métier à chaque demande |
 | Comptes | `serveur/src/comptes.ts` | Better Auth, invitations, mots de passe |
 | Courriels | `serveur/src/courriel.ts` | Envoi SMTP facultatif : vérification, nouveau mot de passe, invitations |
 | Audit | `serveur/src/audit.ts` | Trace en ajout seul des actions sensibles |
@@ -77,4 +77,4 @@ On ajoute un outil quand un besoin réel apparaît.
 | Plusieurs clients en parallèle | Espaces séparés, stockage S3 principal, base sur un serveur à part | [#33](https://github.com/digitaleflex/ORQELYA/issues/33) |
 | L'application ralentit malgré plus de mémoire et de processeur | Plusieurs copies de l'application | Pas encore |
 
-La [structure du projet](../PROJECT_STRUCTURE.md) prévoit des modules (identité, campagnes, contributions, revue, rémunération, datasets, audit). Découpez `serveur/src/api.ts` selon ces frontières au fil des issues, quand un module reçoit du nouveau code. Ne créez pas de dossier vide.
+La [structure du projet](../PROJECT_STRUCTURE.md) prévoit des modules (identité, campagnes, contributions, revue, rémunération, datasets, audit). Dans `serveur/src/routes/`, chaque métier a son fichier. Ne créez pas de dossier vide.
