@@ -140,6 +140,13 @@ export const tableau = (colonnes, lignes, props = {}) => h('table', props, h('th
 /** Page pleine couleur : vide, introuvable, hors ligne. */
 export const affiche = (couleur, dessin, titre, texte, ...actions) => h('section', { className: `affiche f-${couleur}` }, motif(dessin), h('h1', {}, titre), h('p', {}, texte), h('div', { className: 'rang' }, actions));
 
+// ---------- Pages du responsable ----------
+export const nouvelle = () => bouton('Nouvelle campagne', { href: '#campagnes/nouvelle', genre: 'encre', i: 'plus', id: 'ouvrir' });
+export const tete = (titre, ...actions) => h('div', { className: 'tete' }, h('h1', {}, titre), h('div', { className: 'rang' }, actions));
+export const aucune = () => affiche('soleil', 'soleil', 'Lancez votre première campagne', 'Écrivez les phrases à lire et fixez un prix. Les contributeurs font le reste depuis leur téléphone.', bouton('Créer une campagne', { href: '#campagnes/nouvelle', genre: 'encre grand', i: 'plus', id: 'ouvrir' }));
+export const deCampagne = (d, c) => d.elements.filter((e) => e.campagneId === c.id);
+export const montant = (n, unite = 'FCFA') => h('p', { className: 'montant' }, nombre(n), h('small', {}, unite));
+
 // ---------- Messages ----------
 let minuterie;
 export function dire(texte, action) {

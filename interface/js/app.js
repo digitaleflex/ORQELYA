@@ -5,7 +5,11 @@ import { arreterLecture, peindre } from './lecteur.js';
 import * as P from './publiques.js';
 import * as C from './contributeur.js';
 import * as V from './reviewer.js';
-import * as R from './responsable.js';
+import { apercu } from './responsable-apercu.js';
+import { campagne, campagnes } from './responsable-campagnes.js';
+import { equipe, historique, quitterEquipe } from './responsable-equipe.js';
+import { creation, modification, nouvelleVersion } from './responsable-regles.js';
+import { sommes } from './responsable-sommes.js';
 import { compte } from './compte.js';
 import * as A from './avis.js';
 
@@ -24,7 +28,7 @@ const PAGES = {
   },
   reviewer: { 'a-verifier': file, 'ecoute/': ecoute, decisions, 'recours/': recoursRevue, compte: monCompte, avis: monAvis, 'avis/': monAvis },
   responsable: {
-    apercu: { vue: R.apercu, titre: 'Vue d\'ensemble' }, campagnes: { vue: R.campagnes, titre: 'Campagnes' }, 'campagnes/nouvelle': { vue: R.creation, titre: 'Nouvelle campagne', fixe: true }, 'campagnes/modifier/': { vue: R.modification, titre: 'Modifier la campagne', fixe: true }, 'campagnes/version/': { vue: R.nouvelleVersion, titre: 'Nouvelle version', fixe: true }, 'campagnes/': { vue: R.campagne, titre: 'Campagne' }, sommes: { vue: R.sommes, titre: 'Sommes dues', fixe: true }, equipe: { vue: R.equipe, titre: 'Équipe' }, historique: { vue: R.historique, titre: 'Historique' }, compte: monCompte, avis: monAvis, 'avis/': monAvis,
+    apercu: { vue: apercu, titre: 'Vue d\'ensemble' }, campagnes: { vue: campagnes, titre: 'Campagnes' }, 'campagnes/nouvelle': { vue: creation, titre: 'Nouvelle campagne', fixe: true }, 'campagnes/modifier/': { vue: modification, titre: 'Modifier la campagne', fixe: true }, 'campagnes/version/': { vue: nouvelleVersion, titre: 'Nouvelle version', fixe: true }, 'campagnes/': { vue: campagne, titre: 'Campagne' }, sommes: { vue: sommes, titre: 'Sommes dues', fixe: true }, equipe: { vue: equipe, titre: 'Équipe' }, historique: { vue: historique, titre: 'Historique' }, compte: monCompte, avis: monAvis, 'avis/': monAvis,
   },
 };
 // adresse, texte sur ordinateur, texte sur téléphone, icône
@@ -101,7 +105,7 @@ addEventListener('hashchange', () => {
   $('message').hidden = true;
   arreterLecture();
   C.quitterStudio(); // ne jamais laisser le micro ouvert hors du studio
-  R.quitterEquipe();
+  quitterEquipe();
   if (incident) demarrer(); else afficher();
 });
 addEventListener('beforeunload', (ev) => { if (C.priseEnCours()) ev.preventDefault(); }); // une prise pas encore envoyée serait perdue
