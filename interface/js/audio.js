@@ -12,6 +12,7 @@ async function empreinte(octets) {
 async function analyser(octets, repliMs) {
   const contexte = new AudioContext();
   try {
+    if (contexte.state === 'suspended') await contexte.resume();
     const son = await contexte.decodeAudioData(octets.slice().buffer);
     const voie = son.getChannelData(0);
     const pas = Math.max(1, Math.floor(voie.length / 40));
@@ -34,12 +35,13 @@ async function finaliser(octets, mime, source, repliMs) {
 
 /** Démarre l'enregistrement. `fini` donne l'audio, y compris après l'arrêt automatique. */
 export async function enregistrer(surNiveau) {
-  const flux = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
+  const flux = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, autoGainControl: true } });
   const couper = () => flux.getTracks().forEach((p) => p.stop());
   try {
     const mime = FORMATS.find((f) => MediaRecorder.isTypeSupported(f));
     const machine = new MediaRecorder(flux, { ...(mime && { mimeType: mime }), audioBitsPerSecond: 32000 });
     const contexte = new AudioContext();
+    if (contexte.state === 'suspended') await contexte.resume();
     const mesure = contexte.createAnalyser();
     mesure.fftSize = 512;
     contexte.createMediaStreamSource(flux).connect(mesure);
@@ -61,6 +63,9 @@ export async function enregistrer(surNiveau) {
         const duree = performance.now() - debut;
         fermer();
         try {
+          if (!morceaux.length || morceaux.every((m) => !m.size)) {
+            throw new Error("L'enregistrement est vide. Recommencez.");
+          }
           const type = machine.mimeType || mime || 'audio/webm';
           ok(await finaliser(new Uint8Array(await new Blob(morceaux).arrayBuffer()), type, 'microphone', duree));
         } catch (e) { ko(e); }

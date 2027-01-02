@@ -34,3 +34,13 @@ Cacher une page ne protège rien : les droits se vérifient dans `serveur/src/ap
 - La couleur ne porte jamais seule une information.
 
 Les règles du parcours se testent avec `npm test`. Le parcours complet dans un navigateur est dans `serveur/tests/parcours.cjs`.
+
+## Appareils et navigateurs essayes
+
+Aucun essai sur telephone reel n'a encore ete note. Les essais prevus pour le jalon 1 :
+
+| Appareil | Systeme | Navigateur | Resultat |
+|---|---|---|---|
+| _a completer_ | | | |
+
+Pannes mobiles deja traitees dans js/audio.js : enregistrement vide refuse, AudioContext remis en marche au retour d'arriere-plan, MediaRecorder.start() sans intervalle, autoGainControl demande explicitement.

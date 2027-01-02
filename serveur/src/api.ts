@@ -722,13 +722,13 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
           exists (select 1 from recours rc where rc.element_id = e.id and rc.statut in ('soumis', 'en_examen')) as suspendu,
           (r.statut = 'envoye' and (
             select count(distinct d.resultat) from decisions d
-            where d.revision_id = r.id and d.tour in ('initial', 'second_reviewer') and d.resultat <> 'annule'
+            where d.revision_id = r.id and d.tour in ('initial', 'second_reviewer') and d.resultat <> 'annule' and statut = 'effective' and d.statut = 'effective'
           ) > 1) as "tieBreakerRequis",
           case when r.statut = 'envoye' then null else json_build_object('resultat', r.statut, 'motif', coalesce(r.motif, ''), 'le', r.decide_le,
             'revisionId', r.id,
-            'decisionId', (select d.id from decisions d where d.revision_id = r.id and d.resultat <> 'annule' order by d.id desc limit 1),
-            'tour', (select d.tour from decisions d where d.revision_id = r.id and d.resultat <> 'annule' order by d.id desc limit 1),
-            'parMoi', exists (select 1 from decisions d where d.revision_id = r.id and d.auteur_id = $3 and d.resultat <> 'annule')) end as decision
+            'decisionId', (select d.id from decisions d where d.revision_id = r.id and d.resultat <> 'annule' and statut = 'effective' and d.statut = 'effective' order by d.id desc limit 1),
+            'tour', (select d.tour from decisions d where d.revision_id = r.id and d.resultat <> 'annule' and statut = 'effective' and d.statut = 'effective' order by d.id desc limit 1),
+            'parMoi', exists (select 1 from decisions d where d.revision_id = r.id and d.auteur_id = $3 and d.resultat <> 'annule' and statut = 'effective' and d.statut = 'effective')) end as decision
         from elements e join revisions r on r.id = e.revision_courante_id join membres m on m.id = e.contributeur_id
           join campagnes c on c.id = e.campagne_id left join campagne_versions ev on ev.id = e.version_id
           left join lateral (
@@ -1284,15 +1284,15 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
           (select count(*)::int from affectations_reviewers a where a.revision_id = r.id and a.tour = 'second_reviewer' and a.etat <> 'recused') as second,
           (select count(*)::int from affectations_reviewers a where a.revision_id = r.id and a.tour = 'tie_breaker' and a.etat <> 'recused') as tie,
           (select count(*)::int from affectations_reviewers a where a.revision_id = r.id and a.etat <> 'recused') as actives,
-          (select count(*)::int from decisions d where d.revision_id = r.id and d.tour in ('initial', 'second_reviewer') and d.resultat <> 'annule') as votes,
-          (select count(distinct d.resultat)::int from decisions d where d.revision_id = r.id and d.tour in ('initial', 'second_reviewer') and d.resultat <> 'annule') as avis
+          (select count(*)::int from decisions d where d.revision_id = r.id and d.tour in ('initial', 'second_reviewer') and d.resultat <> 'annule' and statut = 'effective' and d.statut = 'effective') as votes,
+          (select count(distinct d.resultat)::int from decisions d where d.revision_id = r.id and d.tour in ('initial', 'second_reviewer') and d.resultat <> 'annule' and statut = 'effective' and d.statut = 'effective') as avis
         from elements e join revisions r on r.id = e.revision_courante_id
           left join campagne_versions v on v.id = r.version_id
         where e.campagne_id = $1 and e.retire_le is null and r.fichier_efface_le is null and r.statut = 'envoye'
           and e.contributeur_id <> $2 and r.soumise_par <> $2
           and ($3::uuid is null or r.id = $3)
           and not exists (select 1 from affectations_reviewers a where a.revision_id = r.id and a.reviewer_id = $2 and a.etat <> 'recused')
-          and not exists (select 1 from decisions d where d.revision_id = r.id and d.auteur_id = $2 and d.resultat <> 'annule')
+          and not exists (select 1 from decisions d where d.revision_id = r.id and d.auteur_id = $2 and d.resultat <> 'annule' and statut = 'effective' and d.statut = 'effective')
         order by r.soumise_le for update of e, r`, [req.params.id, req.body.reviewerId, req.body.revisionId ?? null]);
       const aAffecter: Array<{ revision_id: string; version_id: string | null; tour: string }> = [];
       for (const r of rows) {
@@ -1691,7 +1691,7 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
         resultatFinal = statut;
       } else if (['initial', 'second_reviewer'].includes(e.affectation.tour)) {
         const { rows: votes } = await c.query(`select resultat from decisions
-          where revision_id = $1 and tour in ('initial', 'second_reviewer') and resultat <> 'annule' order by id`, [e.revision_id]);
+          where revision_id = $1 and tour in ('initial', 'second_reviewer') and resultat <> 'annule' and statut = 'effective' order by id`, [e.revision_id]);
         if (votes.length >= e.reviewers_requis && new Set(votes.map((v: any) => v.resultat)).size === 1) {
           resultatFinal = votes[0].resultat;
         }
@@ -1724,15 +1724,18 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
       const { rowCount: recoursEnCours } = await c.query(`select 1 from recours
         where element_id = $1 and statut in ('soumis', 'en_examen') limit 1`, [e.id]);
       if (recoursEnCours) throw new Refus(409, 'Un recours est en cours sur cette décision.');
-      const { rows: [derniere] } = await c.query("select auteur_id from decisions where revision_id = $1 and resultat <> 'annule' order by id desc limit 1", [e.revision_id]);
+      const { rows: [derniere] } = await c.query("select id, auteur_id, tour from decisions where revision_id = $1 and resultat <> 'annule' and statut = 'effective' order by id desc limit 1", [e.revision_id]);
       if (!derniere || (derniere.auteur_id !== moi.id && moi.role !== 'responsable')) throw new Refus(403, 'Seul l\'auteur de la décision ou un responsable peut l\'annuler.');
+      if (derniere.tour === 'appel') throw new Refus(409, 'appel');
+      if (derniere.auteur_id === null) throw new Refus(409, 'moteur');
       const { rowCount: sommeEngagee } = await c.query(`select 1 from sommes_dues
         where element_id = $1 and statut not in ('du', 'annule') for update`, [e.id]);
       if (sommeEngagee) throw new Refus(409, 'Cette somme due est déjà engagée dans un lot ou réglée.');
       await c.query("update revisions set statut = 'envoye', motif = null, decide_le = null where id = $1", [e.revision_id]);
       await c.query("update elements set statut = 'envoye', motif = null, decide_le = null where id = $1", [e.id]);
+      const { rows: [annulee] } = await c.query("insert into decisions (element_id, revision_id, auteur_id, resultat) values ($1, $2, $3, 'annule') returning id", [e.id, e.revision_id, moi.id]);
+      await c.query("update decisions set statut = 'remplacee', remplacee_par_id = $2 where id = $1", [derniere.id, annulee.id]);
       await actualiserSommes(c, { elements: [e.id] }, { motif: 'Décision annulée', acteurId: moi.id });
-      await c.query("insert into decisions (element_id, revision_id, auteur_id, resultat) values ($1, $2, $3, 'annule')", [e.id, e.revision_id, moi.id]);
       if (e.affectation?.etat === 'completed') {
         await c.query("update affectations_reviewers set etat = 'in_progress', terminee_le = null, mise_a_jour_le = now() where id = $1",
           [e.affectation.id]);
@@ -1780,7 +1783,7 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
         throw new Refus(409, 'Aucune décision finale à contester.');
       }
       const { rows: [decision] } = await c.query(`select id, resultat, le, tour from decisions
-        where revision_id = $1 and resultat <> 'annule' order by id desc limit 1`, [e.revision_id]);
+        where revision_id = $1 and resultat <> 'annule' and statut = 'effective' order by id desc limit 1`, [e.revision_id]);
       if (!decision) throw new Refus(409, 'Aucune décision finale à contester.');
       if (decision.tour === 'appel') throw new Refus(409, 'Une décision d\'appel ne peut pas être contestée.');
       const { rowCount: deja } = await c.query('select 1 from recours where decision_id = $1', [decision.id]);
@@ -1832,7 +1835,7 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
         where revision_id = $1 and reviewer_id = $2 and etat = 'recused' limit 1`, [r.revision_id, rev.id]);
       if (dejaRecuse) throw new Refus(403, 'Cette personne s\'est déjà récusée sur cette voix et ne peut pas examiner le recours.');
       const { rowCount: implique } = await c.query(`select 1 from decisions
-        where revision_id = $1 and auteur_id = $2 and resultat <> 'annule' limit 1`, [r.revision_id, rev.id]);
+        where revision_id = $1 and auteur_id = $2 and resultat <> 'annule' and statut = 'effective' limit 1`, [r.revision_id, rev.id]);
       if (implique) throw new Refus(403, 'Cette personne a déjà décidé sur cette révision et ne peut pas examiner le recours.');
       if (r.cree_par === rev.id || await estGestionnaireCampagne(c, r.campagne_id, rev.id, r.espace_id)
         || await estCommanditaireMembre(c, r.campagne_id, rev.id)) {
@@ -1885,7 +1888,7 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
       if (dejaRecuse) throw new Refus(403, 'Vous vous êtes récusé pour ce recours.');
       if (aff.etat === 'completed') throw new Refus(409, 'Vous avez déjà décidé de ce recours.');
       const { rowCount: implique } = await c.query(`select 1 from decisions
-        where revision_id = $1 and auteur_id = $2 and resultat <> 'annule' limit 1`, [r.revision_id, moi.id]);
+        where revision_id = $1 and auteur_id = $2 and resultat <> 'annule' and statut = 'effective' limit 1`, [r.revision_id, moi.id]);
       if (implique) throw new Refus(403, 'Vous avez déjà décidé sur cette révision et ne pouvez pas examiner le recours.');
       const { rows: [initiale] } = await c.query('select id, resultat, le, tour from decisions where id = $1', [r.decision_id]);
       if (!initiale) throw new Refus(409, 'La décision contestée n\'existe plus.');
