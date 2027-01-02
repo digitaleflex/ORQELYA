@@ -1,6 +1,6 @@
 # Les pages d'ORQELYA
 
-Liste des pages de la première version, avec leur rôle et leur adresse. Elles sont dans `interface/`, livrées par la [PR #14](https://github.com/digitaleflex/ORQELYA/pull/14). Le style vient d'une maquette qui [reste à valider](https://github.com/digitaleflex/ORQELYA/issues/18).
+Liste des pages de la première version, avec leur rôle et leur adresse. Elles sont dans `interface/`, livrées par la [PR #14](https://github.com/digitaleflex/ORQELYA/pull/14). Le style vient d'une maquette qui [reste à valider](https://github.com/digitaleflex/ORQELYA/issues/18). La page d'accueil suit sa [propre maquette](maquettes/accueil.html), validée le 2 janvier 2027 et décrite dans #72.
 
 ## Sans compte
 
