@@ -23,13 +23,19 @@ export async function terminerRevues({ base, voix, copies }: { base: Base; voix:
       const { rows: [verrou] } = await c.query(`select r.id, r.est_courante from revisions r join elements e on e.id = r.element_id
         where r.id = $1 and r.statut = $2 and r.fichier_efface_le is null and e.retire_le is null for update of e, r`, [id, statut]);
       if (!verrou) return false; // décision, annulation, correction ou retrait entre-temps : revu au prochain passage
-      if (present && (await c.query(`select 1 from recours where revision_id = $1 and ${RECOURS_OUVERT}`, [id])).rowCount) return false;
-      await fermerRecours(c, [elementId], { motif: MOTIF_SANS_OBJET, acteurId: null });
+      const { rowCount: recoursOuvert } = await c.query(`select 1 from recours where revision_id = $1 and ${RECOURS_OUVERT}`, [id]);
+      if (recoursOuvert && present) return false; // un recours ouvert garde le son jusqu'à sa décision
+      if (recoursOuvert && !present) {
+        // Le son a disparu pendant le recours : on ferme le recours, la décision en vigueur reste.
+        await fermerRecours(c, [elementId], { motif: 'Le son n\'est plus disponible', acteurId: null });
+      } else {
+        await fermerRecours(c, [elementId], { motif: MOTIF_SANS_OBJET, acteurId: null });
+      }
       await voix.supprimer(fichier);
       if (copie && copies) await copies.supprimer(fichier);
       await c.query('update revisions set fichier_efface_le = now() where id = $1', [id]);
       if (verrou.est_courante) await c.query('update elements set fichier_efface_le = now() where revision_courante_id = $1', [id]);
-      if (statut === 'envoye') await rejeterParLeMoteur(c, { elementId, revisionId: id, motif: MOTIF_EXPIRE });
+      if (statut === 'envoye' && !recoursOuvert) await rejeterParLeMoteur(c, { elementId, revisionId: id, motif: MOTIF_EXPIRE });
       return true;
     });
     if (fait) bilan[statut === 'envoye' ? 'expirees' : 'effacees'] += 1;

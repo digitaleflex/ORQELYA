@@ -2,7 +2,7 @@
 
 La [structure du projet](../PROJECT_STRUCTURE.md#10-décisions-architecturales-à-prendre-avant-le-scaffolding) demande huit décisions avant de construire. Les voici, avec leur état.
 
-**État commun :** *proposé*, sauf mention contraire. Ces choix sont déjà appliqués dans la [PR #14](https://github.com/digitaleflex/ORQELYA/pull/14), pour que le prototype puisse être essayé. Ils deviennent officiels après l'accord du responsable principal de la maintenance, demandé dans [#18](https://github.com/digitaleflex/ORQELYA/issues/18).
+**État commun :** *décidé* par le responsable principal de la maintenance le 1er janvier 2027 ([#18](https://github.com/digitaleflex/ORQELYA/issues/18)). Ces choix sont déjà appliqués dans la [PR #14](https://github.com/digitaleflex/ORQELYA/pull/14).
 
 Les décisions 9 à 11 portent sur le produit, le design et les évolutions. Elles s'ajoutent aux huit demandées, et chacune indique son propre état.
 
@@ -46,7 +46,7 @@ Pour changer une décision, ne réécrivez pas l'ancienne : marquez-la *remplac�
 
 ## 7. Hébergement, secrets et sauvegardes
 
-- **État :** l'hébergement sur EFLEX puis sur un serveur dédié est **décidé** par Giovany. Le reste est proposé.
+- **État :** *décidé* par le responsable principal de la maintenance le 1er janvier 2027 ([#18](https://github.com/digitaleflex/ORQELYA/issues/18)).
 - **Décision :** une image Docker unique. EFLEX pour le prototype, un serveur dédié après sa validation. Les tests passent sur GitHub avant la fusion, et la fusion lance la mise à jour.
 - **Conséquences :** l'application ne dépend pas d'EFLEX. EFLEX ne sauvegarde pas les fichiers de voix, et revenir à une version ne restaure pas la base. Rien n'a encore été essayé sur EFLEX ([#15](https://github.com/digitaleflex/ORQELYA/issues/15)).
 
@@ -54,12 +54,12 @@ Pour changer une décision, ne réécrivez pas l'ancienne : marquez-la *remplac�
 
 - **Contexte :** une voix est une donnée personnelle, même sans nom.
 - **Décision :** l'accord est obligatoire avant tout envoi, et son texte exact est gardé. L'export ne contient pas le nom. Un retrait efface les voix et leurs copies.
-- **À confirmer :** la durée de conservation et la somme due après un retrait ([#18](https://github.com/digitaleflex/ORQELYA/issues/18)).
+- **Décidé :** la somme due pour une voix acceptée reste due après un retrait de l'accord ([#45](https://github.com/digitaleflex/ORQELYA/issues/45)). Les durées de conservation du MVP : 30 jours après la décision pour une voix rejetée ou à corriger (ou jusqu'à la fin du recours si plus tard), et tant que l'accord est valable pour une voix acceptée ([#51](https://github.com/digitaleflex/ORQELYA/issues/51)).
 - **Conséquences :** un juriste doit relire l'accord et le cadre applicable avant toute vraie collecte.
 
 ## 9. Plateformes d'inspiration pour les parcours
 
-- **État :** *proposé*, ajouté à la demande de Giovany le 1er janvier 2027.
+- **État :** *décidé* par le responsable principal de la maintenance le 1er janvier 2027 ([#18](https://github.com/digitaleflex/ORQELYA/issues/18)).
 - **Contexte :** des plateformes connues ont déjà résolu une partie de nos parcours. Une référence commune évite de tout réinventer et aide à trancher un choix d'écran.
 - **Décision :** s'inspirer de quatre plateformes, chacune pour un parcours précis. Karya et Common Voice passent en premier, car elles sont les plus proches de la collecte de voix.
 
@@ -88,7 +88,7 @@ Pour changer une décision, ne réécrivez pas l'ancienne : marquez-la *remplac�
 
 ## 11. Évoluer sans tout refaire
 
-- **État :** *proposé*, à la demande de Giovany le 1er janvier 2027.
+- **État :** *décidé* par le responsable principal de la maintenance le 1er janvier 2027 ([#18](https://github.com/digitaleflex/ORQELYA/issues/18)).
 - **Contexte :** ORQELYA commencera par la voix en fon, puis pourra accueillir d'autres langues, d'autres types de données et d'autres rôles. Construire tout cela maintenant alourdirait le MVP sans servir personne.
 - **Décision :** garder chaque chose à un seul endroit, et ajouter une capacité quand un premier cas réel la demande. Une règle métier va dans `interface/js/domaine.js`, un droit se vérifie sur le serveur, un écran a son fichier. On ne crée pas de moteur générique avant d'avoir deux cas réels à comparer.
 
@@ -106,7 +106,7 @@ Pour changer une décision, ne réécrivez pas l'ancienne : marquez-la *remplac�
 
 ## 12. Traitement des voix
 
-- **État :** *proposé*, à la demande de Giovany le 1er janvier 2027.
+- **État :** *décidé* par le responsable principal de la maintenance le 1er janvier 2027 ([#18](https://github.com/digitaleflex/ORQELYA/issues/18)).
 - **Contexte :** ce qui n'est pas capté le jour de l'enregistrement est perdu, alors qu'une conversion ou une transcription peut toujours être refaite.
 - **Décision :** enregistrer sans les retouches du téléphone, garder l'original intact, séparer la date de la prise de celle de la réception, et ne jamais mélanger phrase demandée, transcription humaine et transcription automatique.
 - **Écarté :** nettoyer le son, transcrire le fon automatiquement dans le MVP, ou tenir un second journal de suivi à côté de la base.

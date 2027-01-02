@@ -156,7 +156,7 @@ export function studio(ctx) {
 
 /** Élément rejeté ou à corriger que la nouvelle prise remplace par une révision. */
 const aReprendre = (donnees, moi, c, tache) => donnees.elements
-  .filter((e) => e.campagneId === c.id && e.tacheId === tache.id && e.contributeurId === moi.id && !e.retireLe && ['rejete', 'a_corriger'].includes(e.statut))
+  .filter((e) => e.campagneId === c.id && e.tacheId === tache.id && e.contributeurId === moi.id && !e.retireLe && !e.suspendu && ['rejete', 'a_corriger'].includes(e.statut))
   .sort(recentes)[0] || null;
 
 function fini({ donnees, moi }, c) {
@@ -242,8 +242,9 @@ export function mesVoix({ donnees, moi, api, actualiser }) {
   const recours = donnees.recours || [];
   if (!voix.length) return affiche('soleil', 'soleil', 'Pas encore de voix', 'Vos enregistrements apparaîtront ici, avec la décision du reviewer.', bouton('Voir les campagnes', { href: '#campagnes', genre: 'encre grand' }));
   // Une voix rejetée est « à refaire » tant qu'une nouvelle prise n'a pas été envoyée.
-  const etat = (e) => (e.statut !== 'rejete' ? e.statut
-    : voix.some((v) => v.campagneId === e.campagneId && v.tacheId === e.tacheId && v.creeLe > e.creeLe) ? 'rejete' : 'refaire');
+  const etat = (e) => (recours.some((r) => r.elementId === e.id && ['soumis', 'en_examen'].includes(r.statut)) ? 'recours'
+    : (e.statut !== 'rejete' ? e.statut
+      : voix.some((v) => v.campagneId === e.campagneId && v.tacheId === e.tacheId && v.creeLe > e.creeLe) ? 'rejete' : 'refaire'));
   const compte = (k) => voix.filter((e) => k === 'toutes' || etat(e) === k).length;
   const choix = [['toutes', 'Toutes'], ['accepte', 'Acceptées'], ['envoye', 'En vérification'], ['a_corriger', 'À corriger'], ['refaire', 'À refaire']];
   if (!compte(filtre)) filtre = 'toutes';

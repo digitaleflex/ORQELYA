@@ -34,6 +34,10 @@ Priorités données par Giovany les 31 décembre 2026 et 1er janvier 2027, et d�
 - Une [organisation inspirée de GitHub](../03-architecture/DECISIONS_TECHNIQUES.md#10-organisation-des-écrans-inspirée-de-github) pour le responsable et le reviewer, et un écran très simple pour le contributeur.
 - Un style professionnel, à l'identité africaine, et des fonctionnalités propres à ORQELYA.
 - Les règles métier des issues #3 à #11, dans la [spécification du domaine](../02-domain/DOMAIN_SPECIFICATION.md).
+- Pour le prototype, pas de stockage durable des voix : le son est effacé une heure après la décision, ou après 7 jours sans revue. Les règles de conservation du MVP sont dans [#51](https://github.com/digitaleflex/ORQELYA/issues/51).
+- Une somme déjà acceptée reste due après un retrait de l'accord ([#45](https://github.com/digitaleflex/ORQELYA/issues/45)).
+- L'administrateur de la plateforme est un rôle distinct du responsable, dès le MVP ([#77](https://github.com/digitaleflex/ORQELYA/issues/77)).
+- Les [choix techniques](../03-architecture/DECISIONS_TECHNIQUES.md) sont approuvés par le responsable principal de la maintenance ([#18](https://github.com/digitaleflex/ORQELYA/issues/18)).
 
 ### Appliqué dans le prototype, mais à confirmer
 
@@ -41,11 +45,7 @@ Ces points sont suivis dans l'issue [#18](https://github.com/digitaleflex/ORQELY
 
 | Hypothèse | Qui doit confirmer |
 |---|---|
-| Le son est effacé une heure après la décision, ou après 7 jours sans revue | Giovany |
-| Une somme déjà acceptée reste due après le retrait de l'accord | Giovany, puis un juriste |
-| Le rendu plus sobre de la maquette, sur les captures de [#57](https://github.com/digitaleflex/ORQELYA/issues/57) | Giovany |
-| Les [choix techniques](../03-architecture/DECISIONS_TECHNIQUES.md), sauf la décision 10, déjà acceptée | Le responsable principal de la maintenance |
-| Le modèle d'accord proposé aux contributeurs | Un juriste |
+| Le modèle d'accord proposé aux contributeurs (usages : recherche, entraînement de modèles, publication, usage commercial ; 18 ans au MVP) | Un juriste ([#23](https://github.com/digitaleflex/ORQELYA/issues/23), [#52](https://github.com/digitaleflex/ORQELYA/issues/52)) |
 
 ### Hors périmètre pour l'instant
 

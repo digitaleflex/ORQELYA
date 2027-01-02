@@ -98,6 +98,7 @@ export const recoursDansLeDelai = (recours, maintenant = Date.now()) =>
 export function peutContesterDecision(element, recours = [], maintenant = Date.now()) {
   const decision = element?.decision;
   if (!decision || element.statut === 'envoye' || !['accepte', 'rejete', 'a_corriger'].includes(element.statut)) return false;
+  if (element.retireLe || element.effaceLe) return false;
   if (decision.tour === 'appel') return false;
   if (recours.some((r) => r.elementId === element.id && (r.decisionId === decision.decisionId || r.decisionId === undefined))) return false;
   const decisionLe = new Date(decision.le).getTime();
@@ -312,7 +313,7 @@ export function etatContribution(elements) {
 /** Phrases que ce contributeur peut encore lire : jamais envoyées, rejetées ou à corriger. */
 export function tachesRestantes(campagne, elements, contributeurId) {
   const prises = new Set(elements
-    .filter((e) => e.campagneId === campagne.id && e.contributeurId === contributeurId && !e.retireLe && !['rejete', 'a_corriger'].includes(e.statut))
+    .filter((e) => e.campagneId === campagne.id && e.contributeurId === contributeurId && !e.retireLe && (e.suspendu || !['rejete', 'a_corriger'].includes(e.statut)))
     .map((e) => e.tacheId));
   return campagne.taches.filter((t) => !prises.has(t.id));
 }

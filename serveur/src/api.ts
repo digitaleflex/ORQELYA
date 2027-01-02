@@ -1473,6 +1473,10 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
           if (ancien.rowCount) throw new Refus(409, 'Le texte de l\'accord a changé. Lisez-le et donnez votre accord de nouveau.');
           throw new Refus(403, 'Votre accord est obligatoire avant tout envoi.');
         }
+        const { rowCount: recoursEnCours } = await c.query(`select 1 from recours rc join elements e on e.id = rc.element_id
+          where e.campagne_id = $1 and e.tache_id = $2 and e.contributeur_id = $3 and e.retire_le is null and rc.statut in ('soumis', 'en_examen') limit 1`,
+          [campagne, tache, moi.id]);
+        if (recoursEnCours) throw new Refus(409, 'Un recours est en cours sur cette voix. Attendez sa décision avant de la réenregistrer.');
         const contributionId = randomUUID();
         await c.query('insert into contributions (id, campagne_id, tache_id, contributeur_id, accord_id, version_id) values ($1, $2, $3, $4, $5, $6)',
           [contributionId, campagne, tache, moi.id, accord.id, v.id]);
@@ -1544,6 +1548,8 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
         const { rows: [element] } = await c.query(`select e.id, e.accord_id, e.contributeur_id, e.retire_le, e.version_id, e.revision_courante_id
           from elements e where e.id = $1 for update`, [elementId]);
         if (!element || element.contributeur_id !== moi.id) throw new Refus(404, 'Cet enregistrement n\'existe pas.');
+        const { rowCount: recoursEnCours } = await c.query(`select 1 from recours where element_id = $1 and statut in ('soumis', 'en_examen') limit 1`, [elementId]);
+        if (recoursEnCours) throw new Refus(409, 'Un recours est en cours sur cette voix. Attendez sa décision avant de la réenregistrer.');
         // La révision courante est relue après le verrou : une correction concurrente a pu la remplacer.
         const { rows: [e] } = await c.query(`select r.id as revision_id, r.numero, r.statut, r.motif
           from revisions r where r.id = $1 for update`, [element.revision_courante_id]);
@@ -1772,8 +1778,8 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
       decouverte = new Date().toISOString();
     }
     const id = await ecrire(async (c) => {
-      const { rows: [e] } = await c.query(`select e.id, e.contributeur_id, e.statut, e.prix, e.devise, e.version_id,
-          r.id as revision_id, r.statut as revision_statut, r.soumise_par, c.espace_id, c.titre as campagne,
+      const { rows: [e] } = await c.query(`select e.id, e.contributeur_id, e.statut, e.prix, e.devise, e.version_id, e.retire_le,
+          r.id as revision_id, r.statut as revision_statut, r.soumise_par, r.fichier_efface_le, c.id as campagne_id, c.espace_id, c.titre as campagne,
           coalesce(v.delai_recours_jours, 14) as delai_recours_jours
         from elements e join revisions r on r.id = e.revision_courante_id join campagnes c on c.id = e.campagne_id
           left join campagne_versions v on v.id = r.version_id
@@ -1782,6 +1788,15 @@ Vous pouvez aussi demander ce lien à ${moi.nom}.` });
       if (e.revision_statut === 'envoye' || !['accepte', 'rejete', 'a_corriger'].includes(e.statut)) {
         throw new Refus(409, 'Aucune décision finale à contester.');
       }
+      if (e.retire_le) throw new Refus(409, 'Cette voix a été retirée.');
+      if (e.fichier_efface_le) throw new Refus(409, 'Le son n\\'est plus disponible.');
+      const { rowCount: autreVoix } = await c.query(`select 1 from elements
+        where campagne_id = $1 and tache_id = (select tache_id from elements where id = $2) and contributeur_id = $3 and retire_le is null and id <> $2 limit 1`,
+        [e.campagne_id, e.id, moi.id]);
+      if (autreVoix) throw new Refus(409, 'Une autre voix est déjà en cours pour cette phrase.');
+      // Sérialise le dépôt avec un envoi ou un retrait simultanés.
+      await c.query('select id from accords where campagne_id = $1 and contributeur_id = $2 and retire_le is null for update',
+        [e.campagne_id, moi.id]);
       const { rows: [decision] } = await c.query(`select id, resultat, le, tour from decisions
         where revision_id = $1 and resultat <> 'annule' and statut = 'effective' order by id desc limit 1`, [e.revision_id]);
       if (!decision) throw new Refus(409, 'Aucune décision finale à contester.');
