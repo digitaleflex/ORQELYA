@@ -2,35 +2,25 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
+import { autoriserGestionCampagne, autoriserResultats, creerExiger, entetes, EQUIPE, estCommanditaireMembre, estGestionnaireCampagne } from './acces.ts';
 import { affecterAutomatiquement, libererAffectations } from './affectation.ts';
 import { tracer } from './audit.ts';
 import { transaction, type Base, type Client } from './base.ts';
-import { changerMotDePasse, creerInvitation, MOT_DE_PASSE_MIN, trouverMembre, type Comptes, type Membre, type Role } from './comptes.ts';
-import type { Config } from './config.ts';
-import type { Controles } from './controles.ts';
+import { changerMotDePasse, creerInvitation, MOT_DE_PASSE_MIN, trouverMembre, type Membre, type Role } from './comptes.ts';
+import { effacerVoixRetirees } from './copies.ts';
 import { creerEnvoyeur, type Envoyeur } from './courriel.ts';
-import { effacerVoixRetirees, type Copies } from './copies.ts';
 import { appliquerResultat } from './decisions.ts';
 import { creerLimiteur, LIMITES, type Action, type Surcharges } from './limites.ts';
+import { avecId, corps, Refus, texte, UUID, UUID_RE, type Outils, type Services } from './outils.ts';
 import { fermerRecours, MOTIF_RETRAIT, recoursOuvertSur, remplaceeParUneAutre, verrouillerAccords } from './recours.ts';
 import { actualiserSommes, creerSomme } from './sommes.ts';
-import { formatAudio, type StockageVoix } from './voix.ts';
+import { formatAudio } from './voix.ts';
 import * as M from '../../interface/js/domaine.js';
 
-export type Outils = { config: Config; base: Base; comptes: Comptes; voix: StockageVoix; copies: Copies | null; controles?: Controles | null; courriel?: Envoyeur | null };
 export const TAILLE_MAX = 2_000_000;
 
-class Refus extends Error {
-  code: number;
-  delai: number | undefined;
-  constructor(code: number, message: string, delai?: number) { super(message); this.code = code; this.delai = delai; }
-}
 const REFUS_RECOURS_OUVERT = 'Un recours est en cours sur cette voix. Attendez sa décision avant de la réenregistrer.';
 const MOTIF_DEPART = 'Compte retiré de l\'équipe';
-const EQUIPE: Role[] = ['reviewer', 'responsable'];
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const UUID = { type: 'string', format: 'uuid' } as const;
-const avecId = { type: 'object', required: ['id'], properties: { id: UUID } } as const;
 const avecElementRevision = { type: 'object', required: ['id', 'revisionId'], properties: { id: UUID, revisionId: UUID } } as const;
 const audioQuery = {
   type: 'object', required: ['dureeMs', 'cretes'],
@@ -39,9 +29,6 @@ const audioQuery = {
     cretes: { type: 'string', pattern: '^([01](\\.[0-9]{1,2})?(,[01](\\.[0-9]{1,2})?){0,39})?$' },
   },
 } as const;
-const corps = (properties: Record<string, object>, required = Object.keys(properties)) =>
-  ({ type: 'object', additionalProperties: false, required, properties });
-const texte = (maxLength: number, minLength = 1) => ({ type: 'string', minLength, maxLength });
 
 const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; "
   + "media-src 'self' blob:; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
@@ -71,7 +58,7 @@ async function chargerInterface() {
   return fichiers;
 }
 
-export async function creerApi({ config, base, comptes, voix, copies, controles, courriel }: Outils, options: { journal?: boolean; limite?: number; limites?: Surcharges } = {}) {
+export async function creerApi({ config, base, comptes, voix, copies, controles, courriel }: Services & { courriel?: Envoyeur | null }, options: { journal?: boolean; limite?: number; limites?: Surcharges } = {}) {
   const envoyeur = courriel === undefined ? creerEnvoyeur(config.smtp) : courriel;
   const app = Fastify({
     logger: options.journal ? { redact: ['req.headers.cookie', 'req.headers.authorization'] } : false,
@@ -121,65 +108,8 @@ export async function creerApi({ config, base, comptes, voix, copies, controles,
   });
   app.setNotFoundHandler((_req, rep) => rep.code(404).send({ message: 'Introuvable.' }));
 
-  const entetes = (req: FastifyRequest) => {
-    const h = new Headers();
-    if (req.headers.cookie) h.set('cookie', req.headers.cookie);
-    if (req.headers['user-agent']) h.set('user-agent', req.headers['user-agent']);
-    return h;
-  };
+  const exiger = creerExiger({ base, comptes, verifierLimite });
   const poserCookies = (rep: FastifyReply, h: Headers) => { for (const c of h.getSetCookie()) rep.header('set-cookie', c); };
-  async function exiger(req: FastifyRequest, roles: Role | Role[] | undefined, action: Action): Promise<Membre> {
-    const session = await comptes.api.getSession({ headers: entetes(req), query: { disableRefresh: true } });
-    if (!session) throw new Refus(401, 'Connectez-vous pour continuer.');
-    // L'espace actif se choisit par l'en-tête X-Espace (ou ?espace=) ; sinon le premier espace rejoint.
-    const brut: unknown = req.headers['x-espace'] ?? (req.query as { espace?: unknown } | undefined)?.espace;
-    const demande = Array.isArray(brut) ? brut[0] : brut;
-    if (demande !== undefined && demande !== '' && (typeof demande !== 'string' || !UUID_RE.test(demande))) {
-      throw new Refus(400, 'Cet espace est invalide.');
-    }
-    const espaceId = typeof demande === 'string' && demande ? demande : null;
-    const membre = await trouverMembre(base, session.user.id, espaceId);
-    if (!membre) {
-      if (espaceId) throw new Refus(403, 'Cet espace ne vous appartient pas.');
-      throw new Refus(401, 'Connectez-vous pour continuer.');
-    }
-    const permises = roles === undefined ? null : Array.isArray(roles) ? roles : [roles];
-    if (permises && !permises.includes(membre.role)) throw new Refus(403, 'Votre rôle ne permet pas cette action.');
-    verifierLimite(action, req, membre);
-    return membre;
-  }
-  /** Un gestionnaire de campagne est mandaté explicitement, pour une durée éventuellement limitée. */
-  async function estGestionnaireCampagne(c: Base | Client, campagneId: string, membreId: string, espaceId: string) {
-    const { rowCount } = await c.query(`select 1 from gestionnaires_campagne g join campagnes c on c.id = g.campagne_id
-      where g.campagne_id = $1 and g.membre_id = $2 and c.espace_id = $3
-        and g.revoque_le is null and (g.expire_le is null or g.expire_le > now()) limit 1`, [campagneId, membreId, espaceId]);
-    return Boolean(rowCount);
-  }
-  /** Le rôle de responsable de l'espace, ou un mandat actif, autorise la gestion d'une campagne. */
-  async function autoriserGestionCampagne(c: Base | Client, moi: Membre, campagneId: string) {
-    if (moi.role !== 'responsable' && !await estGestionnaireCampagne(c, campagneId, moi.id, moi.espaceId)) {
-      throw new Refus(403, 'Votre rôle ne permet pas cette action.');
-    }
-    const { rows: [camp] } = await c.query('select id, espace_id, cree_par, titre, etat, initiateur_type from campagnes where id = $1 and espace_id = $2', [campagneId, moi.espaceId]);
-    if (!camp) throw new Refus(404, 'Cette campagne n\'existe pas.');
-    return camp;
-  }
-  /** Un commanditaire lié à un compte n'obtient aucun droit de revue ni d'accès aux résultats. */
-  async function estCommanditaireMembre(c: Base | Client, campagneId: string, membreId: string) {
-    const { rowCount } = await c.query(`select 1 from campagne_commanditaires cc join commanditaires co on co.id = cc.commanditaire_id
-      where cc.campagne_id = $1 and co.membre_id = $2 limit 1`, [campagneId, membreId]);
-    return Boolean(rowCount);
-  }
-  /** Autorisation explicite, non révoquée et non expirée, vérifiée à chaque demande. */
-  async function accesAccorde(c: Base | Client, campagneId: string, moi: Membre, permission: string) {
-    const { rowCount } = await c.query(`select 1 from autorisations_acces a
-      where a.campagne_id = $1 and a.revoque_le is null and a.expire_le > now() and $3 = any(a.permissions)
-        and ((a.beneficiaire_type = 'membre' and a.beneficiaire_membre_id = $2)
-          or (a.beneficiaire_type = 'espace' and exists (
-            select 1 from appartenances ap where ap.membre_id = $2 and ap.espace_id = a.beneficiaire_espace_id)))
-      limit 1`, [campagneId, moi.id, permission]);
-    return Boolean(rowCount);
-  }
   type Initiateur = { type: 'plateforme' | 'membre' | 'espace'; membreId: string | null; espaceId: string | null };
   async function verifierInitiateur(c: Base | Client, moi: Membre, type?: string, id?: string): Promise<Initiateur> {
     const genre = type ?? 'plateforme';
@@ -199,18 +129,6 @@ export async function creerApi({ config, base, comptes, voix, copies, controles,
     const { rowCount } = await c.query('select 1 from espaces where id = $1', [id]);
     if (!rowCount) throw new Refus(400, 'Cet espace initiateur n\'existe pas.');
     return { type: 'espace', membreId: null, espaceId: id };
-  }
-  /** L'espace responsable de la campagne, ou une autorisation explicite, ouvre les résultats. */
-  async function autoriserResultats(c: Base | Client, moi: Membre, campagneId: string, permission: string) {
-    const { rows: [camp] } = await c.query('select id, espace_id, titre, etat, cree_par from campagnes where id = $1', [campagneId]);
-    if (!camp) {
-      if (moi.role !== 'responsable') throw new Refus(403, 'Votre rôle ne permet pas cette action.');
-      throw new Refus(404, 'Cette campagne n\'existe pas.');
-    }
-    const parEspace = camp.espace_id === moi.espaceId && moi.role === 'responsable';
-    if (parEspace || await accesAccorde(c, campagneId, moi, permission)) return camp;
-    if (moi.role === 'responsable') throw new Refus(404, 'Cette campagne n\'existe pas.');
-    throw new Refus(403, 'Votre rôle ne permet pas cette action.');
   }
   async function verifierEspaceDisque() {
     if (config.espaceDisqueMinOctets <= 0) return;
@@ -246,6 +164,7 @@ export async function creerApi({ config, base, comptes, voix, copies, controles,
       throw e;
     }
   }
+  const outils: Outils = { config, base, comptes, voix, copies, controles, envoyeur, verifierLimite, exiger, ecrire, affecterNouvelles };
 
   // ---------- Interface et santé ----------
   for (const [url, f] of await chargerInterface()) {
