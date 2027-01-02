@@ -8,6 +8,7 @@ Lisez d'abord l'[issue #43](https://github.com/digitaleflex/ORQELYA/issues/43) :
 
 1. **Cherchez l'existant.** Une règle métier est peut-être déjà dans `interface/js/domaine.js`, un élément d'écran dans `interface/js/dom.js`, une aide de test dans `serveur/tests/aide.ts`. Node.js, Fastify, PostgreSQL ou le navigateur font peut-être déjà le travail.
 2. **Relisez l'issue.** Faites ce qu'elle demande, tout ce qu'elle demande, et rien d'autre. Un défaut trouvé en chemin devient une autre issue.
+3. **Pour un écran,** suivez aussi [Dessiner un écran](interface/README.md#dessiner-un-écran).
 
 ## En écrivant
 
