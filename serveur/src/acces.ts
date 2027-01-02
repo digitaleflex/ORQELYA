@@ -2,6 +2,7 @@
 import type { FastifyRequest } from 'fastify';
 import type { Base, Client } from './base.ts';
 import { trouverMembre, type Membre, type Role } from './comptes.ts';
+import type { Action } from './limites.ts';
 import { Refus, UUID_RE, type Outils } from './outils.ts';
 
 export const EQUIPE: Role[] = ['reviewer', 'responsable'];
@@ -13,8 +14,8 @@ export const entetes = (req: FastifyRequest) => {
   return h;
 };
 
-export const creerExiger = ({ base, comptes, verifierLimite }: Pick<Outils, 'base' | 'comptes' | 'verifierLimite'>): Outils['exiger'] =>
-  async (req, roles, action) => {
+export function creerExiger({ base, comptes, verifierLimite }: Pick<Outils, 'base' | 'comptes' | 'verifierLimite'>) {
+  return async function exiger(req: FastifyRequest, roles: Role | Role[] | undefined, action: Action): Promise<Membre> {
     const session = await comptes.api.getSession({ headers: entetes(req), query: { disableRefresh: true } });
     if (!session) throw new Refus(401, 'Connectez-vous pour continuer.');
     // L'espace actif se choisit par l'en-tête X-Espace (ou ?espace=) ; sinon le premier espace rejoint.
@@ -34,6 +35,7 @@ export const creerExiger = ({ base, comptes, verifierLimite }: Pick<Outils, 'bas
     verifierLimite(action, req, membre);
     return membre;
   };
+}
 
 /** Un gestionnaire de campagne est mandaté explicitement, pour une durée éventuellement limitée. */
 export async function estGestionnaireCampagne(c: Base | Client, campagneId: string, membreId: string, espaceId: string) {
